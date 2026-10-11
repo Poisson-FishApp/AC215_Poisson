@@ -14,7 +14,7 @@ Fishing species identification and regulations guidance
 
 ### Model input:
 - National fishing regulations data
-    - **Source:** (U.S. National Code of Federal Regulations)[https://www.ecfr.gov/reader-aids/ecfr-developer-resources/rest-api-interactive-documentation]
+    - **Source:** [U.S. National Code of Federal Regulations](https://www.ecfr.gov/reader-aids/ecfr-developer-resources/rest-api-interactive-documentation)
 - Image of a fish to be identified
 - Current date and location
 
