@@ -25,7 +25,7 @@ Fishing species identification and regulations guidance
 The app returns one of three outcomes:
 1. Release
 2. Legal to keep
-3. Cannot confirm. Model 
+3. Cannot confirm
 
 The model should report uncertainty honestly. 
 
