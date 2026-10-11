@@ -1,6 +1,8 @@
 # Poisson
 Fishing species identification and regulations guidance
 
+**Authors:** Emily Weng, Katelyn Power, & Adriana Manjon
+
 ## Scope and Objectives: 
 - An application that combines image detection with location and date specificregulation lookup to help anglers rapidly determine whether a caught fish should be released, can legally be kept, or requires further verification.
 - Build fish identifying model based on a pretrained image-classification model and fine-tune it on the fish-species dataset.  
