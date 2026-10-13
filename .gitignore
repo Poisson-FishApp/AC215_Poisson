@@ -5,3 +5,5 @@
 /llm-rag/docker-volumes
 /llm-rag/outputs
 __pycache__
+# Image preprocessing
+/image-preprocessing/data

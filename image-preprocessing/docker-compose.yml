@@ -1,0 +1,13 @@
+services:
+    image-preprocessing-cli:
+        image: image-preprocessing-cli
+        build: .
+        container_name: image-preprocessing-cli
+        volumes:
+            - ../../../secrets:/secrets
+            - ../image-preprocessing:/app
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: $GOOGLE_APPLICATION_CREDENTIALS
+            GCP_PROJECT: $GCP_PROJECT
+            GCS_BUCKET_NAME: $GCS_BUCKET_NAME
+            KAGGLE_CONFIG_DIR: /secrets
