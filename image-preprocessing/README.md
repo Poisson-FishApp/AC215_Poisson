@@ -289,6 +289,27 @@ train = datasets.ImageFolder("data/processed/combined/images/train", train_tf)
 val = datasets.ImageFolder("data/processed/combined/images/val", eval_tf)
 ```
 
+## 5. Train / Val / Test Split
+
+How each dataset is split:
+
+- **Kaggle:** split by the pipeline, 70/15/15, stratified by species, seed 42. Splitting is by source photo (`group_id`), so all ~20 flipped/rotated copies of one photo land in the same split; that's why the result isn't exactly 70/15/15.
+- **Fishnet:** keeps the dataset's official splits, except that catch sequences with frames in more than one split are moved entirely into train (3,743 sequences). This leaves Fishnet at roughly 79/10/11.
+
+The audit confirms no photo or catch sequence appears in more than one split (`group_spans_splits` = 0 for every class).
+
+### `dataset_v1`
+
+Git tag `dataset_v1` (DVC: `data/processed/combined.dvc`): Kaggle augmented + Fishnet v100, **25 classes** (9 Kaggle, 15 Fishnet species, plus `non_fish`), **55,276 crops**, 1.26 GB.
+
+| Dataset | Train | Val | Test | Total |
+|---|---|---|---|---|
+| Kaggle (large-scale-fish) | 6,228 (69.2%) | 1,376 (15.3%) | 1,396 (15.5%) | 9,000 |
+| Fishnet | 36,416 (78.7%) | 4,722 (10.2%) | 5,138 (11.1%) | 46,276 |
+| **Combined** | **42,644 (77.1%)** | **6,098 (11.0%)** | **6,534 (11.8%)** | **55,276** |
+
+Per-class counts are in `combined/labels.json`.
+
 ### Note for Adriana when training CNN
 - Class sizes are uneven. The big tunas, albacore and non_fish have about 4,900 train crops each, while Kaggle ~700 train crops per class. Indo-Pacific sailfish has 112 and great barracuda 153, use a `WeightedRandomSampler` or class-weighted loss.
 - Some val/test sets are too small to trust:
@@ -299,3 +320,4 @@ val = datasets.ImageFolder("data/processed/combined/images/val", eval_tf)
     skipjack tuna: 13 test
     Per-class scores for these won't mean much.
 - `ImageFolder` only creates classes for folders present in that split (Shortbill spearfish has no val folder, so a plain ImageFolder would number the val classes differently from train). Pass `labels.json`'s `class_to_idx` to every split (e.g. via a subclass overriding `find_classes`) so label IDs line up.
+
