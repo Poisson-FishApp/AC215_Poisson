@@ -1,1 +1,7 @@
 .DS_Store
+/fish-vista
+
+# LLM-RAG
+/llm-rag/docker-volumes
+/llm-rag/outputs
+__pycache__
