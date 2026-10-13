@@ -1,9 +1,14 @@
 .DS_Store
 /fish-vista
+/fishnet
+/noaa
 
 # LLM-RAG
 /llm-rag/docker-volumes
 /llm-rag/outputs
 __pycache__
-# Image preprocessing
-/image-preprocessing/data
+# Image preprocessing: data lives in DVC/GCS; only the DVC pointer file is in git
+/image-preprocessing/data/*
+!/image-preprocessing/data/processed/
+/image-preprocessing/data/processed/*
+!/image-preprocessing/data/processed/combined.dvc

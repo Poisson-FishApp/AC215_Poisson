@@ -43,7 +43,8 @@ def download(dataset):
     """Download the raw dataset (cached; re-running only fetches what's missing)."""
     os.makedirs(RAW_FOLDER, exist_ok=True)
     print(f"Downloading {dataset}...")
-    path = DATASETS[dataset]["download"](RAW_FOLDER)
+    # Relative, so the path still works if the folder is mounted elsewhere
+    path = os.path.relpath(DATASETS[dataset]["download"](RAW_FOLDER))
     with open(raw_path_file(dataset), "w") as f:
         json.dump({"path": path}, f, indent=2)
     print("Raw data at:", path)
@@ -198,6 +199,10 @@ def manifest(dataset, source):
     labels = sorted(df["label"].unique())
     df["label_id"] = df["label"].map({l: i for i, l in enumerate(labels)})
     df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + df["crop_id"] + ".jpg"
+    # Two crops with one name would overwrite each other in --process
+    clashes = df.loc[df["image_path"].duplicated(), "image_path"]
+    if len(clashes):
+        raise SystemExit(f"{len(clashes)} crops share an output path, e.g. {clashes.iloc[0]}; crop_id must be unique")
     df["mask_path"] = np.where(
         df["source_mask_path"].notna(),
         "masks/" + df["split"] + "/" + df["label"] + "/" + df["crop_id"] + ".png",

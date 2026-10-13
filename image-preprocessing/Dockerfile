@@ -1,7 +1,7 @@
 # Use the official Debian-hosted Python image
 FROM python:3.12-slim-bookworm
 
-ARG DEBIAN_PACKAGES="build-essential curl libpq5"
+ARG DEBIAN_PACKAGES="build-essential curl git libpq5"
 # libpq-dev
 
 # Prevent apt from showing prompts

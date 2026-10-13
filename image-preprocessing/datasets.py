@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 import zipfile
@@ -167,9 +168,13 @@ FISHNET_LABELS = {
     "Marlin": None,
 }
 FISHNET_MIN_BOX = 32                                    # px, either side
+FISHNET_DUPLICATE_IOU = 0.7                             # same id + label + this overlap = one fish labelled twice
 FISHNET_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
 FISHNET_FETCH_WORKERS = 16
 FISHNET_FETCH_RETRIES = 5
+# An already-unzipped copy (images/, foid_labels_v100/) to take frames from
+# before downloading. Default is Poisson/fishnet, next to this folder.
+FISHNET_LOCAL_DIR = os.environ.get("FISHNET_LOCAL_DIR", os.path.join("..", "fishnet"))
 
 
 def select_fishnet_boxes(labels_df):
@@ -187,6 +192,24 @@ def select_fishnet_boxes(labels_df):
                                   df[moved & (df["split"] != "train")].drop_duplicates("img_id")["split"].value_counts().items()},
     }
     df.loc[moved, "split"] = "train"
+
+    # bbox_id isn't unique within an image: ~14k (img_id, bbox_id) pairs hold two
+    # boxes. Most are different objects; same-label pairs that mostly overlap are
+    # one fish annotated twice, so keep only the first of those.
+    df = df.sort_values(["img_id", "bbox_id"], kind="stable")
+    key = ["img_id", "bbox_id", "label_l1"]
+    first = df.groupby(key)[["x_min", "y_min", "x_max", "y_max"]].transform("first")
+    inter = ((np.minimum(df["x_max"], first["x_max"]) - np.maximum(df["x_min"], first["x_min"])).clip(lower=0)
+             * (np.minimum(df["y_max"], first["y_max"]) - np.maximum(df["y_min"], first["y_min"])).clip(lower=0))
+    area = (df["x_max"] - df["x_min"]) * (df["y_max"] - df["y_min"])
+    first_area = (first["x_max"] - first["x_min"]) * (first["y_max"] - first["y_min"])
+    repeat = (df.groupby(key).cumcount() > 0) & (inter / (area + first_area - inter) >= FISHNET_DUPLICATE_IOU)
+    stats["duplicate_annotations_dropped"] = int(repeat.sum())
+    df = df[~repeat]
+
+    # One crop per remaining box; number the boxes that share a bbox_id
+    n = df.groupby(["img_id", "bbox_id"]).cumcount()
+    df["crop_id"] = df["img_id"] + "_" + df["bbox_id"].astype(str) + np.where(n > 0, "_" + n.astype(str), "")
 
     df["label"] = df["label_l1"].map(lambda l: FISHNET_LABELS.get(l, normalize_label(l)))
     stats["boxes_dropped_by_label"] = df[df["label"].isna()]["label_l1"].value_counts().to_dict()
@@ -266,6 +289,10 @@ def download_fishnet(raw_folder):
     os.makedirs(root, exist_ok=True)
 
     labels_csv = os.path.join(root, "foid_labels_v100.csv")
+    local_labels = os.path.join(FISHNET_LOCAL_DIR, "foid_labels_v100", "foid_labels_v100.csv")
+    if not os.path.exists(labels_csv) and os.path.exists(local_labels):
+        print(f"Copying labels from {local_labels}")
+        shutil.copy2(local_labels, labels_csv)
     if not os.path.exists(labels_csv):
         print("Downloading labels...")
         r = requests.get(FISHNET_LABELS_URL, timeout=300)
@@ -278,10 +305,34 @@ def download_fishnet(raw_folder):
     selected.to_csv(os.path.join(root, "selected_boxes.csv"), index=False)
     print(f"Selected {len(selected)} boxes from {selected['img_id'].nunique()} images")
 
-    wanted = {f"images/{i}.jpg" for i in selected["img_id"].unique()}
-    with RemoteZip(FISHNET_IMAGES_URL) as z:
-        members = [i for i in z.infolist() if i.filename in wanted]
-    errors = _fetch_zip_members(FISHNET_IMAGES_URL, members, os.path.join(root, "images"))
+    image_dir = os.path.join(root, "images")
+    os.makedirs(image_dir, exist_ok=True)
+    wanted = {f"{i}.jpg" for i in selected["img_id"].unique()}
+    missing = {f for f in wanted if not os.path.exists(os.path.join(image_dir, f))}
+
+    # Hard-link frames from a local copy (no extra disk), fall back to copying
+    local_images = os.path.join(FISHNET_LOCAL_DIR, "images")
+    linked = 0
+    if missing and os.path.isdir(local_images):
+        for f in tqdm(sorted(missing), desc=f"Linking from {local_images}"):
+            src = os.path.join(local_images, f)
+            if not os.path.exists(src):
+                continue
+            dst = os.path.join(image_dir, f)
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+            missing.discard(f)
+            linked += 1
+    stats["images_from_local_copy"] = linked
+
+    errors = []
+    if missing:
+        print(f"Downloading {len(missing)} images not found locally...")
+        with RemoteZip(FISHNET_IMAGES_URL) as z:
+            members = [i for i in z.infolist() if os.path.basename(i.filename) in missing]
+        errors = _fetch_zip_members(FISHNET_IMAGES_URL, members, image_dir)
     stats["fetch_errors"] = errors
     with open(os.path.join(root, "selection_report.json"), "w") as f:
         json.dump(stats, f, indent=2)
@@ -295,7 +346,7 @@ def discover_fishnet(raw_root, source):
     image_dir = os.path.join(raw_root, "images")
     return [
         {
-            "crop_id": f"{r.img_id}_{r.bbox_id}",
+            "crop_id": r.crop_id,
             "source_path": os.path.join(image_dir, f"{r.img_id}.jpg"),
             "source_mask_path": None,
             "raw_label": r.label_l1,

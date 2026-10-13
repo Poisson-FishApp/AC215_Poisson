@@ -1,0 +1,6 @@
+[core]
+    remote = poisson
+[cache]
+    type = "hardlink,copy"
+['remote "poisson"']
+    url = gs://poisson-app/dvc_store

@@ -5,7 +5,9 @@ services:
         container_name: image-preprocessing-cli
         volumes:
             - ../../secrets:/secrets
-            - ../image-preprocessing:/app
+            # Whole repo, so DVC inside the container can find .git
+            - ..:/poisson
+        working_dir: /poisson/image-preprocessing
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: $GOOGLE_APPLICATION_CREDENTIALS
             GCP_PROJECT: $GCP_PROJECT

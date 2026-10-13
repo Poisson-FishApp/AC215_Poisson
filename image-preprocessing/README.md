@@ -27,11 +27,14 @@ Images are cropped to the fish using the masks. Other quirks handled: the folder
 
 The pipeline **doesn't download the 36 GB zip**. It reads the 10 MB label CSV, picks the boxes to keep, and fetches only those frames from the zip with HTTP range requests (about 39k images, ~8 GB).
 
+**If you already have Fishnet unzipped**, put it at `Poisson/fishnet/` (next to `image-preprocessing/`, already in `.gitignore`)
+
 What happens to the labels:
 
 - **Each box becomes one crop** (10% padding). One frame can produce several crops.
 - **`non_fish`**: `Human`, `No fish` (whole-frame shots of empty deck), and `Water` boxes.
 - **Dropped**: labels that aren't a species (`Unknown`, generic `Tuna`, `Marlin`) and boxes under 32 px.
+- **Duplicate box IDs**: `bbox_id` isn't unique within a frame (~14k ID pairs hold two boxes). Pairs with the same label that overlap ≥70% are one fish labelled twice, so only one is kept (~1.4k dropped); the rest are different objects and each becomes its own crop, named `<img_id>_<bbox_id>_1` for the second.
 - **Capped** at 5,000 train and 1,000 val/test crops per class, picked round-robin across sequences so the cap keeps many catch events instead of many near-identical frames of a few.
 
 **The official splits leak.** 3,743 sequences have frames in more than one split (~9k test and ~10k val images), so val/test contain near-identical video frames of fish seen in training. 8 images have boxes flagged with different splits. The pipeline keeps the official splits but moves those sequences and images entirely into train. Val/test get smaller, but the scores are honest. Fishnet also contains a few byte-identical images under different IDs; duplicates are dropped.
@@ -46,7 +49,7 @@ The two datasets currently share no species. Fishnet crops are small, blurry dec
 
 ## 1. Preprocessing Container
 
-**Requires `data-service-account.json` in your secrets folder; see [Bucket Access](#2-bucket-access).** No Kaggle or Fishnet credentials are needed. A full run needs about 15 GB of free disk: ~3.3 GB Kaggle download, ~8 GB of Fishnet frames, plus crops.
+**Requires `data-service-account.json` in your secrets folder; see [Bucket Access](#3-bucket-access).** No Kaggle or Fishnet credentials are needed. A full run needs about 15 GB of free disk: ~3.3 GB Kaggle download, ~8 GB of Fishnet frames (none if you have a [local copy](#b-fishnet-open-images-v100)), plus crops.
 
 Run the container with
 
@@ -68,7 +71,7 @@ Each step can then be run individually. By default steps run on all datasets (`-
 python cli.py --download
 ```
 
-Downloads raw data into `data/raw/`: Kaggle via `kagglehub`, Fishnet as described above. Re-running only fetches what's missing; if any Fishnet frames fail to download, run it again.
+Downloads raw data into `data/raw/`: Kaggle via `kagglehub`, Fishnet from your local copy if present, otherwise as described above. Re-running only fetches what's missing; if any Fishnet frames fail to download, run it again.
 
 ### Build Manifest
 
@@ -116,14 +119,118 @@ python cli.py --upload                              # combined/
 python cli.py --upload --dataset large-scale-fish   # one dataset
 ```
 
-Uploads `data/processed/<path>/` to `gs://$GCS_BUCKET_NAME/<path>/`. Skipped if `GCS_BUCKET_NAME` is empty.
+Uploads `data/processed/<path>/` to `gs://$GCS_BUCKET_NAME/<path>/`. Skipped if `GCS_BUCKET_NAME` is empty. This is always the latest run; for a fixed version to train on, see [Data Versioning with DVC](#2-data-versioning-with-dvc).
 
-## 2. Bucket Access
+## 2. Data Versioning with DVC
+
+The goal: **create reproducible versions of the dataset.** `gs://poisson-app/combined/` is overwritten every time the pipeline runs, so it only ever holds the latest data. With DVC, each release of `combined/` gets a Git tag, so you can retrieve a specific version of the dataset instead of relying on whichever files happen to be in the bucket today, and every trained model can name the exact data it was trained on.
+
+
+### Set up
+
+These commands were run once inside the container and their output is committed in `.dvc/`. Do not run them again.
+
+```bash
+dvc init --subdir                                     # DVC config lives in image-preprocessing/, not the repo root
+dvc remote add -d poisson gs://poisson-app/dvc_store  # where DVC pushes dataset versions
+dvc config cache.type hardlink,copy                   # hard-link instead of copying the dataset into the cache
+```
+#### Notes on DVC here (Compared to tutorial in class for reference)
+
+- **No `gcsfuse` mount.** The tutorial versions images that already sit in a bucket folder. Here the pipeline creates the data locally, so DVC versions `data/processed/combined/` straight from disk before it is uploaded.
+- **One container.** DVC is installed in the preprocessing container, which mounts the whole repo (`..:/poisson` in `docker-compose.yml`) so DVC can find `.git`.
+- **Hard-link cache.** DVC normally keeps a second copy of every file in its cache. Hard links avoid doubling the disk space. Files under `combined/` become read-only; re-running the pipeline still works because it deletes and rewrites them.
+
+### Create the first dataset version
+
+Run the pipeline to build `data/processed/combined/`:
+
+```bash
+sh docker-shell.sh --pipeline
+```
+
+#### Add the dataset to DVC
+
+Inside the container, tell DVC to track the dataset:
+
+```bash
+dvc add data/processed/combined
+```
+
+DVC creates a small `combined.dvc` metadata file describing the exact state of the dataset (a hash of every file, the file count, and the total size).
+
+#### Push the dataset to GCS
+
+Upload the DVC-tracked dataset files:
+
+```bash
+dvc push
+```
+
+You can now open the bucket and inspect the `dvc_store` folder.
+
+#### Update Git to track the DVC metadata
+
+Run these commands **outside the container**, from the repo root:
+
+```bash
+git status
+git add image-preprocessing/data/processed/combined.dvc
+git commit -m "Track dataset v1 with DVC"
+git tag -a dataset_v1 -m "Dataset v1: Kaggle augmented + Fishnet v100"
+git push --atomic origin main dataset_v1
+```
+(Important to tag the commit!! The whole point of DVC)
+
+### Create an updated dataset version
+
+Whenever the dataset changes (a new source, different filtering or caps, a fixed label), re-run the pipeline and repeat the same steps with the next version number.
+
+Inside the container:
+
+```bash
+dvc add data/processed/combined
+dvc push
+```
+
+Outside the container:
+
+```bash
+git status
+git add image-preprocessing/data/processed/combined.dvc
+git commit -m "Track dataset v2 with DVC"
+git tag -a dataset_v2 -m "Dataset v2: <what changed>"
+git push --atomic origin main dataset_v2
+```
+
+> Only changed files are uploaded; DVC skips files `dvc_store` already has.
+
+### Retrieve a dataset version
+
+To restore a specific version locally, check out its tag and pull the data:
+
+```bash
+git checkout dataset_v1        # outside the container
+dvc pull                       # inside the container: restores data/processed/combined/
+git checkout main              # outside, when done
+```
+
+Without the container (e.g. in Colab or the training container), after `pip install dvc dvc-gs` and authenticating to GCP (`gcloud auth application-default login`, with read access to the bucket):
+
+```bash
+dvc get https://github.com/Poisson-FishApp/Poisson image-preprocessing/data/processed/combined \
+    --rev dataset_v1 -o combined
+```
+
+When reporting results, note the dataset tag the model was trained on.
+
+## 3. Bucket Access
 
 Processed data lives in `gs://poisson-app` in the `ac215-poisson` project:
 
 ```
-gs://poisson-app/combined/                     # training set: images/, manifest.csv, labels.json
+gs://poisson-app/combined/                     # latest run: images/, manifest.csv, labels.json
+gs://poisson-app/dvc_store/                    # DVC versions of combined/ (see Data Versioning with DVC)
 gs://poisson-app/large-scale-fish/augmented/   # Kaggle only (if uploaded separately)
 ```
 
@@ -131,39 +238,24 @@ gs://poisson-app/large-scale-fish/augmented/   # Kaggle only (if uploaded separa
 
 The container authenticates as `data-service-account@ac215-poisson.iam.gserviceaccount.com`, which has Storage Object Admin on this bucket only.
 
-1. Get the key file `data-service-account.json` from Emily privately (never commit it or post it in chat/GitHub).
+1. Get the key file `data-service-account.json` from Emily privately.
 2. Save it as `secrets/data-service-account.json` next to the repo folder: if the repo is at `~/Poisson`, the key goes in `~/secrets/`. Keep the repo out of iCloud-synced folders (Desktop/Documents): Docker can't read files iCloud has offloaded. `docker-compose.yml` mounts that folder at `/secrets` in the container.
 3. Run `sh docker-shell.sh --pipeline`.
 
 ### Browsing or downloading the data (your own Google account)
 
-Ask a project owner to grant your Google account access to the bucket:
+Ask project owner to grant your Google account access to the bucket:
 
-```bash
-gcloud storage buckets add-iam-policy-binding gs://poisson-app \
-  --member="user:TEAMMATE_EMAIL" --role="roles/storage.objectViewer"   # objectAdmin to also upload
-```
+In the GCP console go to Cloud Storage → `poisson-app` → Permissions → Grant access.
 
-or in the console: Cloud Storage → `poisson-app` → Permissions → Grant access.
+Then browse at https://console.cloud.google.com/storage/browser/poisson-app.
 
-Then browse at https://console.cloud.google.com/storage/browser/poisson-app, or download with the [gcloud CLI](https://cloud.google.com/sdk/docs/install):
 
-```bash
-gcloud auth login
-gcloud storage cp -r gs://poisson-app/combined ./data/
-```
-
-From Python (e.g. in a notebook), after `gcloud auth application-default login`:
-
-```python
-import pandas as pd
-manifest = pd.read_csv("gs://poisson-app/combined/manifest.csv")  # needs gcsfs
-```
-
-## 3. Output
+## 4. Output
 
 ```
 data/processed/
+├── combined.dvc                                # DVC pointer to the current version (tracked in git)
 ├── combined/                                   # use this for training
 │   ├── images/{train,val,test}/<label>/<dataset>__<crop>.jpg
 │   ├── manifest.csv    # image_path, label, label_id, split, dataset, group_id, raw_label, source_path
@@ -197,8 +289,13 @@ train = datasets.ImageFolder("data/processed/combined/images/train", train_tf)
 val = datasets.ImageFolder("data/processed/combined/images/val", eval_tf)
 ```
 
-Classes are imbalanced (Kaggle ~700 train crops per class, Fishnet up to 5,000, some ~100), so use a `WeightedRandomSampler` or class-weighted loss. `ImageFolder` only creates classes for folders present in that split, and a few rare Fishnet classes have no val crops. Pass `labels.json`'s `class_to_idx` to every split (e.g. via a subclass overriding `find_classes`) so label IDs line up.
-
-## 4. Adding Datasets
-
-In `datasets.py`, write `download_<name>(raw_folder)` (returns the raw root path) and `discover_<name>(raw_root, source)` (returns one record per crop; see the docstring at the top). Register both in `DATASETS` and add the dataset to `COMBINE_SOURCES` in `cli.py`. Validation, splitting, cropping, audit, combine, and upload are shared. Map different names for the same species with `LABEL_ALIASES` so they share a folder.
+### Note for Adriana when training CNN
+- Class sizes are uneven. The big tunas, albacore and non_fish have about 4,900 train crops each, while Kaggle ~700 train crops per class. Indo-Pacific sailfish has 112 and great barracuda 153, use a `WeightedRandomSampler` or class-weighted loss.
+- Some val/test sets are too small to trust:
+    shortbill spearfish: 0 val, 7 test
+    Indo-Pacific sailfish: 5 test
+    great barracuda: 3 val
+    wahoo: 5 val
+    skipjack tuna: 13 test
+    Per-class scores for these won't mean much.
+- `ImageFolder` only creates classes for folders present in that split (Shortbill spearfish has no val folder, so a plain ImageFolder would number the val classes differently from train). Pass `labels.json`'s `class_to_idx` to every split (e.g. via a subclass overriding `find_classes`) so label IDs line up.
