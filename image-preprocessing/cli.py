@@ -11,18 +11,24 @@ import pandas as pd
 from PIL import Image, ImageOps
 from tqdm import tqdm
 
-from datasets import DATASETS, normalize_label
+from datasets import DATASETS
 
 # Setup
 DATA_FOLDER = "data"
 RAW_FOLDER = os.path.join(DATA_FOLDER, "raw")
 PROCESSED_FOLDER = os.path.join(DATA_FOLDER, "processed")
+COMBINED_FOLDER = os.path.join(PROCESSED_FOLDER, "combined")
 GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME", "")
 MAX_SIZE = 512          # longest side after resizing; final crop/resize happens in training
+CROP_PADDING = 0.10     # padding around each box, as a fraction of box width/height
 JPEG_QUALITY = 95
 SPLITS = {"train": 0.70, "val": 0.15, "test": 0.15}
 SEED = 42
 NEAR_DUPLICATE_SIMILARITY = 0.995  # color-signature cosine; different fish score ~0.8-0.95
+
+# What goes into the combined training set, and the smallest class worth keeping
+COMBINE_SOURCES = {"large-scale-fish": "augmented", "fishnet": "v100"}
+MIN_TRAIN_PER_CLASS = 100
 
 
 def output_dir(dataset, source):
@@ -34,18 +40,12 @@ def raw_path_file(dataset):
 
 
 def download(dataset):
-    """Download the raw dataset from Kaggle (cached; re-running is a no-op)."""
-    # kagglehub reads this at import time
-    os.environ["KAGGLEHUB_CACHE"] = os.path.abspath(RAW_FOLDER)
-    import kagglehub
-
+    """Download the raw dataset (cached; re-running only fetches what's missing)."""
     os.makedirs(RAW_FOLDER, exist_ok=True)
-    handle = DATASETS[dataset]["kaggle_handle"]
-    print(f"Downloading {handle}...")
-    path = kagglehub.dataset_download(handle)
-
+    print(f"Downloading {dataset}...")
+    path = DATASETS[dataset]["download"](RAW_FOLDER)
     with open(raw_path_file(dataset), "w") as f:
-        json.dump({"handle": handle, "path": path}, f, indent=2)
+        json.dump({"path": path}, f, indent=2)
     print("Raw data at:", path)
 
 
@@ -79,9 +79,9 @@ def inspect_image(path):
         with Image.open(path) as im:
             fmt = im.format
             im = ImageOps.exif_transpose(im)
-            return {"width": im.width, "height": im.height, "format": fmt, "md5": md5, "error": None}
+            return {"source_path": path, "width": im.width, "height": im.height, "format": fmt, "md5": md5, "error": None}
     except Exception as e:
-        return {"width": None, "height": None, "format": None, "md5": None, "error": f"{type(e).__name__}: {e}"}
+        return {"source_path": path, "width": None, "height": None, "format": None, "md5": None, "error": f"{type(e).__name__}: {e}"}
 
 
 def color_signature(args):
@@ -129,7 +129,7 @@ def compute_signatures(jobs, desc):
 
 def merge_near_duplicate_groups(df):
     """
-    Merge groups that contain the same underlying photo. The source dataset
+    Merge groups that contain the same underlying photo. The Kaggle dataset
     ships some photos twice (e.g. two gilt-head bream blocks are augmentations
     of one image), which exact-hash dedup can't catch.
     """
@@ -161,42 +161,53 @@ def merge_near_duplicate_groups(df):
 
 
 def manifest(dataset, source):
-    """Inventory raw files, validate them, and assign labels, groups and splits."""
+    """Inventory raw files, validate them, and assign labels, groups and splits (one row per crop)."""
     with open(raw_path_file(dataset)) as f:
         raw_root = json.load(f)["path"]
 
-    records = DATASETS[dataset]["discover"](raw_root, source)
-    df = pd.DataFrame(records).rename(columns={"mask_path": "source_mask_path"})
-    df["label"] = df["raw_label"].map(normalize_label)
-    print(f"Found {len(df)} images across {df['label'].nunique()} labels")
+    df = pd.DataFrame(DATASETS[dataset]["discover"](raw_root, source))
+    bbox = df["bbox"].apply(lambda b: b if isinstance(b, list) else [np.nan] * 4)
+    df[["bbox_x_min", "bbox_y_min", "bbox_x_max", "bbox_y_max"]] = pd.DataFrame(bbox.tolist(), index=df.index)
+    df = df.drop(columns="bbox")
+    print(f"Found {len(df)} crops from {df['source_path'].nunique()} images across {df['label'].nunique()} labels")
 
+    paths = df["source_path"].unique()
     with ProcessPoolExecutor() as ex:
-        meta = list(tqdm(ex.map(inspect_image, df["source_path"], chunksize=64), total=len(df), desc="Validating"))
-    df = pd.concat([df, pd.DataFrame(meta)], axis=1)
+        meta = pd.DataFrame(tqdm(ex.map(inspect_image, paths, chunksize=64), total=len(paths), desc="Validating"))
+    df = df.merge(meta, on="source_path", how="left")
 
-    bad = df[df["error"].notna()]
-    dupes = df[df["md5"].notna() & df.duplicated("md5", keep="first")]
-    df = df[df["error"].isna()]
-    df = df.drop_duplicates("md5", keep="first").drop(columns=["error"]).reset_index(drop=True)
+    bad = meta[meta["error"].notna()]
+    # The same file under two names: keep the first path, drop the other's crops
+    first_path = meta.dropna(subset=["md5"]).drop_duplicates("md5").set_index("md5")["source_path"]
+    dupes = meta[meta["md5"].notna() & ~meta["source_path"].isin(first_path)]
+    df = df[df["error"].isna() & df["source_path"].isin(first_path)].drop(columns=["error"]).reset_index(drop=True)
 
-    merged_groups = merge_near_duplicate_groups(df)
-    print(f"Merged {len(merged_groups)} near-duplicate group pairs: {merged_groups}")
+    merged_groups = []
+    if DATASETS[dataset]["fingerprint"]:
+        merged_groups = merge_near_duplicate_groups(df)
+        print(f"Merged {len(merged_groups)} near-duplicate group pairs: {merged_groups}")
+
+    # Keep the dataset's own splits where it has them; split the rest by group
+    unassigned = df["split"].isna()
+    if unassigned.any():
+        df.loc[unassigned, "split"] = assign_splits(df[unassigned])
+    spanning = df.groupby("group_id")["split"].nunique().gt(1).sum()
+    if spanning:
+        print(f"WARNING: {spanning} groups span more than one split")
 
     labels = sorted(df["label"].unique())
     df["label_id"] = df["label"].map({l: i for i, l in enumerate(labels)})
-    df["split"] = assign_splits(df)
-
-    stem = df["source_path"].map(lambda p: os.path.splitext(os.path.basename(p))[0])
-    df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + stem + ".jpg"
+    df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + df["crop_id"] + ".jpg"
     df["mask_path"] = np.where(
         df["source_mask_path"].notna(),
-        "masks/" + df["split"] + "/" + df["label"] + "/" + stem + ".png",
+        "masks/" + df["split"] + "/" + df["label"] + "/" + df["crop_id"] + ".png",
         None,
     )
 
     out = output_dir(dataset, source)
     os.makedirs(out, exist_ok=True)
-    columns = ["image_path", "mask_path", "label", "label_id", "split", "group_id",
+    columns = ["image_path", "mask_path", "label", "label_id", "split", "group_id", "raw_label",
+               "bbox_x_min", "bbox_y_min", "bbox_x_max", "bbox_y_max",
                "width", "height", "format", "md5", "source_path", "source_mask_path"]
     df[columns].to_csv(os.path.join(out, "manifest.csv"), index=False)
     with open(os.path.join(out, "labels.json"), "w") as f:
@@ -205,10 +216,12 @@ def manifest(dataset, source):
     report = {
         "dataset": dataset,
         "source": source,
-        "images": int(len(df)),
+        "crops": int(len(df)),
+        "images": int(df["source_path"].nunique()),
         "unreadable": bad[["source_path", "error"]].to_dict("records"),
         "exact_duplicates_dropped": dupes["source_path"].tolist(),
         "near_duplicate_groups_merged": merged_groups,
+        "groups_spanning_splits": int(spanning),
         "split_fractions": SPLITS,
         "seed": SEED,
         "counts": df.pivot_table(index="label", columns="split", values="image_path", aggfunc="count", fill_value=0).to_dict("index"),
@@ -229,86 +242,152 @@ def _resize(im, resample):
     return im
 
 
+def _padded_box(box, width, height):
+    x0, y0, x1, y1 = box
+    pad_x, pad_y = (x1 - x0) * CROP_PADDING, (y1 - y0) * CROP_PADDING
+    return (max(0, int(x0 - pad_x)), max(0, int(y0 - pad_y)),
+            min(width, int(np.ceil(x1 + pad_x))), min(height, int(np.ceil(y1 + pad_y))))
+
+
 def process_one(args):
-    src, src_mask, dst, dst_mask = args
+    src, src_mask, bbox, dst, dst_mask = args
     with Image.open(src) as im:
         im = ImageOps.exif_transpose(im).convert("RGB")
-        im = _resize(im, Image.Resampling.LANCZOS)
+        mask = None
+        if src_mask:
+            with Image.open(src_mask) as m:
+                mask = m.convert("L").point(lambda v: 255 if v > 127 else 0)
+        # Crop to the labelled box, else to the mask, else keep the whole image
+        box = bbox or (mask.getbbox() if mask else None)
+        if box:
+            box = _padded_box(box, im.width, im.height)
+            im = im.crop(box)
+            mask = mask.crop(box) if mask else None
         os.makedirs(os.path.dirname(dst), exist_ok=True)
-        im.save(dst, "JPEG", quality=JPEG_QUALITY)
+        _resize(im, Image.Resampling.LANCZOS).save(dst, "JPEG", quality=JPEG_QUALITY)
     if dst_mask:
-        with Image.open(src_mask) as m:
-            m = _resize(m.convert("L"), Image.Resampling.NEAREST)
-            m = m.point(lambda v: 255 if v > 127 else 0)
-            os.makedirs(os.path.dirname(dst_mask), exist_ok=True)
-            m.save(dst_mask, "PNG")
+        os.makedirs(os.path.dirname(dst_mask), exist_ok=True)
+        _resize(mask, Image.Resampling.NEAREST).save(dst_mask, "PNG")
 
 
 def process(dataset, source):
-    """Resize, convert to RGB JPEG, and write images/<split>/<label>/ (ImageFolder layout)."""
+    """Crop, resize, convert to RGB JPEG, and write images/<split>/<label>/ (ImageFolder layout)."""
     out = output_dir(dataset, source)
     df = pd.read_csv(os.path.join(out, "manifest.csv"))
     # Start clean so images from a previous split don't linger in the wrong folder
     for sub in ("images", "masks"):
         shutil.rmtree(os.path.join(out, sub), ignore_errors=True)
+    box_cols = ["bbox_x_min", "bbox_y_min", "bbox_x_max", "bbox_y_max"]
     jobs = [
         (r.source_path,
          r.source_mask_path if isinstance(r.mask_path, str) else None,
+         None if pd.isna(r.bbox_x_min) else tuple(float(getattr(r, c)) for c in box_cols),
          os.path.join(out, r.image_path),
          os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
         for r in df.itertuples()
     ]
     with ProcessPoolExecutor() as ex:
         list(tqdm(ex.map(process_one, jobs, chunksize=32), total=len(jobs), desc="Processing"))
-    print(f"Wrote {len(jobs)} images to {out}/images")
+    print(f"Wrote {len(jobs)} crops to {out}/images")
 
 
 def audit(dataset, source):
-    """Leakage check on the processed images."""
+    """Leakage check on the processed crops."""
     out = output_dir(dataset, source)
     df = pd.read_csv(os.path.join(out, "manifest.csv"))
-    jobs = [(os.path.join(out, r.image_path), os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
-            for r in df.itertuples()]
-    H = compute_signatures(jobs, "Auditing")
 
-    # Near-identical images in different splits = leakage
-    df["cross_split_near_duplicates"] = 0
-    for a, b in near_duplicate_pairs(df, H):
-        if df["split"].iat[a] != df["split"].iat[b]:
-            df.loc[[a, b], "cross_split_near_duplicates"] += 1
-    columns = ["cross_split_near_duplicates"]
+    # Exact check: a group (one photo / one catch event) must sit in a single split
+    spanning = df.groupby("group_id")["split"].nunique().gt(1)
+    df["group_spans_splits"] = df["group_id"].map(spanning)
+    agg = {"group_spans_splits": ("group_spans_splits", "sum")}
 
-    # Only meaningful when groups hold several augmentations: each image's closest
-    # match should be another augmentation of the same photo
-    if df.groupby("group_id").size().median() > 1:
-        nn, _ = nearest_neighbours(df, H)
-        df["nn_in_other_group"] = df["group_id"].values != df["group_id"].values[nn]
-        columns.append("nn_in_other_group")
+    # Fingerprint check, where crops have masks to isolate the fish
+    if DATASETS[dataset]["fingerprint"]:
+        jobs = [(os.path.join(out, r.image_path), os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
+                for r in df.itertuples()]
+        H = compute_signatures(jobs, "Auditing")
+        df["cross_split_near_duplicates"] = 0
+        for a, b in near_duplicate_pairs(df, H):
+            if df["split"].iat[a] != df["split"].iat[b]:
+                df.loc[[a, b], "cross_split_near_duplicates"] += 1
+        agg["cross_split_near_duplicates"] = ("cross_split_near_duplicates", lambda c: int((c > 0).sum()))
+        # Only meaningful when groups hold several augmentations: each image's
+        # closest match should be another augmentation of the same photo
+        if df.groupby("group_id").size().median() > 1:
+            nn, _ = nearest_neighbours(df, H)
+            df["nn_in_other_group"] = df["group_id"].values != df["group_id"].values[nn]
+            agg["nn_in_other_group"] = ("nn_in_other_group", "mean")
 
-    summary = df.groupby("label").agg(
-        cross_split_near_duplicates=("cross_split_near_duplicates", lambda c: int((c > 0).sum())),
-        **({"nn_in_other_group": ("nn_in_other_group", "mean")} if "nn_in_other_group" in columns else {}),
-    ).round(4)
+    summary = df.groupby("label").agg(**agg).round(4)
     print(summary)
-    print("\ncross_split_near_duplicates: images with a near-identical image in another split (should be 0)")
-    if "nn_in_other_group" in columns:
-        print("nn_in_other_group: share of images whose closest match is outside their group (should be ~0)")
+    print("\ngroup_spans_splits: crops whose photo/catch event appears in more than one split (should be 0)")
+    if "cross_split_near_duplicates" in agg:
+        print("cross_split_near_duplicates: crops with a near-identical crop in another split (should be 0)")
+    if "nn_in_other_group" in agg:
+        print("nn_in_other_group: share of crops whose closest match is outside their group (should be ~0)")
     with open(os.path.join(out, "audit.json"), "w") as f:
-        json.dump(summary.to_dict("index"), f, indent=2)
+        json.dump(summary.to_dict("index"), f, indent=2, default=int)
 
 
-def upload(dataset, source):
-    """Upload processed data to gs://$GCS_BUCKET_NAME/<dataset>/<source>/."""
+def combine():
+    """Merge processed datasets into one ImageFolder tree: combined/images/<split>/<label>/."""
+    frames = []
+    for dataset, source in COMBINE_SOURCES.items():
+        path = os.path.join(output_dir(dataset, source), "manifest.csv")
+        if not os.path.exists(path):
+            print(f"Skipping {dataset}/{source}: not processed yet")
+            continue
+        df = pd.read_csv(path)
+        df["dataset"] = dataset
+        df["src_crop"] = os.path.join(output_dir(dataset, source), "") + df["image_path"]
+        frames.append(df)
+    df = pd.concat(frames, ignore_index=True)
+
+    train_counts = df[df["split"] == "train"]["label"].value_counts()
+    small = sorted(set(df["label"]) - set(train_counts[train_counts >= MIN_TRAIN_PER_CLASS].index))
+    if small:
+        print(f"Dropping classes with < {MIN_TRAIN_PER_CLASS} train crops: {small}")
+    df = df[~df["label"].isin(small)].reset_index(drop=True)
+
+    # Same order torchvision's ImageFolder uses (sorted folder names)
+    labels = sorted(df["label"].unique())
+    df["label_id"] = df["label"].map({l: i for i, l in enumerate(labels)})
+    name = df["dataset"] + "__" + df["image_path"].map(os.path.basename)
+    df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + name
+
+    shutil.rmtree(os.path.join(COMBINED_FOLDER, "images"), ignore_errors=True)
+    for src, dst in tqdm(zip(df["src_crop"], df["image_path"]), total=len(df), desc="Combining"):
+        dst = os.path.join(COMBINED_FOLDER, dst)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            os.link(src, dst)   # no extra disk space
+        except OSError:
+            shutil.copy2(src, dst)
+
+    columns = ["image_path", "label", "label_id", "split", "dataset", "group_id", "raw_label", "source_path"]
+    df[columns].to_csv(os.path.join(COMBINED_FOLDER, "manifest.csv"), index=False)
+    counts = df.pivot_table(index="label", columns="split", values="image_path", aggfunc="count", fill_value=0)
+    counts["datasets"] = df.groupby("label")["dataset"].agg(lambda s: ",".join(sorted(set(s))))
+    with open(os.path.join(COMBINED_FOLDER, "labels.json"), "w") as f:
+        json.dump({"class_to_idx": {l: i for i, l in enumerate(labels)},
+                   "counts": counts.to_dict("index"),
+                   "dropped_small_classes": small}, f, indent=2)
+    print(counts)
+    print(f"{len(df)} crops, {len(labels)} classes written to {COMBINED_FOLDER}")
+
+
+def upload(rel_path):
+    """Upload data/processed/<rel_path>/ to gs://$GCS_BUCKET_NAME/<rel_path>/."""
     if not GCS_BUCKET_NAME:
         print("GCS_BUCKET_NAME not set, skipping upload")
         return
     from google.cloud import storage
     from google.cloud.storage import transfer_manager
 
-    out = output_dir(dataset, source)
+    out = os.path.join(PROCESSED_FOLDER, rel_path)
     files = [os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs]
     bucket = storage.Client().bucket(GCS_BUCKET_NAME)
-    prefix = f"{dataset}/{source}/"
+    prefix = f"{rel_path}/"
     print(f"Uploading {len(files)} files to gs://{GCS_BUCKET_NAME}/{prefix}")
     results = transfer_manager.upload_many_from_filenames(
         bucket, files, source_directory=out, blob_name_prefix=prefix, max_workers=16
@@ -319,13 +398,29 @@ def upload(dataset, source):
     print(f"Uploaded {len(files) - len(errors)}/{len(files)} files")
 
 
-def pipeline(dataset, source):
+def targets(args):
+    """(dataset, source) pairs the per-dataset steps should run on."""
+    if args.dataset == "all":
+        return list(COMBINE_SOURCES.items())
+    sources = DATASETS[args.dataset]["sources"]
+    source = args.source or sources[0]
+    if source not in sources:
+        raise SystemExit(f"--source for {args.dataset} must be one of {sources}")
+    return [(args.dataset, source)]
+
+
+def pipeline(args):
     print("Starting image preprocessing pipeline...")
-    download(dataset)
-    manifest(dataset, source)
-    process(dataset, source)
-    audit(dataset, source)
-    upload(dataset, source)
+    for dataset, source in targets(args):
+        download(dataset)
+        manifest(dataset, source)
+        process(dataset, source)
+        audit(dataset, source)
+    if args.dataset == "all":
+        combine()
+        upload("combined")
+    else:
+        upload("/".join(targets(args)[0]))
     print("Image preprocessing pipeline completed.")
 
 
@@ -333,23 +428,27 @@ def main(args=None):
     print("CLI Arguments:", args)
 
     if args.pipeline:
-        pipeline(args.dataset, args.source)
+        pipeline(args)
         return
 
-    if args.download:
-        download(args.dataset)
+    for dataset, source in targets(args):
+        if args.download:
+            download(dataset)
 
-    if args.manifest:
-        manifest(args.dataset, args.source)
+        if args.manifest:
+            manifest(dataset, source)
 
-    if args.process:
-        process(args.dataset, args.source)
+        if args.process:
+            process(dataset, source)
 
-    if args.audit:
-        audit(args.dataset, args.source)
+        if args.audit:
+            audit(dataset, source)
+
+    if args.combine:
+        combine()
 
     if args.upload:
-        upload(args.dataset, args.source)
+        upload("combined" if args.dataset == "all" else "/".join(targets(args)[0]))
 
 
 if __name__ == "__main__":
@@ -359,20 +458,19 @@ if __name__ == "__main__":
 
     parser.add_argument(
         "--dataset",
-        default="large-scale-fish",
-        choices=sorted(DATASETS),
-        help="Dataset to process",
+        default="all",
+        choices=sorted(DATASETS) + ["all"],
+        help="Dataset to process; 'all' runs every dataset in COMBINE_SOURCES",
     )
     parser.add_argument(
         "--source",
-        default="augmented",
-        choices=["augmented", "original"],
-        help="augmented: 1000/class pre-augmented PNGs with masks; original: un-augmented full-res photos",
+        default=None,
+        help="Dataset variant, e.g. large-scale-fish: augmented|original (default: first listed)",
     )
     parser.add_argument(
         "--download",
         action="store_true",
-        help="Download raw data from Kaggle",
+        help="Download raw data",
     )
     parser.add_argument(
         "--manifest",
@@ -382,22 +480,27 @@ if __name__ == "__main__":
     parser.add_argument(
         "--process",
         action="store_true",
-        help="Resize and write images/masks into split folders",
+        help="Crop, resize, and write images/masks into split folders",
     )
     parser.add_argument(
         "--audit",
         action="store_true",
-        help="Check for near-duplicate leakage across groups/splits",
+        help="Check for leakage across groups/splits",
+    )
+    parser.add_argument(
+        "--combine",
+        action="store_true",
+        help="Merge processed datasets into one folder per class",
     )
     parser.add_argument(
         "--upload",
         action="store_true",
-        help="Upload processed data to GCS",
+        help="Upload processed data to GCS (combined/ when --dataset all)",
     )
     parser.add_argument(
         "--pipeline",
         action="store_true",
-        help="Run the entire pipeline: download, manifest, process, audit, and upload",
+        help="Run everything: download, manifest, process, audit, (combine,) and upload",
     )
     args = parser.parse_args()
 

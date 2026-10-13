@@ -1,21 +1,52 @@
 """
-Dataset adapters. Each adapter knows where a raw dataset comes from and how to
-turn its folder layout into a flat list of records:
+Dataset adapters. Each adapter knows how to download a raw dataset and how to
+turn its layout into a flat list of crop records:
 
-    {"source_path", "mask_path", "raw_label", "group_id"}
+    {"crop_id", "source_path", "source_mask_path", "raw_label", "label",
+     "group_id", "split", "bbox"}
 
-`group_id` identifies images derived from the same physical photo. Splits are
-made on groups, never on individual images, so augmented copies of one fish
-can't land in both train and test.
+- `label` is the canonical class name (one folder per class in the combined
+  output). Classes from different datasets with the same canonical name are
+  merged. Anything that isn't a fish maps to NON_FISH.
+- `group_id` identifies images of the same physical fish (augmentations of one
+  photo, frames of one catch event). Splits never separate a group.
+- `split` is None when the pipeline should assign it, or a fixed value when
+  the dataset ships its own splits.
+- `bbox` is [x_min, y_min, x_max, y_max] in pixels, or None to crop to the
+  mask (if any) or keep the whole image.
 
-To add a dataset, write a discover function and register it in DATASETS.
+To add a dataset, write download/discover functions and register them in DATASETS.
 """
 
+import io
+import json
 import math
 import os
 import re
+import threading
+import time
+import zipfile
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pandas as pd
+import requests
+from tqdm import tqdm
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
+NON_FISH = "non_fish"
+SEED = 42
+
+# Different names for the same species across datasets -> one canonical name
+LABEL_ALIASES = {
+    "hourse_mackerel": "horse_mackerel",   # folder typo in the Kaggle dataset
+}
+
+
+def normalize_label(name):
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    return LABEL_ALIASES.get(slug, slug)
 
 
 def _list_images(folder):
@@ -45,7 +76,14 @@ def _numeric_stem(filename):
 # blocks are ceil(1000/30) = 34. Block size = ceil(n_augmented / n_originals).
 
 
-def discover_large_scale_fish(raw_root, source="augmented"):
+def download_large_scale_fish(raw_folder):
+    # kagglehub reads this at import time
+    os.environ["KAGGLEHUB_CACHE"] = os.path.abspath(raw_folder)
+    import kagglehub
+    return kagglehub.dataset_download("crowww/a-large-scale-fish-dataset")
+
+
+def discover_large_scale_fish(raw_root, source):
     aug_root = os.path.join(raw_root, "Fish_Dataset", "Fish_Dataset")
     orig_root = os.path.join(raw_root, "NA_Fish_Dataset")
 
@@ -60,17 +98,19 @@ def discover_large_scale_fish(raw_root, source="augmented"):
     if source == "original":
         for label, folder in sorted(originals.items()):
             for f in _list_images(folder):
+                stem = os.path.splitext(f)[0]
                 records.append({
+                    "crop_id": stem,
                     "source_path": os.path.join(folder, f),
-                    "mask_path": None,
+                    "source_mask_path": None,
                     "raw_label": os.path.basename(folder),
+                    "label": label,
                     # Every original is its own photo
-                    "group_id": f"{label}/{os.path.splitext(f)[0]}",
+                    "group_id": f"{label}/{stem}",
+                    "split": None,
+                    "bbox": None,
                 })
         return records
-
-    if source != "augmented":
-        raise ValueError(f"Unknown source '{source}', expected 'augmented' or 'original'")
 
     for cls in sorted(os.listdir(aug_root)):
         cls_dir = os.path.join(aug_root, cls)
@@ -87,28 +127,200 @@ def discover_large_scale_fish(raw_root, source="augmented"):
         for f in files:
             mask_path = os.path.join(mask_dir, f)
             records.append({
+                "crop_id": os.path.splitext(f)[0],
                 "source_path": os.path.join(image_dir, f),
-                "mask_path": mask_path if os.path.exists(mask_path) else None,
+                "source_mask_path": mask_path if os.path.exists(mask_path) else None,
                 "raw_label": cls,
+                "label": label,
                 "group_id": f"{label}/{(_numeric_stem(f) - 1) // block_size:03d}",
+                "split": None,
+                "bbox": None,   # cropped to the mask
             })
     return records
 
 
-# Fix spelling/punctuation differences between folders and the README
-LABEL_FIXES = {
-    "hourse_mackerel": "horse_mackerel",
+#############################################################################
+#        Fishnet Open Images v1.0.0 (The Nature Conservancy, 2022)          #
+#                  https://www.fishnet.ai/download                          #
+#############################################################################
+#
+# Electronic-monitoring camera frames from Pacific longline tuna vessels.
+# One label CSV row per bounding box, with camera/sequence/frame ids and
+# official train/val/test flags. The 36 GB image zip supports HTTP range
+# requests, so only the frames we keep are fetched.
+#
+# The official splits leak: ~3.7k sequences (catch events) have frames in
+# more than one split, so val/test contain near-identical frames of fish
+# seen in training. Those sequences are moved entirely into train.
+
+FISHNET_IMAGES_URL = "https://fishnet-data.s3-us-west-1.amazonaws.com/foid_images_v100.zip"
+FISHNET_LABELS_URL = "https://fishnet-data.s3-us-west-1.amazonaws.com/foid_labels_v100.zip"
+
+FISHNET_LABELS = {
+    # Not fish
+    "Human": NON_FISH,
+    "No fish": NON_FISH,     # whole-frame boxes of empty deck
+    "Water": NON_FISH,
+    # Not a species: drop
+    "Unknown": None,
+    "Tuna": None,
+    "Marlin": None,
 }
+FISHNET_MIN_BOX = 32                                    # px, either side
+FISHNET_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
+FISHNET_FETCH_WORKERS = 16
+FISHNET_FETCH_RETRIES = 5
 
 
-def normalize_label(name):
-    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    return LABEL_FIXES.get(slug, slug)
+def select_fishnet_boxes(labels_df):
+    """Fix leaking splits, map labels, and pick a capped, sequence-diverse subset of boxes."""
+    df = labels_df.copy()
+    df["split"] = np.select([df["train"], df["val"], df["test"]], ["train", "val", "test"], None)
+
+    leaked_seqs = df.groupby("seq_id")["split"].nunique().loc[lambda s: s > 1].index
+    conflicting_imgs = df.groupby("img_id")["split"].nunique().loc[lambda s: s > 1].index
+    moved = df["seq_id"].isin(leaked_seqs) | df["img_id"].isin(conflicting_imgs)
+    stats = {
+        "leaked_sequences_moved_to_train": int(len(leaked_seqs)),
+        "conflicting_images_moved_to_train": int(len(conflicting_imgs)),
+        "images_moved_to_train": {s: int(n) for s, n in
+                                  df[moved & (df["split"] != "train")].drop_duplicates("img_id")["split"].value_counts().items()},
+    }
+    df.loc[moved, "split"] = "train"
+
+    df["label"] = df["label_l1"].map(lambda l: FISHNET_LABELS.get(l, normalize_label(l)))
+    stats["boxes_dropped_by_label"] = df[df["label"].isna()]["label_l1"].value_counts().to_dict()
+    df = df[df["label"].notna()]
+
+    small = ((df["x_max"] - df["x_min"]) < FISHNET_MIN_BOX) | ((df["y_max"] - df["y_min"]) < FISHNET_MIN_BOX)
+    stats["boxes_dropped_too_small"] = int(small.sum())
+    df = df[~small]
+
+    # Round-robin over sequences: the 1st box of every sequence, then the 2nd, ...
+    # so the cap keeps many catch events instead of many frames of a few
+    df = df.sample(frac=1, random_state=SEED)
+    df["_rank"] = df.groupby(["split", "label", "seq_id"]).cumcount()
+    df = df.sort_values("_rank", kind="stable")
+    df = pd.concat([g.head(FISHNET_MAX_PER_CLASS[split]) for (split, _), g in df.groupby(["split", "label"])])
+    return df.drop(columns="_rank").sort_values(["img_id", "bbox_id"]), stats
+
+
+def _fetch_zip_members(url, members, out_dir):
+    """Extract selected members from a remote zip using HTTP range requests."""
+    local = threading.local()
+
+    def session():
+        if not hasattr(local, "s"):
+            local.s = requests.Session()
+        return local.s
+
+    def fetch(info):
+        dst = os.path.join(out_dir, os.path.basename(info.filename))
+        if os.path.exists(dst) and os.path.getsize(dst) == info.file_size:
+            return
+        # Local header is 30 bytes + name + extra; extra length can differ from
+        # the central directory, so over-fetch and parse it
+        start = info.header_offset
+        end = start + 30 + len(info.filename.encode()) + 1024 + info.compress_size
+        for attempt in range(FISHNET_FETCH_RETRIES):
+            try:
+                r = session().get(url, headers={"Range": f"bytes={start}-{end}"}, timeout=120)
+                r.raise_for_status()
+                buf = r.content
+                break
+            except requests.RequestException:
+                # S3 occasionally drops connections under load
+                if attempt == FISHNET_FETCH_RETRIES - 1:
+                    raise
+                local.s = requests.Session()
+                time.sleep(2 ** attempt)
+        name_len = int.from_bytes(buf[26:28], "little")
+        extra_len = int.from_bytes(buf[28:30], "little")
+        data_start = 30 + name_len + extra_len
+        data = buf[data_start:data_start + info.compress_size]
+        if info.compress_type == zipfile.ZIP_DEFLATED:
+            data = zlib.decompress(data, -15)
+        if zlib.crc32(data) != info.CRC:
+            raise IOError(f"CRC mismatch for {info.filename}")
+        tmp = dst + ".part"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dst)
+
+    os.makedirs(out_dir, exist_ok=True)
+    errors = []
+    with ThreadPoolExecutor(FISHNET_FETCH_WORKERS) as ex:
+        futures = {ex.submit(fetch, m): m for m in members}
+        for fut in tqdm(futures, desc="Fetching images"):
+            try:
+                fut.result()
+            except Exception as e:
+                errors.append((futures[fut].filename, repr(e)))
+    return errors
+
+
+def download_fishnet(raw_folder):
+    from remotezip import RemoteZip
+
+    root = os.path.join(raw_folder, "fishnet")
+    os.makedirs(root, exist_ok=True)
+
+    labels_csv = os.path.join(root, "foid_labels_v100.csv")
+    if not os.path.exists(labels_csv):
+        print("Downloading labels...")
+        r = requests.get(FISHNET_LABELS_URL, timeout=300)
+        r.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            with open(labels_csv, "wb") as f:
+                f.write(z.read("foid_labels_v100.csv"))
+
+    selected, stats = select_fishnet_boxes(pd.read_csv(labels_csv))
+    selected.to_csv(os.path.join(root, "selected_boxes.csv"), index=False)
+    print(f"Selected {len(selected)} boxes from {selected['img_id'].nunique()} images")
+
+    wanted = {f"images/{i}.jpg" for i in selected["img_id"].unique()}
+    with RemoteZip(FISHNET_IMAGES_URL) as z:
+        members = [i for i in z.infolist() if i.filename in wanted]
+    errors = _fetch_zip_members(FISHNET_IMAGES_URL, members, os.path.join(root, "images"))
+    stats["fetch_errors"] = errors
+    with open(os.path.join(root, "selection_report.json"), "w") as f:
+        json.dump(stats, f, indent=2)
+    if errors:
+        print(f"{len(errors)} images failed to download; re-run --download to retry")
+    return root
+
+
+def discover_fishnet(raw_root, source):
+    df = pd.read_csv(os.path.join(raw_root, "selected_boxes.csv"))
+    image_dir = os.path.join(raw_root, "images")
+    return [
+        {
+            "crop_id": f"{r.img_id}_{r.bbox_id}",
+            "source_path": os.path.join(image_dir, f"{r.img_id}.jpg"),
+            "source_mask_path": None,
+            "raw_label": r.label_l1,
+            "label": r.label,
+            "group_id": f"seq{r.seq_id}",
+            "split": r.split,
+            "bbox": [r.x_min, r.y_min, r.x_max, r.y_max],
+        }
+        for r in df.itertuples()
+    ]
 
 
 DATASETS = {
     "large-scale-fish": {
-        "kaggle_handle": "crowww/a-large-scale-fish-dataset",
+        "download": download_large_scale_fish,
         "discover": discover_large_scale_fish,
+        "sources": ["augmented", "original"],
+        # Augmented copies have masks, so a color fingerprint of the fish
+        # can find duplicate photos hiding under different filenames
+        "fingerprint": True,
+    },
+    "fishnet": {
+        "download": download_fishnet,
+        "discover": discover_fishnet,
+        "sources": ["v100"],
+        "fingerprint": False,
     },
 }
