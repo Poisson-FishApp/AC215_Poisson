@@ -8,7 +8,10 @@
 /llm-rag/outputs
 __pycache__
 # Image preprocessing: data lives in DVC/GCS; only the DVC pointer file is in git
-/image-preprocessing/data/*
-!/image-preprocessing/data/processed/
-/image-preprocessing/data/processed/*
-!/image-preprocessing/data/processed/combined.dvc
+# Folders are listed one by one on purpose: DVC's ignore matcher treats
+# "data/*" or "processed/*/" as ignoring the parent folder too, and then never
+# finds combined.dvc. Add a line here for each new dataset.
+/image-preprocessing/data/raw/
+/image-preprocessing/data/processed/combined/
+/image-preprocessing/data/processed/fishnet/
+/image-preprocessing/data/processed/large-scale-fish/
