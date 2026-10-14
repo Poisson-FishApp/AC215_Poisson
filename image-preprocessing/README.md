@@ -37,13 +37,20 @@ What happens to the labels:
 - **Duplicate box IDs**: `bbox_id` isn't unique within a frame (~14k ID pairs hold two boxes). Pairs with the same label that overlap ≥70% are one fish labelled twice, so only one is kept (~1.4k dropped); the rest are different objects and each becomes its own crop, named `<img_id>_<bbox_id>_1` for the second.
 - **Capped** at 5,000 train and 1,000 val/test crops per class, picked round-robin across sequences so the cap keeps many catch events instead of many near-identical frames of a few.
 
-**The official splits leak.** 3,743 sequences have frames in more than one split (~9k test and ~10k val images), so val/test contain near-identical video frames of fish seen in training. 8 images have boxes flagged with different splits. The pipeline keeps the official splits but moves those sequences and images entirely into train. Val/test get smaller, but the scores are honest. Fishnet also contains a few byte-identical images under different IDs; duplicates are dropped.
+**The official splits leak.** 3,743 sequences have frames in more than one split (~9k test and ~10k val images), so val/test contain near-identical video frames of fish seen in training. 8 images have boxes flagged with different splits. The pipeline fixes this in two passes, always moving whole sequences so no catch event spans splits:
+
+1. **Leak fix:** each leaked sequence goes wholly into the split most of its frames were in (ties go to train). Most leaked sequences are mostly train frames, so this alone left rare species with almost no val/test (shortbill spearfish: 218/181 official val/test boxes -> 0/7).
+2. **Rebalance:** any class with less than half its target share in a split (70/15/15, capped at 1,000 val/test) gets whole sequences moved into that split, rarest classes first, smallest sequences first. Shortbill spearfish ends at 1,546/333/309 train/val/test crops; ~890 sequences move in total. Settings: `FISHNET_SPLIT_TARGETS` and `FISHNET_REBALANCE_BELOW` in `datasets.py`; moves are logged in `selection_report.json`.
+
+Because of step 2, val/test is no longer the official Fishnet split, so scores aren't directly comparable to published Fishnet results. Fishnet also contains a few byte-identical images under different IDs; duplicates are dropped.
 
 Selection settings (`FISHNET_*`) are at the top of the Fishnet section in `datasets.py`. The selection stats are in `data/raw/fishnet/selection_report.json`.
 
 ### Combining the datasets
 
 `--combine` merges both into one folder per class. Classes with the same canonical name (snake_case, plus `LABEL_ALIASES` in `datasets.py` for different names of the same species) share a folder. Classes with fewer than 100 train crops (`MIN_TRAIN_PER_CLASS` in `cli.py`) are dropped.
+
+It also counts how many distinct photos or catch events make up each class's val and test, and warns when it's under 5 (`MIN_EVAL_GROUPS`). Crop counts can be misleading: 150 crops from 3 catch events are closer to 3 test examples than 150. Kaggle classes have only 7-8 source photos each in val and test (trout: 4), and some Fishnet classes (e.g. oilfish) have val/test from 1-3 catch events. Treat per-class scores for flagged classes (`thin_eval_classes` in `labels.json`) as rough.
 
 The two datasets currently share no species. Fishnet crops are small, blurry deck-camera frames; Kaggle crops are sharp photos on a blue tray. A CNN can partly tell the datasets apart from image quality and background alone, so check per-class errors rather than only overall accuracy.
 

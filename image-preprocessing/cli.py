@@ -1,10 +1,11 @@
 import os
 import argparse
+import base64
 import hashlib
 import json
 import random
 import shutil
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,7 @@ NEAR_DUPLICATE_SIMILARITY = 0.995  # color-signature cosine; different fish scor
 # What goes into the combined training set, and the smallest class worth keeping
 COMBINE_SOURCES = {"large-scale-fish": "augmented", "fishnet": "v100"}
 MIN_TRAIN_PER_CLASS = 100
+MIN_EVAL_GROUPS = 5     # warn when a class's val/test comes from fewer photos/catch events
 
 
 def output_dir(dataset, source):
@@ -372,12 +374,21 @@ def combine():
     columns = ["image_path", "label", "label_id", "split", "dataset", "group_id", "raw_label", "source_path"]
     df[columns].to_csv(os.path.join(COMBINED_FOLDER, "manifest.csv"), index=False)
     counts = df.pivot_table(index="label", columns="split", values="image_path", aggfunc="count", fill_value=0)
+    groups = df.groupby(["label", "split"])["group_id"].nunique().unstack(fill_value=0)
+    for s in ("val", "test"):
+        counts[f"{s}_groups"] = groups.get(s, 0)
     counts["datasets"] = df.groupby("label")["dataset"].agg(lambda s: ",".join(sorted(set(s))))
+    # Many crops from one catch event are close to one test example
+    thin = counts[(counts[["val_groups", "test_groups"]] < MIN_EVAL_GROUPS).any(axis=1)].index.tolist()
     with open(os.path.join(COMBINED_FOLDER, "labels.json"), "w") as f:
         json.dump({"class_to_idx": {l: i for i, l in enumerate(labels)},
                    "counts": counts.to_dict("index"),
-                   "dropped_small_classes": small}, f, indent=2)
-    print(counts)
+                   "dropped_small_classes": small,
+                   "thin_eval_classes": thin}, f, indent=2, default=int)
+    print(counts.to_string())
+    if thin:
+        print(f"WARNING: val or test for {thin} comes from fewer than {MIN_EVAL_GROUPS} photos/catch events; "
+              "treat their per-class scores as rough")
     print(f"{len(df)} crops, {len(labels)} classes written to {COMBINED_FOLDER}")
 
 
@@ -386,21 +397,52 @@ def upload(rel_path):
     if not GCS_BUCKET_NAME:
         print("GCS_BUCKET_NAME not set, skipping upload")
         return
+    from google.api_core.exceptions import NotFound
     from google.cloud import storage
     from google.cloud.storage import transfer_manager
+    from google.cloud.storage.retry import DEFAULT_RETRY
 
     out = os.path.join(PROCESSED_FOLDER, rel_path)
     files = [os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs]
-    bucket = storage.Client().bucket(GCS_BUCKET_NAME)
+    client = storage.Client()
+    bucket = client.bucket(GCS_BUCKET_NAME)
     prefix = f"{rel_path}/"
-    print(f"Uploading {len(files)} files to gs://{GCS_BUCKET_NAME}/{prefix}")
+
+    # Skip files the bucket already has with identical content
+    remote = {b.name[len(prefix):]: b.md5_hash for b in bucket.list_blobs(prefix=prefix)}
+
+    def local_md5(rel):
+        with open(os.path.join(out, rel), "rb") as f:
+            return base64.b64encode(hashlib.md5(f.read()).digest()).decode()
+
+    changed = [f for f in files if remote.get(f) != local_md5(f)]
+    print(f"Uploading {len(changed)} new/changed of {len(files)} files to gs://{GCS_BUCKET_NAME}/{prefix}")
     results = transfer_manager.upload_many_from_filenames(
-        bucket, files, source_directory=out, blob_name_prefix=prefix, max_workers=16
+        bucket, changed, source_directory=out, blob_name_prefix=prefix, max_workers=16
     )
-    errors = [(f, r) for f, r in zip(files, results) if isinstance(r, Exception)]
+    errors = [(f, r) for f, r in zip(changed, results) if isinstance(r, Exception)]
     for f, r in errors[:10]:
         print(f"Failed: {f}: {r}")
-    print(f"Uploaded {len(files) - len(errors)}/{len(files)} files")
+    print(f"Uploaded {len(changed) - len(errors)}/{len(changed)} files")
+    if errors:
+        print("Not removing stale files until every upload succeeds; re-run --upload")
+        return
+
+    # Mirror the local folder: files from older runs (e.g. a crop that moved from
+    # train/ to val/) would otherwise linger and leak into whichever split reads them.
+    # Past versions are kept by DVC in dvc_store/, which this doesn't touch.
+    stale = sorted(set(remote) - set(files))
+
+    def delete(name):
+        try:
+            # Single deletes retry transient GCS errors (503s) on their own
+            bucket.blob(prefix + name).delete(retry=DEFAULT_RETRY)
+        except NotFound:
+            pass   # already gone, e.g. from an earlier interrupted run
+
+    with ThreadPoolExecutor(16) as ex:
+        list(tqdm(ex.map(delete, stale), total=len(stale), desc="Removing stale files"))
+    print(f"Removed {len(stale)} stale files from gs://{GCS_BUCKET_NAME}/{prefix}")
 
 
 def targets(args):

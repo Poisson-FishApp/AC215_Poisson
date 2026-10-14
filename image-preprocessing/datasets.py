@@ -170,6 +170,11 @@ FISHNET_LABELS = {
 FISHNET_MIN_BOX = 32                                    # px, either side
 FISHNET_DUPLICATE_IOU = 0.7                             # same id + label + this overlap = one fish labelled twice
 FISHNET_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
+# Each class should have about this share of its crops in each split (capped at
+# FISHNET_MAX_PER_CLASS). A class is rebalanced when any split has less than
+# FISHNET_REBALANCE_BELOW of its target.
+FISHNET_SPLIT_TARGETS = {"train": 0.70, "val": 0.15, "test": 0.15}
+FISHNET_REBALANCE_BELOW = 0.5
 FISHNET_FETCH_WORKERS = 16
 FISHNET_FETCH_RETRIES = 5
 # An already-unzipped copy (images/, foid_labels_v100/) to take frames from
@@ -177,21 +182,62 @@ FISHNET_FETCH_RETRIES = 5
 FISHNET_LOCAL_DIR = os.environ.get("FISHNET_LOCAL_DIR", os.path.join("..", "fishnet"))
 
 
+def _rebalance_splits(df):
+    """
+    Move whole sequences between splits so every class gets a fair share of
+    val/test (and train). Rarest classes go first, and a sequence moved for one
+    class is locked so a later class can't undo it.
+    """
+    seq_split = df.groupby("seq_id")["split"].first()   # sequences are already whole
+    splits = list(FISHNET_SPLIT_TARGETS)
+    locked, moved = set(), []
+    for label in df["label"].value_counts().sort_values().index:
+        per_seq = df[df["label"] == label].groupby("seq_id").size()
+        n = per_seq.sum()
+        target = {s: min(FISHNET_SPLIT_TARGETS[s] * n, FISHNET_MAX_PER_CLASS[s]) for s in splits}
+
+        def counts():
+            return per_seq.groupby(seq_split[per_seq.index]).sum().reindex(splits, fill_value=0)
+
+        for short in [s for s in splits if counts()[s] < FISHNET_REBALANCE_BELOW * target[s]]:
+            while counts()[short] < target[short]:
+                c = counts()
+                # Smallest sequences first: more distinct catch events, and less overshoot
+                candidates = per_seq[~per_seq.index.isin(locked)].sample(frac=1, random_state=SEED).sort_values(kind="stable")
+                pick = next((q for q, k in candidates.items()
+                             if seq_split[q] != short and c[seq_split[q]] - k >= target[seq_split[q]]), None)
+                if pick is None:
+                    break
+                moved.append({"seq_id": int(pick), "for": label, "from": seq_split[pick], "to": short})
+                seq_split[pick] = short
+                locked.add(pick)
+    df["split"] = df["seq_id"].map(seq_split)
+    return df, moved
+
+
 def select_fishnet_boxes(labels_df):
     """Fix leaking splits, map labels, and pick a capped, sequence-diverse subset of boxes."""
     df = labels_df.copy()
     df["split"] = np.select([df["train"], df["val"], df["test"]], ["train", "val", "test"], None)
 
-    leaked_seqs = df.groupby("seq_id")["split"].nunique().loc[lambda s: s > 1].index
-    conflicting_imgs = df.groupby("img_id")["split"].nunique().loc[lambda s: s > 1].index
-    moved = df["seq_id"].isin(leaked_seqs) | df["img_id"].isin(conflicting_imgs)
+    # Put each sequence wholly in the split most of its frames were in (ties -> train),
+    # so no catch event spans splits while keeping as much val/test as possible
+    def majority(splits):
+        counts = splits.value_counts()
+        top = counts[counts == counts.max()].index
+        return "train" if "train" in top else min(top, key=["val", "test"].index)
+
+    image_split = df.groupby("img_id")["split"].agg(majority)
+    seq_split = image_split.groupby(df.drop_duplicates("img_id").set_index("img_id")["seq_id"]).agg(majority)
+    new_split = df["seq_id"].map(seq_split)
+    images = df.drop_duplicates("img_id")
+    moves = images["split"] + " -> " + new_split[images.index]
     stats = {
-        "leaked_sequences_moved_to_train": int(len(leaked_seqs)),
-        "conflicting_images_moved_to_train": int(len(conflicting_imgs)),
-        "images_moved_to_train": {s: int(n) for s, n in
-                                  df[moved & (df["split"] != "train")].drop_duplicates("img_id")["split"].value_counts().items()},
+        "leaked_sequences_reassigned": int(df.groupby("seq_id")["split"].nunique().gt(1).sum()),
+        "images_with_conflicting_box_splits": int(df.groupby("img_id")["split"].nunique().gt(1).sum()),
+        "images_moved": moves[images["split"] != new_split[images.index]].value_counts().to_dict(),
     }
-    df.loc[moved, "split"] = "train"
+    df["split"] = new_split
 
     # bbox_id isn't unique within an image: ~14k (img_id, bbox_id) pairs hold two
     # boxes. Most are different objects; same-label pairs that mostly overlap are
@@ -218,6 +264,10 @@ def select_fishnet_boxes(labels_df):
     small = ((df["x_max"] - df["x_min"]) < FISHNET_MIN_BOX) | ((df["y_max"] - df["y_min"]) < FISHNET_MIN_BOX)
     stats["boxes_dropped_too_small"] = int(small.sum())
     df = df[~small]
+
+    df, moved = _rebalance_splits(df)
+    stats["sequences_moved_to_rebalance"] = len(moved)
+    stats["rebalance_moves"] = pd.DataFrame(moved).groupby(["for", "from", "to"]).size().reset_index(name="sequences").to_dict("records") if moved else []
 
     # Round-robin over sequences: the 1st box of every sequence, then the 2nd, ...
     # so the cap keeps many catch events instead of many frames of a few
