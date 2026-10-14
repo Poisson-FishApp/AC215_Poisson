@@ -40,7 +40,7 @@ What happens to the labels:
 **The official splits leak.** 3,743 sequences have frames in more than one split (~9k test and ~10k val images), so val/test contain near-identical video frames of fish seen in training. 8 images have boxes flagged with different splits. The pipeline fixes this in two passes, always moving whole sequences so no catch event spans splits:
 
 1. **Leak fix:** each leaked sequence goes wholly into the split most of its frames were in (ties go to train). Most leaked sequences are mostly train frames, so this alone left rare species with almost no val/test (shortbill spearfish: 218/181 official val/test boxes -> 0/7).
-2. **Rebalance:** any class with less than half its target share in a split (70/15/15, capped at 1,000 val/test) gets whole sequences moved into that split, rarest classes first, smallest sequences first. Shortbill spearfish ends at 1,546/333/309 train/val/test crops; ~890 sequences move in total. Settings: `FISHNET_SPLIT_TARGETS` and `FISHNET_REBALANCE_BELOW` in `datasets.py`; moves are logged in `selection_report.json`.
+2. **Rebalance:** any class with less than half its target share in a split (70/15/15, capped at 1,000 val/test) gets whole sequences moved into that split, rarest classes first, smallest sequences first. Shortbill spearfish ends at 1,233/306/289 train/val/test crops; 887 sequences move in total. Settings: `FISHNET_SPLIT_TARGETS` and `FISHNET_REBALANCE_BELOW` in `datasets.py`; moves are logged in `selection_report.json`.
 
 Because of step 2, val/test is no longer the official Fishnet split, so scores aren't directly comparable to published Fishnet results. Fishnet also contains a few byte-identical images under different IDs; duplicates are dropped.
 
@@ -126,7 +126,12 @@ python cli.py --upload                              # combined/
 python cli.py --upload --dataset large-scale-fish   # one dataset
 ```
 
-Uploads `data/processed/<path>/` to `gs://$GCS_BUCKET_NAME/<path>/`. Skipped if `GCS_BUCKET_NAME` is empty. This is always the latest run; for a fixed version to train on, see [Data Versioning with DVC](#2-data-versioning-with-dvc).
+Mirrors `data/processed/<path>/` to `gs://$GCS_BUCKET_NAME/<path>/`. Skipped if `GCS_BUCKET_NAME` is empty.
+
+- Files the bucket already has with the same content (MD5) are skipped, so re-runs only send what changed.
+- Files in the bucket that no longer exist locally are deleted, e.g. a crop that moved from `train/` to `val/` between runs. Otherwise old copies would linger and leak into the wrong split. Deletion only happens if every upload succeeded, and is safe to re-run.
+
+The bucket folder is always the latest run; for a fixed version to train on, see [Data Versioning with DVC](#2-data-versioning-with-dvc).
 
 ## 2. Data Versioning with DVC
 
@@ -301,30 +306,30 @@ val = datasets.ImageFolder("data/processed/combined/images/val", eval_tf)
 How each dataset is split:
 
 - **Kaggle:** split by the pipeline, 70/15/15, stratified by species, seed 42. Splitting is by source photo (`group_id`), so all ~20 flipped/rotated copies of one photo land in the same split; that's why the result isn't exactly 70/15/15.
-- **Fishnet:** keeps the dataset's official splits, except that catch sequences with frames in more than one split are moved entirely into train (3,743 sequences). This leaves Fishnet at roughly 79/10/11.
+- **Fishnet:** starts from the official splits, then (1) puts each of the 3,743 leaked catch sequences wholly into the split most of its frames were in, and (2) moves whole sequences so every class gets about its 70/15/15 share (887 sequences). See [Fishnet](#b-fishnet-open-images-v100) above.
 
 The audit confirms no photo or catch sequence appears in more than one split (`group_spans_splits` = 0 for every class).
 
-### `dataset_v1`
+### `dataset_v2` (current)
 
-Git tag `dataset_v1` (DVC: `data/processed/combined.dvc`): Kaggle augmented + Fishnet v100, **25 classes** (9 Kaggle, 15 Fishnet species, plus `non_fish`), **55,276 crops**, 1.26 GB.
+Git tag `dataset_v2` (DVC: `data/processed/combined.dvc`): Kaggle augmented + Fishnet v100 with leak-free, rebalanced splits. **25 classes** (9 Kaggle, 15 Fishnet species, plus `non_fish`), **57,627 crops**, 1.27 GB.
 
 | Dataset | Train | Val | Test | Total |
 |---|---|---|---|---|
 | Kaggle (large-scale-fish) | 6,228 (69.2%) | 1,376 (15.3%) | 1,396 (15.5%) | 9,000 |
-| Fishnet | 36,416 (78.7%) | 4,722 (10.2%) | 5,138 (11.1%) | 46,276 |
-| **Combined** | **42,644 (77.1%)** | **6,098 (11.0%)** | **6,534 (11.8%)** | **55,276** |
+| Fishnet | 34,384 (70.7%) | 7,204 (14.8%) | 7,039 (14.5%) | 48,627 |
+| **Combined** | **40,612 (70.5%)** | **8,580 (14.9%)** | **8,435 (14.6%)** | **57,627** |
 
-Per-class counts are in `combined/labels.json`.
+Changes from v1: no class has an empty split anymore (v1's shortbill spearfish had 0 val); oilfish is in (enough train crops after rebalancing) and Indo-Pacific sailfish is out (129 crops total isn't enough for 100 train plus val/test). Per-class counts are in `combined/labels.json`.
+
+### `dataset_v1` (superseded)
+
+Git tag `dataset_v1`: same sources, 25 classes, 55,276 crops. Fishnet's leaked sequences were moved entirely into train, which left some rare species with almost no val/test (shortbill spearfish: 0 val, 7 test). Use v2.
 
 ### Note for Adriana when training CNN
-- Class sizes are uneven. The big tunas, albacore and non_fish have about 4,900 train crops each, while Kaggle ~700 train crops per class. Indo-Pacific sailfish has 112 and great barracuda 153, use a `WeightedRandomSampler` or class-weighted loss.
-- Some val/test sets are too small to trust:
-    shortbill spearfish: 0 val, 7 test
-    Indo-Pacific sailfish: 5 test
-    great barracuda: 3 val
-    wahoo: 5 val
-    skipjack tuna: 13 test
-    Per-class scores for these won't mean much.
-- `ImageFolder` only creates classes for folders present in that split (Shortbill spearfish has no val folder, so a plain ImageFolder would number the val classes differently from train). Pass `labels.json`'s `class_to_idx` to every split (e.g. via a subclass overriding `find_classes`) so label IDs line up.
-
+- Class sizes are uneven. `non_fish`, albacore and the yellowfin/bigeye/skipjack tunas have about 4,750-4,980 train crops each, Kaggle classes ~700, and great barracuda 109. Use a `WeightedRandomSampler` or class-weighted loss.
+- Every class has train, val, and test crops, so a plain `ImageFolder` numbers classes the same in every split, matching `class_to_idx` in `labels.json`.
+- Two classes have val/test from very few distinct fish (`thin_eval_classes` in `labels.json`), so treat their per-class scores as rough:
+    oilfish: val from 3 catch events, test from 1
+    trout: val and test from 4 source photos each
+- Smallest eval sets by crop count: great barracuda (33 val, 24 test), wahoo (61 test), oilfish (73 test).
