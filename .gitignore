@@ -2,11 +2,12 @@
 /fish-vista
 /fishnet
 /noaa
-/secrets
+
 
 # CNN-TRAINING
 /wandb
 /images
+/cnn-training/secrets
 
 # LLM-RAG
 /llm-rag/docker-volumes
