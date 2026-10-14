@@ -1,0 +1,41 @@
+[project]
+name = "cnn-training"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "amanjon", email = "amanjon@hsph.harvard.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "google-cloud-storage>=3.17.0",
+    "keras>=3.15.1",
+    "open-clip-torch>=3.3.0",
+    "opencv-python>=5.0.0.93",
+    "pandas>=3.0.6",
+    "pillow>=12.3.0",
+    "pillow-heif>=1.8.1",
+    "pybioclip>=2.1.6",
+    "requests>=2.34.2",
+    "scikit-learn>=1.9.1",
+    "seaborn>=0.13.2",
+    "setuptools==81.0.0",
+    "tensorflow>=2.21.0",
+    "tensorflow-hub>=0.16.1",
+    "tensorflow-metal>=1.2.0",
+    "torch>=2.14.1",
+    "torchvision>=0.29.1",
+    "wandb>=0.30.0",
+]
+
+[project.scripts]
+pic-id = "pic_id:main"
+
+[build-system]
+requires = ["uv_build>=0.12.12,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.4.0",
+]
