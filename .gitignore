@@ -12,6 +12,10 @@
 # LLM-RAG
 /llm-rag/docker-volumes
 /llm-rag/outputs
+/llm-rag/docs
+# RAG documents live in gs://rag-regulation-docs/docs and are versioned with DVC (llm-rag/docs.dvc)
+/llm-rag/regs_data_input/title50/
+/llm-rag/regs_data_input/regional_regulations/
 __pycache__
 # Image preprocessing: data lives in DVC/GCS; only the DVC pointer file is in git
 # Folders are listed one by one on purpose: DVC's ignore matcher treats
