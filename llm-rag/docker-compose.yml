@@ -7,12 +7,17 @@ services:
         image: llm-rag-cli
         build: .
         container_name: llm-rag-cli
+        # Needed for gcsfuse to mount the GCS bucket inside the container
+        privileged: true
         volumes:
             - ../../secrets:/secrets
-            - ../llm-rag:/app
+            # Whole repo, so DVC inside the container can find .git
+            - ..:/poisson
+        working_dir: /poisson/llm-rag
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: $GOOGLE_APPLICATION_CREDENTIALS
             GCP_PROJECT: $GCP_PROJECT
+            GCS_BUCKET_NAME: $GCS_BUCKET_NAME
         depends_on:
             - chromadb
     chromadb:
@@ -25,4 +30,3 @@ services:
         environment:
             IS_PERSISTENT: "TRUE"
             PERSIST_DIRECTORY: /data
-

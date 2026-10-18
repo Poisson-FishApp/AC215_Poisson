@@ -6,6 +6,7 @@ import time
 import glob
 import hashlib
 import chromadb
+import httpx
 
 # Vertex AI
 from google import genai
@@ -22,7 +23,8 @@ GCP_LOCATION = "global"
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMENSION = 256
 GENERATIVE_MODEL = "gemini-3.1-flash-lite"
-INPUT_FOLDER = "regs_data_input"
+# GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
+DOCS_FOLDER = "docs"
 OUTPUT_FOLDER = "outputs"
 CHROMADB_HOST = "chromadb"
 CHROMADB_PORT = 8000
@@ -54,10 +56,18 @@ Remember:
 Your goal is to provide accurate, helpful information about recreational fishing regulations based solely on the content of the text chunks you receive with each query.
 """
 
-mapping = pd.read_csv("regs_data_input/regional_regulations.csv")
-mapping["key"] = mapping["state"] + " " + mapping["title"]
-mapping = mapping.set_index("key")[["state","title","link"]].to_dict("index")
-mapping["Title 50"] = {"state": "Federal"}
+
+def load_doc_metadata():
+    """Map each regional document name to its state, title and link (from the download manifest)."""
+    manifest_path = os.path.join(DOCS_FOLDER, "regional_regulations", "manifest.csv")
+    if not os.path.exists(manifest_path):
+        print(f"No manifest at {manifest_path}; regional documents will have no state metadata")
+        return {}
+    manifest = pd.read_csv(manifest_path, keep_default_na=False)
+    # Older manifests leave "file" blank for failed downloads
+    manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
+    manifest["key"] = manifest["file"].map(lambda f: os.path.splitext(os.path.basename(f.replace("\\", "/")))[0])
+    return manifest.set_index("key")[["state", "title", "url"]].to_dict("index")
 
 def generate_query_embedding(query):
     kwargs = {
@@ -92,7 +102,9 @@ def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, 
                     [embedding.values for embedding in response.embeddings])
                 break
 
-            except errors.APIError as e:
+            # APIError: the API returned an error (e.g. 429 rate limit).
+            # TransportError: the connection failed or dropped before any response.
+            except (errors.APIError, httpx.TransportError) as e:
                 retry_count += 1
                 if retry_count > max_retries:
                     print(
@@ -102,13 +114,13 @@ def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, 
                 # Calculate delay with exponential backoff
                 wait_time = retry_delay * (2 ** (retry_count - 1))
                 print(
-                    f"API error (code: {e.code}): {e.message}. Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})...")
+                    f"{type(e).__name__}: {e}. Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})...")
                 time.sleep(wait_time)
 
     return all_embeddings
 
 
-def load_text_embeddings(df, collection, batch_size=500):
+def load_text_embeddings(df, collection, doc_metadata, batch_size=500):
 
     # Generate ids
     df["id"] = df.index.astype(str)
@@ -119,13 +131,13 @@ def load_text_embeddings(df, collection, batch_size=500):
     metadata = {
         "doc": df["doc"].tolist()[0]
     }
-    if metadata["doc"] in mapping:
-        m = mapping[metadata["doc"]]
+    if metadata["doc"] in doc_metadata:
+        m = doc_metadata[metadata["doc"]]
         metadata["state"] = m["state"]
         metadata["title"] = m["title"]
-        metadata["link"] = m["link"]
+        metadata["link"] = m["url"]
     elif metadata["doc"].startswith("section-"):
-        metadata["state"] = mapping["Title 50"]["state"]
+        metadata["state"] = "Federal"
 
     # Process data in batches
     total_inserted = 0
@@ -151,6 +163,18 @@ def load_text_embeddings(df, collection, batch_size=500):
         f"Finished inserting {total_inserted} items into collection '{collection.name}'")
 
 
+def download():
+    print("download()")
+    # Imported here so the other commands don't need the scraping libraries loaded
+    from regs_data_input import regional_regs_download, title50download
+
+    if not os.path.ismount(DOCS_FOLDER):
+        print(f"Warning: {DOCS_FOLDER}/ is not a GCS mount; documents will only be saved locally")
+
+    title50download.download(os.path.join(DOCS_FOLDER, "title50"))
+    regional_regs_download.download(os.path.join(DOCS_FOLDER, "regional_regulations"))
+
+
 def chunk():
     print("chunk()")
 
@@ -158,8 +182,8 @@ def chunk():
     os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
     # Get the list of text file
-    title50_files = glob.glob(os.path.join(INPUT_FOLDER, "title50", "*.txt"))
-    regional_files = glob.glob(os.path.join(INPUT_FOLDER, "regional_regulations", "*.txt"))
+    title50_files = glob.glob(os.path.join(DOCS_FOLDER, "title50", "*.txt"))
+    regional_files = glob.glob(os.path.join(DOCS_FOLDER, "regional_regulations", "*.txt"))
     text_files = title50_files + regional_files
     print("Number of files to process:", len(text_files))
 
@@ -167,9 +191,9 @@ def chunk():
     for text_file in text_files:
         print("Processing file:", text_file)
         filename = os.path.basename(text_file)
-        doc_name = filename.split(".")[0]
+        doc_name = os.path.splitext(filename)[0]  # Get the filename without extension
 
-        with open(text_file) as f:
+        with open(text_file, encoding="utf-8") as f:
             input_text = f.read()
 
         text_chunks = None
@@ -189,8 +213,14 @@ def chunk():
 
             jsonl_filename = os.path.join(
                 OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
-            with open(jsonl_filename, "w") as json_file:
-                json_file.write(data_df.to_json(orient='records', lines=True))
+            new_content = data_df.to_json(orient='records', lines=True)
+            # Leave unchanged files alone so embed() can skip them
+            if os.path.exists(jsonl_filename):
+                with open(jsonl_filename, encoding="utf-8") as json_file:
+                    if json_file.read() == new_content:
+                        continue
+            with open(jsonl_filename, "w", encoding="utf-8") as json_file:
+                json_file.write(new_content)
 
 
 def embed():
@@ -203,6 +233,13 @@ def embed():
 
     # Process
     for jsonl_file in jsonl_files:
+        jsonl_filename = jsonl_file.replace("chunks-", "embeddings-")
+        # Skip files already embedded since their chunks last changed, so a rerun
+        # after a crash picks up where it stopped
+        if os.path.exists(jsonl_filename) and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file):
+            print("Already embedded, skipping:", jsonl_file)
+            continue
+
         print("Processing file:", jsonl_file)
 
         data_df = pd.read_json(jsonl_file, lines=True)
@@ -215,14 +252,11 @@ def embed():
             chunks, EMBEDDING_DIMENSION, batch_size=100)
         data_df["embedding"] = embeddings
 
-        time.sleep(5)
-
         # Save
         print("Shape:", data_df.shape)
         print(data_df.head())
 
-        jsonl_filename = jsonl_file.replace("chunks-", "embeddings-")
-        with open(jsonl_filename, "w") as json_file:
+        with open(jsonl_filename, "w", encoding="utf-8") as json_file:
             json_file.write(data_df.to_json(orient='records', lines=True))
 
 
@@ -251,6 +285,8 @@ def load():
     print(f"Created new empty collection '{collection_name}'")
     print("Collection:", collection)
 
+    doc_metadata = load_doc_metadata()
+
     # Get the list of embedding files
     jsonl_files = glob.glob(os.path.join(
         OUTPUT_FOLDER, f"embeddings-*.jsonl"))
@@ -265,7 +301,7 @@ def load():
         print(data_df.head())
 
         # Load data
-        load_text_embeddings(data_df, collection)
+        load_text_embeddings(data_df, collection, doc_metadata)
 
 
 def query():
@@ -366,6 +402,9 @@ def pipeline():
 def main(args=None):
     print("CLI Arguments:", args)
 
+    if args.download:
+        download()
+
     if args.chunk:
         chunk()
 
@@ -395,6 +434,11 @@ if __name__ == "__main__":
     # if you type into the terminal '--help', it will provide the description
     parser = argparse.ArgumentParser(description="CLI")
 
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="Download Title 50 and regional regulation documents into the GCS bucket (docs/)",
+    )
     parser.add_argument(
         "--chunk",
         action="store_true",

@@ -1,61 +1,82 @@
+"""Download every section of eCFR Title 50 as one .txt file per section.
+
+Run from cli.py (`python cli.py --download`), which writes into the GCS-mounted
+docs/title50/ folder. Can also be run on its own: `python title50download.py <out_dir>`.
+"""
+import csv
+import re
+import sys
+from pathlib import Path
 
 import requests
 from lxml import etree
-from pathlib import Path
-import re
-import csv
 
 BASE = "https://www.ecfr.gov/api/versioner/v1"
-OUT = Path("/title50")
-OUT.mkdir(parents=True, exist_ok=True)
 
-# Get the latest available date for Title 50
-response = requests.get(f"{BASE}/titles.json", timeout=30)
-response.raise_for_status()
 
-titles = response.json()["titles"]
-title = next(t for t in titles if t["number"] == 50)
-date = title["up_to_date_as_of"]
+def download(out_dir):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
 
-# Download Title 50 XML
-url = f"{BASE}/full/{date}/title-50.xml"
-response = requests.get(url, timeout=120)
-response.raise_for_status()
+    # Get the latest available date for Title 50
+    response = requests.get(f"{BASE}/titles.json", timeout=30)
+    response.raise_for_status()
 
-root = etree.fromstring(response.content)
+    titles = response.json()["titles"]
+    title = next(t for t in titles if t["number"] == 50)
+    date = title["up_to_date_as_of"]
 
-sections = root.xpath('.//*[@TYPE="SECTION"]')
+    # Download Title 50 XML
+    url = f"{BASE}/full/{date}/title-50.xml"
+    print(f"Downloading {url}")
+    response = requests.get(url, timeout=300)
+    response.raise_for_status()
 
-print(f"Found {len(sections)} sections")
+    root = etree.fromstring(response.content)
 
-metadata = []
+    sections = root.xpath('.//*[@TYPE="SECTION"]')
 
-for section in sections:
-    number = section.get("N", "").replace("   ", " ").replace("\u00A7", "").strip()
-    if not number:
-        continue
+    print(f"Found {len(sections)} sections")
 
-    # Preserve the section heading and text
-    heading = section.find("HEAD")
-    heading_text = (
-        " ".join(heading.itertext()).strip()
-        if heading is not None else ""
-    ).replace("   ", " ")
+    metadata = []
 
-    body = " ".join(" ".join(section.itertext()).split())
+    for section in sections:
+        number = section.get("N", "").replace("   ", " ").replace("§", "").strip()
+        if not number:
+            continue
 
-    filename = re.sub(r"[^A-Za-z0-9._-]", "_", number)
-    (OUT / f"section-{filename}.txt").write_text(
-        body,
-        encoding="utf-8"
-    )
+        # Preserve the section heading and text
+        heading = section.find("HEAD")
+        heading_text = (
+            " ".join(heading.itertext()).strip()
+            if heading is not None else ""
+        ).replace("   ", " ")
 
-    metadata.append({"filename": f"section-{filename}.txt", "number": number, "heading": heading_text})
+        body = " ".join(" ".join(section.itertext()).split())
 
-with open(OUT / "title50metadata.csv", "w", newline="", encoding="utf-8-sig") as f:
-    writer = csv.DictWriter(f, fieldnames=["filename", "number", "heading"])
-    writer.writeheader()
-    writer.writerows(metadata)
+        filename = re.sub(r"[^A-Za-z0-9._-]", "_", number)
+        (out / f"section-{filename}.txt").write_text(
+            body,
+            encoding="utf-8"
+        )
 
-print(f"Saved {len(list(OUT.glob('section-*.txt')))} files and title50metadata.csv")
+        metadata.append({"filename": f"section-{filename}.txt", "number": number, "heading": heading_text})
 
+    # Remove sections that no longer exist in the current eCFR
+    current = {m["filename"] for m in metadata}
+    stale = [p for p in out.glob("section-*.txt") if p.name not in current]
+    for p in stale:
+        p.unlink()
+    if stale:
+        print(f"Removed {len(stale)} sections no longer in Title 50")
+
+    with open(out / "title50metadata.csv", "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=["filename", "number", "heading"])
+        writer.writeheader()
+        writer.writerows(metadata)
+
+    print(f"Saved {len(metadata)} sections and title50metadata.csv to {out}")
+
+
+if __name__ == "__main__":
+    download(sys.argv[1] if len(sys.argv) > 1 else "title50")

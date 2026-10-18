@@ -1,5 +1,11 @@
+"""Download the state/regional regulation documents listed in regional_regulations.csv.
 
+Run from cli.py (`python cli.py --download`), which writes into the GCS-mounted
+docs/regional_regulations/ folder. Can also be run on its own:
+`python regional_regs_download.py <out_dir>`.
+"""
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -10,9 +16,7 @@ import requests
 import trafilatura
 import pymupdf4llm
 
-INPUT = Path("regional_regulations.csv")
-OUT = Path("/regional_regulations")
-OUT.mkdir(parents=True, exist_ok=True)
+INPUT = Path(__file__).parent / "regional_regulations.csv"
 
 session = requests.Session()
 session.headers.update({
@@ -97,60 +101,83 @@ def process_url(url):
     )
 
 
-urls = pd.read_csv(INPUT)
-manifest = []
+def safe_filename(state, title):
+    # "/" and ":" appear in some titles (e.g. "And/Or") and are not valid in file names
+    name = re.sub(r'[\\/:*?"<>|]+', "-", f"{state} {title}")
+    return name.strip().rstrip(".") + ".txt"
 
-for _, row in urls.iterrows():
-    state = str(row["state"]).strip()
-    title = str(row["title"]).strip()
-    url = str(row["link"]).strip()
 
-    try:
-        text, source_type = process_url(url)
-        text = clean_pdf_text(text) if source_type == "PDF" else clean_text(text)
+def download(out_dir):
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
 
-        if not text:
-            raise ValueError("Extracted text is empty")
+    urls = pd.read_csv(INPUT)
+    manifest = []
 
-        output_path = OUT / f"{state} {title}.txt"
-        output_path.write_text(text, encoding="utf-8")
+    for _, row in urls.iterrows():
+        state = str(row["state"]).strip()
+        title = str(row["title"]).strip()
+        url = str(row["link"]).strip()
+        filename = safe_filename(state, title)
 
-        manifest.append({
-            "state": state,
-            "title": title,
-            "url": url,
-            "file": str(output_path),
-            "source_type": source_type,
-            "characters": len(text),
-            "status": "success",
-            "error": "",
-        })
+        try:
+            text, source_type = process_url(url)
+            text = clean_pdf_text(text) if source_type == "PDF" else clean_text(text)
 
-        print(f"Saved: {output_path}")
+            if not text:
+                raise ValueError("Extracted text is empty")
 
-    except Exception as e:
-        manifest.append({
-            "state": state,
-            "title": title,
-            "url": url,
-            "file": "",
-            "source_type": "",
-            "characters": 0,
-            "status": "failed",
-            "error": str(e),
-        })
+            output_path = out / filename
+            output_path.write_text(text, encoding="utf-8")
 
-        print(f"Failed: {url} — {e}")
+            manifest.append({
+                "state": state,
+                "title": title,
+                "url": url,
+                "file": filename,
+                "source_type": source_type,
+                "characters": len(text),
+                "status": "success",
+                "error": "",
+            })
 
-    # Avoid sending requests too rapidly
-    time.sleep(0.5)
+            print(f"Saved: {output_path}")
 
-pd.DataFrame(manifest).to_csv(
-    OUT / "manifest.csv",
-    index=False,
-    lineterminator="\n",
-)
+        except Exception as e:
+            # Keep any copy from a previous run; the manifest still maps it to its metadata
+            manifest.append({
+                "state": state,
+                "title": title,
+                "url": url,
+                "file": filename,
+                "source_type": "",
+                "characters": 0,
+                "status": "failed",
+                "error": str(e),
+            })
 
-print(f"\nProcessed {len(manifest)} URLs")
-print(f"Successful: {sum(m['status'] == 'success' for m in manifest)}")
-print(f"Failed: {sum(m['status'] == 'failed' for m in manifest)}")
+            print(f"Failed: {url} — {e}")
+
+        # Avoid sending requests too rapidly
+        time.sleep(0.5)
+
+    # Remove documents whose row was dropped from regional_regulations.csv
+    expected = {m["file"] for m in manifest}
+    stale = [p for p in out.glob("*.txt") if p.name not in expected]
+    for p in stale:
+        p.unlink()
+        print(f"Removed: {p}")
+
+    pd.DataFrame(manifest).to_csv(
+        out / "manifest.csv",
+        index=False,
+        lineterminator="\n",
+    )
+
+    print(f"\nProcessed {len(manifest)} URLs")
+    print(f"Successful: {sum(m['status'] == 'success' for m in manifest)}")
+    print(f"Failed: {sum(m['status'] == 'failed' for m in manifest)}")
+
+
+if __name__ == "__main__":
+    download(sys.argv[1] if len(sys.argv) > 1 else "regional_regulations")
