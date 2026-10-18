@@ -1,5 +1,8 @@
 """Download the state/regional regulation documents listed in regional_regulations.csv.
 
+Documents are saved as Markdown (headings as "#" lines, tables as Markdown tables)
+so the chunker can split them by section and keep table rows together.
+
 Run from cli.py (`python cli.py --download`), which writes into the GCS-mounted
 docs/regional_regulations/ folder. Can also be run on its own:
 `python regional_regs_download.py <out_dir>`.
@@ -29,8 +32,8 @@ def clean_text(text):
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
 
-    # Remove trailing whitespace but preserve paragraph breaks
-    lines = [line.strip() for line in text.splitlines()]
+    # Remove trailing whitespace but preserve paragraph breaks and Markdown indentation
+    lines = [line.rstrip() for line in text.splitlines()]
     text = "\n".join(lines)
 
     # Collapse excessive blank lines
@@ -48,7 +51,9 @@ def clean_pdf_text(text):
 
 def extract_pdf(content):
     with pymupdf.open(stream=content, filetype="pdf") as pdf:
-        text = pymupdf4llm.to_text(pdf)
+        # Markdown keeps headings and tables; header/footer=False drops running
+        # page headers, footers and page numbers
+        text = pymupdf4llm.to_markdown(pdf, header=False, footer=False)
 
     return text
 
@@ -60,7 +65,7 @@ def extract_html(content, url):
     text = trafilatura.extract(
         html,
         url=url,
-        output_format="txt",
+        output_format="markdown",
         include_tables=True,
         include_comments=False,
         include_links=False,

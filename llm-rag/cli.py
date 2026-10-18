@@ -14,17 +14,22 @@ from google.genai import types
 from google.genai.types import Content, Part, GenerationConfig, ToolConfig
 from google.genai import errors
 
-# Langchain
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from chunking import chunk_document
 
 # Setup
 GCP_PROJECT = os.environ["GCP_PROJECT"]
 GCP_LOCATION = "global"
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMENSION = 256
+# Chunks and questions are embedded differently so questions land near the passages that answer them
+DOCUMENT_TASK_TYPE = "RETRIEVAL_DOCUMENT"
+QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
+# Saved with every embeddings file; embed() redoes a file whose embeddings were made with other settings
+EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
 GENERATIVE_MODEL = "gemini-3.1-flash-lite"
 # GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
 DOCS_FOLDER = "docs"
+TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
 OUTPUT_FOLDER = "outputs"
 CHROMADB_HOST = "chromadb"
 CHROMADB_PORT = 8000
@@ -58,19 +63,48 @@ Your goal is to provide accurate, helpful information about recreational fishing
 
 
 def load_doc_metadata():
-    """Map each regional document name to its state, title and link (from the download manifest)."""
+    """Map each document name to its state, title and link.
+
+    Regional documents use the download manifest; Title 50 sections use title50metadata.csv.
+    """
+    doc_metadata = {}
+
     manifest_path = os.path.join(DOCS_FOLDER, "regional_regulations", "manifest.csv")
-    if not os.path.exists(manifest_path):
+    if os.path.exists(manifest_path):
+        manifest = pd.read_csv(manifest_path, keep_default_na=False)
+        # Older manifests leave "file" blank for failed downloads
+        manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
+        for _, row in manifest.iterrows():
+            key = os.path.splitext(os.path.basename(row["file"].replace("\\", "/")))[0]
+            doc_metadata[key] = {"state": row["state"], "title": row["title"], "link": row["url"]}
+    else:
         print(f"No manifest at {manifest_path}; regional documents will have no state metadata")
-        return {}
-    manifest = pd.read_csv(manifest_path, keep_default_na=False)
-    # Older manifests leave "file" blank for failed downloads
-    manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
-    manifest["key"] = manifest["file"].map(lambda f: os.path.splitext(os.path.basename(f.replace("\\", "/")))[0])
-    return manifest.set_index("key")[["state", "title", "url"]].to_dict("index")
+
+    title50_path = os.path.join(DOCS_FOLDER, "title50", "title50metadata.csv")
+    if os.path.exists(title50_path):
+        sections = pd.read_csv(title50_path, keep_default_na=False, encoding="utf-8-sig", dtype=str)
+        for _, row in sections.iterrows():
+            # Older metadata files have no "part" column
+            part = row.get("part", "")
+            doc_metadata[os.path.splitext(row["filename"])[0]] = {
+                "state": "Federal",
+                "title": f"50 CFR {part}" if part else TITLE50_TITLE,
+                "link": f"https://www.ecfr.gov/current/title-50/section-{row['number']}",
+            }
+
+    return doc_metadata
+
+
+def default_doc_metadata(doc_name):
+    """Metadata for a document missing from the manifest or Title 50 metadata."""
+    if doc_name.startswith("section-"):
+        return {"state": "Federal", "title": TITLE50_TITLE, "link": ""}
+    return {"state": "", "title": doc_name, "link": ""}
+
 
 def generate_query_embedding(query):
     kwargs = {
+        "task_type": QUERY_TASK_TYPE,
         "output_dimensionality": EMBEDDING_DIMENSION
     }
     response = llm_client.models.embed_content(
@@ -96,6 +130,7 @@ def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, 
                     model=EMBEDDING_MODEL,
                     contents=batch,
                     config=types.EmbedContentConfig(
+                        task_type=DOCUMENT_TASK_TYPE,
                         output_dimensionality=dimensionality),
                 )
                 all_embeddings.extend(
@@ -120,7 +155,7 @@ def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, 
     return all_embeddings
 
 
-def load_text_embeddings(df, collection, doc_metadata, batch_size=500):
+def load_text_embeddings(df, collection, batch_size=500):
 
     # Generate ids
     df["id"] = df.index.astype(str)
@@ -128,16 +163,12 @@ def load_text_embeddings(df, collection, doc_metadata, batch_size=500):
         lambda x: hashlib.sha256(x.encode()).hexdigest()[:16])
     df["id"] = hashed_docs + "-" + df["id"]
 
-    metadata = {
-        "doc": df["doc"].tolist()[0]
-    }
-    if metadata["doc"] in doc_metadata:
-        m = doc_metadata[metadata["doc"]]
-        metadata["state"] = m["state"]
-        metadata["title"] = m["title"]
-        metadata["link"] = m["url"]
-    elif metadata["doc"].startswith("section-"):
-        metadata["state"] = "Federal"
+    # Metadata is saved with each chunk by chunk(); ChromaDB only accepts str/int/float/bool values
+    metadata_columns = ["doc", "state", "title", "link", "section"]
+    for column in metadata_columns:
+        if column not in df.columns:
+            df[column] = ""
+    df[metadata_columns] = df[metadata_columns].fillna("").astype(str)
 
     # Process data in batches
     total_inserted = 0
@@ -147,7 +178,7 @@ def load_text_embeddings(df, collection, doc_metadata, batch_size=500):
 
         ids = batch["id"].tolist()
         documents = batch["chunk"].tolist()
-        metadatas = [metadata for item in batch["doc"].tolist()]
+        metadatas = batch[metadata_columns].to_dict("records")
         embeddings = batch["embedding"].tolist()
 
         collection.add(
@@ -187,40 +218,62 @@ def chunk():
     text_files = title50_files + regional_files
     print("Number of files to process:", len(text_files))
 
+    doc_metadata = load_doc_metadata()
+
     # Process
+    current_docs = set()
+    total_chunks = 0
     for text_file in text_files:
-        print("Processing file:", text_file)
         filename = os.path.basename(text_file)
         doc_name = os.path.splitext(filename)[0]  # Get the filename without extension
+        meta = doc_metadata.get(doc_name) or default_doc_metadata(doc_name)
 
         with open(text_file, encoding="utf-8") as f:
             input_text = f.read()
 
-        text_chunks = None
-        text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000, chunk_overlap=200, separators=["\n\n", "\n", ". ", " ", ""], length_function=len)
-        # Perform the splitting
-        text_chunks = text_splitter.create_documents([input_text])
-        text_chunks = [doc.page_content for doc in text_chunks]
-        print("Number of chunks:", len(text_chunks))
+        # Clean, split by section and table rows, and prefix each chunk with "State – Title"
+        text_chunks = chunk_document(input_text, meta["state"], meta["title"])
+        print(f"{filename}: {len(text_chunks)} chunks")
+        if not text_chunks:
+            continue
+        current_docs.add(doc_name)
+        total_chunks += len(text_chunks)
 
-        if text_chunks is not None:
-            # Save the chunks
-            data_df = pd.DataFrame(text_chunks, columns=["chunk"])
-            data_df["doc"] = doc_name
-            print("Shape:", data_df.shape)
-            print(data_df.head())
+        # Save the chunks with their metadata
+        data_df = pd.DataFrame(text_chunks, columns=["chunk", "section"])
+        data_df["doc"] = doc_name
+        data_df["state"] = meta["state"]
+        data_df["title"] = meta["title"]
+        data_df["link"] = meta["link"]
 
-            jsonl_filename = os.path.join(
-                OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
-            new_content = data_df.to_json(orient='records', lines=True)
-            # Leave unchanged files alone so embed() can skip them
-            if os.path.exists(jsonl_filename):
-                with open(jsonl_filename, encoding="utf-8") as json_file:
-                    if json_file.read() == new_content:
-                        continue
-            with open(jsonl_filename, "w", encoding="utf-8") as json_file:
-                json_file.write(new_content)
+        jsonl_filename = os.path.join(
+            OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
+        new_content = data_df.to_json(orient='records', lines=True)
+        # Leave unchanged files alone so embed() can skip them
+        if os.path.exists(jsonl_filename):
+            with open(jsonl_filename, encoding="utf-8") as json_file:
+                if json_file.read() == new_content:
+                    continue
+        with open(jsonl_filename, "w", encoding="utf-8") as json_file:
+            json_file.write(new_content)
+
+    # Remove chunks and embeddings of documents that are gone (renamed, deleted or
+    # now empty), so load() doesn't put them back into ChromaDB
+    removed = 0
+    for prefix in ("chunks-", "embeddings-"):
+        for path in glob.glob(os.path.join(OUTPUT_FOLDER, f"{prefix}*.jsonl")):
+            doc_name = os.path.basename(path)[len(prefix):-len(".jsonl")]
+            if doc_name not in current_docs:
+                os.remove(path)
+                removed += 1
+    print(f"Created {total_chunks} chunks from {len(current_docs)} documents; removed {removed} outdated output files")
+
+
+def embedded_with_current_config(jsonl_filename):
+    """True if this embeddings file was made with the current model, dimension and task type."""
+    with open(jsonl_filename, encoding="utf-8") as f:
+        first = f.readline()
+    return bool(first) and json.loads(first).get("embedding_config") == EMBEDDING_CONFIG
 
 
 def embed():
@@ -236,7 +289,8 @@ def embed():
         jsonl_filename = jsonl_file.replace("chunks-", "embeddings-")
         # Skip files already embedded since their chunks last changed, so a rerun
         # after a crash picks up where it stopped
-        if os.path.exists(jsonl_filename) and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file):
+        if os.path.exists(jsonl_filename) and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file) \
+                and embedded_with_current_config(jsonl_filename):
             print("Already embedded, skipping:", jsonl_file)
             continue
 
@@ -251,6 +305,7 @@ def embed():
         embeddings = generate_text_embeddings(
             chunks, EMBEDDING_DIMENSION, batch_size=100)
         data_df["embedding"] = embeddings
+        data_df["embedding_config"] = EMBEDDING_CONFIG
 
         # Save
         print("Shape:", data_df.shape)
@@ -285,8 +340,6 @@ def load():
     print(f"Created new empty collection '{collection_name}'")
     print("Collection:", collection)
 
-    doc_metadata = load_doc_metadata()
-
     # Get the list of embedding files
     jsonl_files = glob.glob(os.path.join(
         OUTPUT_FOLDER, f"embeddings-*.jsonl"))
@@ -301,7 +354,7 @@ def load():
         print(data_df.head())
 
         # Load data
-        load_text_embeddings(data_df, collection, doc_metadata)
+        load_text_embeddings(data_df, collection)
 
 
 def query():
