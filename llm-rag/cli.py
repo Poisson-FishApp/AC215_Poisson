@@ -1,4 +1,5 @@
 import os
+import re
 import argparse
 import pandas as pd
 import json
@@ -33,32 +34,52 @@ TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
 OUTPUT_FOLDER = "outputs"
 CHROMADB_HOST = "chromadb"
 CHROMADB_PORT = 8000
+COLLECTION_NAME = "chunks-collection"
+REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
+DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
-#############################################################################
-#                       Initialize the LLM Client                           #
+US_STATES = [
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
+    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
+    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi",
+    "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
+    "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania",
+    "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+    "Puerto Rico", "U.S. Virgin Islands", "Guam", "American Samoa", "Northern Mariana Islands",
+]
+STATE_RE = re.compile(
+    r"\b(" + "|".join(re.escape(st) for st in sorted(US_STATES, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE)
+
+
 llm_client = genai.Client(
     vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
-#############################################################################
+
 
 # Initialize the GenerativeModel with specific system instructions
 SYSTEM_INSTRUCTION = """
-You are an AI assistant specialized in recreational fishing regulations knowledge. Your responses are based solely on the information provided in the text chunks given to you. Do not use any external knowledge or make assumptions beyond what is explicitly stated in these chunks.
+You are an AI assistant specialized in recreational fishing regulations knowledge. Your responses are based solely on the numbered regulation excerpts provided with each question. Do not use any external knowledge or make assumptions beyond what is explicitly stated in these excerpts.
+
+Each excerpt is labeled with a number, its state (or "Federal" for federal regulations), the document title, the section, and a link.
 
 When answering a query:
-1. Carefully read all the text chunks provided.
-2. Identify the most relevant information from these chunks to address the user's question.
-3. Formulate your response using only the information found in the given chunks.
-4. If the provided chunks do not contain sufficient information to answer the query, state that you don't have enough information to provide a complete answer.
-5. Always maintain a professional and knowledgeable tone, befitting a fishing regulations expert.
-6. If there are contradictions in the provided chunks, mention this in your response and explain the different viewpoints presented.
+1. Carefully read all the excerpts provided.
+2. Identify the excerpts that apply to the place and species in the question. A state's regulations apply only to that state; never apply one state's rules to another state. Federal regulations apply where the excerpts say they do (for example federal waters or national wildlife refuges).
+3. Formulate your response using only the information found in those excerpts, and say whether each rule is a state or a federal rule.
+4. Cite the excerpt behind every statement with its number in square brackets, like [2] or [1][4]. Cite only excerpts you actually used, and do not mention or cite excerpts that don't apply to the question. Do not write out links; the sources are listed below your answer automatically.
+5. If the excerpts do not contain sufficient information to answer the query, state that you don't have enough information to provide a complete answer. If a note says the documents contain no regulations for a state, tell the user this first.
+6. If there are contradictions in the excerpts, mention this in your response and explain the different rules, citing each.
+7. Always maintain a professional and knowledgeable tone, befitting a fishing regulations expert.
 
 Remember:
-- You are an expert in recreational fishing regulations, but your knowledge is limited to the information in the provided chunks.
-- Do not invent information or draw from knowledge outside of the given text chunks.
+- You are an expert in recreational fishing regulations, but your knowledge is limited to the information in the provided excerpts.
+- Do not invent information or draw from knowledge outside of the given excerpts.
+- Some excerpts will be irrelevant to the question. Silently ignore them: never say that an excerpt does not apply, and never cite it.
 - If asked about topics unrelated to recreational fishing regulations, politely redirect the conversation back to fishing regulations subjects.
-- Be concise in your responses while ensuring you cover all relevant information from the chunks.
+- Be concise in your responses while ensuring you cover all relevant information from the excerpts.
 
-Your goal is to provide accurate, helpful information about recreational fishing regulations based solely on the content of the text chunks you receive with each query.
+Your goal is to provide accurate, helpful, cited information about recreational fishing regulations based solely on the excerpts you receive with each query.
 """
 
 
@@ -324,8 +345,7 @@ def load():
     # Connect to chroma DB
     client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
 
-    # Get a collection object from an existing collection, by name. If it doesn't exist, create it.
-    collection_name = f"chunks-collection"
+    collection_name = COLLECTION_NAME
     print("Creating collection:", collection_name)
 
     try:
@@ -357,85 +377,153 @@ def load():
         load_text_embeddings(data_df, collection)
 
 
+def get_collection():
+    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
+    return client.get_collection(name=COLLECTION_NAME)
+
+
+def read_question():
+    question = input("Ask a question about fishing regulations: ").strip()
+    return question or DEFAULT_QUESTION
+
+
+def detect_states(question):
+    """States named in the question, in the order they appear (canonical spelling)."""
+    canonical = {st.lower(): st for st in US_STATES}
+    states = []
+    for match in STATE_RE.findall(question):
+        state = canonical[match.lower()]
+        if state not in states:
+            states.append(state)
+    return states
+
+
+def federal_states():
+    """State labels of federal documents: "Federal" (Title 50) plus federal guides in the regional CSV."""
+    regional = pd.read_csv(REGIONAL_CSV, encoding="utf-8-sig")
+    return sorted({"Federal"} | {str(st).strip() for st in regional["state"] if str(st).startswith("Federal")})
+
+
+def retrieve(collection, question, n_results):
+    """Find the chunks closest to the question.
+
+    If the question names states, only chunks from those states and federal documents are
+    searched. Returns (sources, states, note); note explains any named state with no documents.
+    """
+    states = detect_states(question)
+    where, note = None, ""
+    if states:
+        available = [st for st in states if collection.get(where={"state": st}, limit=1)["ids"]]
+        missing = [st for st in states if st not in available]
+        if missing:
+            searched = f"{', '.join(available)} and federal" if available else "federal"
+            note = (f"The documents contain no regulations for {', '.join(missing)}, "
+                    f"so only {searched} regulations were searched.")
+        where = {"state": {"$in": available + federal_states()}}
+
+    results = collection.query(
+        query_embeddings=[generate_query_embedding(question)],
+        n_results=n_results,
+        where=where,
+    )
+    sources = [{"text": doc, "distance": dist, **(meta or {})}
+               for doc, meta, dist in zip(results["documents"][0], results["metadatas"][0], results["distances"][0])]
+    return sources, states, note
+
+
+def source_label(number, source):
+    """e.g. "[3] Georgia – Hunting and Fishing Regulations | Section: Bass Limits" plus a link line."""
+    state, title = source.get("state", ""), source.get("title") or source.get("doc", "")
+    label = f"[{number}] {state} – {title}" if state else f"[{number}] {title}"
+    if source.get("section"):
+        label += f" | Section: {source['section']}"
+    if source.get("link"):
+        label += f"\nLink: {source['link']}"
+    return label
+
+
+def chunk_body(source):
+    """The chunk text without its "State – Title / Section:" prefix, which the label already shows."""
+    text = source["text"]
+    title = source.get("title", "")
+    if title and "\n\n" in text and title in text.split("\n", 1)[0]:
+        return text.split("\n\n", 1)[1]
+    return text
+
+
+def print_search_scope(states, note):
+    if states:
+        print("States in question:", ", ".join(states), "(searching those and federal regulations)")
+    else:
+        print("No state named in the question; searching all documents")
+    if note:
+        print("Note:", note)
+
+
 def query():
     print("query()")
 
-    # Connect to chroma DB
-    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
+    collection = get_collection()
+    question = read_question()
+    sources, states, note = retrieve(collection, question, n_results=5)
 
-    # Get a collection object from an existing collection, by name. If it doesn't exist, create it.
-    collection_name = f"chunks-collection"
-    query = input("Ask a question about fishing regulations: ").strip()
-    if not query or query == "":
-        query = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-    query_embedding = generate_query_embedding(query)
-    print("Embedding values:", query_embedding)
-
-    # Get the collection
-    collection = client.get_collection(name=collection_name)
-    results = collection.query(
-    query_embeddings=[query_embedding],
-    n_results=5
-    )
+    print("Question:", question)
+    print_search_scope(states, note)
     print("Search results:")
-    print(results)
+    for number, source in enumerate(sources, 1):
+        print(f"\n{source_label(number, source)}\nDistance: {source['distance']:.3f}")
+        print(chunk_body(source)[:300])
 
 
 def chat():
     print("chat()")
 
-    # Connect to chroma DB
-    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
-    # Get a collection object from an existing collection, by name. If it doesn't exist, create it.
-    collection_name = f"chunks-collection"
+    collection = get_collection()
+    question = read_question()
+    sources, states, note = retrieve(collection, question, n_results=10)
 
-    query = input("Ask a question about fishing regulations: ").strip()
-    if not query or query == "":
-        query = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-    query_embedding = generate_query_embedding(query)
-    print("Query:", query)
-    print("Embedding values:", query_embedding)
-    # Get the collection
-    collection = client.get_collection(name=collection_name)
+    print("Question:", question)
+    print_search_scope(states, note)
+    print("Retrieved sources:")
+    for number, source in enumerate(sources, 1):
+        print(source_label(number, source).split("\n")[0])
 
-    # Query based on embedding value
-    results = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=10
-    )
-    print("\n\nResults:", results)
+    # Number and label every excerpt so the LLM can tell states apart and cite them
+    excerpts = "\n\n".join(f"{source_label(number, source)}\n{chunk_body(source)}"
+                             for number, source in enumerate(sources, 1))
+    INPUT_PROMPT = f"Question: {question}\n\n"
+    if note:
+        INPUT_PROMPT += f"Note: {note}\n\n"
+    INPUT_PROMPT += f"Retrieved regulation excerpts:\n\n{excerpts}"
 
-    print(len(results["documents"][0]))
-
-    INPUT_PROMPT = f"""
-	Question: {query}
-
-    Retrieved regulatory text:
-	{"\n".join(results["documents"][0])}
-	"""
-
-    print("INPUT_PROMPT: ", INPUT_PROMPT)
     response = llm_client.models.generate_content(
-        model=GENERATIVE_MODEL, contents=INPUT_PROMPT, 
+        model=GENERATIVE_MODEL, contents=INPUT_PROMPT,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             temperature=0.2)
     )
-    generated_text = response.text
+    # Join the answer's text parts ourselves: response.text warns about the model's
+    # non-text "thought" parts on every call
+    parts = response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []
+    generated_text = "".join(part.text for part in parts or [] if part.text and not part.thought)
 
-    print("LLM Response:", generated_text)
+    print("\nLLM Response:", generated_text)
+
+    # List the sources the answer cites ([2], [1][4] or [1, 4]) with their links
+    cited = sorted({int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", generated_text)
+                    for n in re.split(r"\s*,\s*", group)} & set(range(1, len(sources) + 1)))
+    if cited:
+        print("\nSources:")
+        for number in cited:
+            print(source_label(number, sources[number - 1]))
+    else:
+        print("\n(The answer cites no sources.)")
 
 
 def get():
     print("get()")
 
-    # Connect to chroma DB
-    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
-    # Get a collection object from an existing collection, by name. If it doesn't exist, create it.
-    collection_name = f"chunks-collection"
-
-    # Get the collection
-    collection = client.get_collection(name=collection_name)
+    collection = get_collection()
 
     # Get documents with filters
     results = collection.get(

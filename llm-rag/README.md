@@ -169,8 +169,10 @@ python cli.py --query
 This will:
 
 - Generate an embedding for a sample query - either enter your own or press enter to use the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-- Perform similarity searches in the vector database
-- Print the 5 closest chunks with their metadata (no filters are applied yet)
+- Perform a similarity search in the vector database, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
+- Print the 5 closest chunks with their state, title, section, link and distance
+
+State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
 
 ---
 
@@ -190,9 +192,16 @@ This will:
 
 Takes a sample query - either enter your own or press enter to use the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
-- Retrieves relevant context from the vector database
-- Sends the query and context to the LLM
-- Displays the LLM's response
+- Retrieves the 10 most relevant chunks from the vector database, with the same state filter as `--query`
+- Sends the query and the chunks to the LLM, each numbered and labeled with its state, title, section and link:
+  ```
+  [3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+  Link: https://www.ecfr.gov/current/title-50/section-622.37
+  All size limits in this section are minimum size limits ...
+  ```
+- Asks the LLM (via the system instruction) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
+- If the question names a state with no documents (e.g. Florida), tells the LLM so; it then says so instead of borrowing another state's rules
+- Displays the LLM's response, followed by a **Sources** list with the title, section and link of each excerpt it cited
 
 
 ---
