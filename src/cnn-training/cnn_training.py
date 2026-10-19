@@ -62,7 +62,7 @@ EXPERIMENTS_DIR = os.environ.get("EXPERIMENTS_DIR", "experiments")
 FIGS_DIR = "./figs" 
 
 WANDB_PROJECT = os.environ.get("WANDB_PROJECT", "poisson-fishapp")
-WANDB_SECRETS = os.environ.get("WANDB_SECRETS", "../../secrets/wandb.txt") # Only used if WANDB_API_KEY is not set in the environment
+WANDB_SECRETS = os.environ.get("WANDB_SECRETS", "../../../secrets/wandb.txt") # Only used if WANDB_API_KEY is not set in the environment
 
 IMAGE_SIZE = 224
 NUM_CHANNELS = 3

@@ -8,6 +8,7 @@
 /wandb
 /images
 /src/cnn-training/secrets
+/src/cnn-training/experiments
 
 # LLM-RAG
 /src/llm-rag/docker-volumes
