@@ -57,6 +57,15 @@ wheels = [
 ]
 
 [[package]]
+name = "argparse"
+version = "1.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/18/dd/e617cfc3f6210ae183374cd9f6a26b20514bbb5a792af97949c5aacddf0f/argparse-1.4.0.tar.gz", hash = "sha256:62b089a55be1d8949cd2bc7e0df0bddb9e028faefc8c32038cc84862aefdd6e4", size = 70508, upload-time = "2015-09-12T20:22:16.217Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/94/3af39d34be01a24a6e65433d19e107099374224905f1e0cc6bbe1fd22a2f/argparse-1.4.0-py2.py3-none-any.whl", hash = "sha256:c31647edb69fd3d465a847ea3157d37bed1f95f19760b11a47aa91c04b666314", size = 23000, upload-time = "2015-09-14T16:03:16.137Z" },
+]
+
+[[package]]
 name = "asttokens"
 version = "3.0.2"
 source = { registry = "https://pypi.org/simple" }
@@ -320,6 +329,63 @@ sdist = { url = "https://files.pythonhosted.org/packages/27/fb/576f067976d320f5f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/39/799be3f2f0f38cc727ee3b4f1445fe6d5e4133064ec2e4115069418a5bb6/cloudpickle-3.1.2-py3-none-any.whl", hash = "sha256:9acb47f6afd73f60dc1df93bb801b472f05ff42fa6c84167d25cb206be1fbf4a", size = 22228, upload-time = "2025-11-03T09:25:25.534Z" },
 ]
+
+[[package]]
+name = "cnn-training"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "argparse" },
+    { name = "google-cloud-storage" },
+    { name = "keras" },
+    { name = "open-clip-torch" },
+    { name = "opencv-python" },
+    { name = "pandas" },
+    { name = "pillow" },
+    { name = "pillow-heif" },
+    { name = "pybioclip" },
+    { name = "requests" },
+    { name = "scikit-learn" },
+    { name = "seaborn" },
+    { name = "setuptools" },
+    { name = "tensorflow" },
+    { name = "tensorflow-hub" },
+    { name = "tensorflow-metal" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "wandb" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ipykernel" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "argparse", specifier = ">=1.4.0" },
+    { name = "google-cloud-storage", specifier = ">=3.17.0" },
+    { name = "keras", specifier = ">=3.15.1" },
+    { name = "open-clip-torch", specifier = ">=3.3.0" },
+    { name = "opencv-python", specifier = ">=5.0.0.93" },
+    { name = "pandas", specifier = ">=3.0.6" },
+    { name = "pillow", specifier = ">=12.3.0" },
+    { name = "pillow-heif", specifier = ">=1.8.1" },
+    { name = "pybioclip", specifier = ">=2.1.6" },
+    { name = "requests", specifier = ">=2.34.2" },
+    { name = "scikit-learn", specifier = ">=1.9.1" },
+    { name = "seaborn", specifier = ">=0.13.2" },
+    { name = "setuptools", specifier = "==81.0.0" },
+    { name = "tensorflow", specifier = ">=2.21.0" },
+    { name = "tensorflow-hub", specifier = ">=0.16.1" },
+    { name = "tensorflow-metal", specifier = ">=1.2.0" },
+    { name = "torch", specifier = ">=2.14.1" },
+    { name = "torchvision", specifier = ">=0.29.1" },
+    { name = "wandb", specifier = ">=0.30.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ipykernel", specifier = ">=7.4.0" }]
 
 [[package]]
 name = "colorama"
@@ -2134,61 +2200,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce
 wheels = [
     { url = "https://files.pythonhosted.org/packages/9e/c3/059298687310d527a58bb01f3b1965787ee3b40dce76752eda8b44e9a2c5/pexpect-4.9.0-py2.py3-none-any.whl", hash = "sha256:7236d1e080e4936be2dc3e326cec0af72acf9212a7e1d060210e70a47e253523", size = 63772, upload-time = "2023-11-25T06:56:14.81Z" },
 ]
-
-[[package]]
-name = "pic-id"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "google-cloud-storage" },
-    { name = "keras" },
-    { name = "open-clip-torch" },
-    { name = "opencv-python" },
-    { name = "pandas" },
-    { name = "pillow" },
-    { name = "pillow-heif" },
-    { name = "pybioclip" },
-    { name = "requests" },
-    { name = "scikit-learn" },
-    { name = "seaborn" },
-    { name = "setuptools" },
-    { name = "tensorflow" },
-    { name = "tensorflow-hub" },
-    { name = "tensorflow-metal" },
-    { name = "torch" },
-    { name = "torchvision" },
-    { name = "wandb" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "ipykernel" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "google-cloud-storage", specifier = ">=3.17.0" },
-    { name = "keras", specifier = ">=3.15.1" },
-    { name = "open-clip-torch", specifier = ">=3.3.0" },
-    { name = "opencv-python", specifier = ">=5.0.0.93" },
-    { name = "pandas", specifier = ">=3.0.6" },
-    { name = "pillow", specifier = ">=12.3.0" },
-    { name = "pillow-heif", specifier = ">=1.8.1" },
-    { name = "pybioclip", specifier = ">=2.1.6" },
-    { name = "requests", specifier = ">=2.34.2" },
-    { name = "scikit-learn", specifier = ">=1.9.1" },
-    { name = "seaborn", specifier = ">=0.13.2" },
-    { name = "setuptools", specifier = "==81.0.0" },
-    { name = "tensorflow", specifier = ">=2.21.0" },
-    { name = "tensorflow-hub", specifier = ">=0.16.1" },
-    { name = "tensorflow-metal", specifier = ">=1.2.0" },
-    { name = "torch", specifier = ">=2.14.1" },
-    { name = "torchvision", specifier = ">=0.29.1" },
-    { name = "wandb", specifier = ">=0.30.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "ipykernel", specifier = ">=7.4.0" }]
 
 [[package]]
 name = "pillow"
