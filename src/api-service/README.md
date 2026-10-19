@@ -10,11 +10,11 @@ From this folder:
 sh docker-shell.sh
 ```
 
-This builds the image, mounts this folder into it, and serves the API at http://localhost:9000 with auto-reload, so code edits apply on save. Stop it with Ctrl+C.
+This runs `docker compose up --build api-service` with the root `docker-compose.yml`: it builds the image, mounts this folder into it, and serves the API at http://localhost:9000 with auto-reload, so code edits apply on save. ChromaDB starts too. Stop it with Ctrl+C.
 
 Interactive API docs (try the endpoints in the browser): http://localhost:9000/docs
 
-To use it with the frontend, run `sh docker-shell.sh` in `src/frontend` too and open http://localhost:8080. The frontend's `api.js` calls this service at `http://localhost:9000`.
+To run it together with the frontend, use `sh docker-shell.sh` in `src/frontend` instead (or `docker compose up --build` from the repo root) and open http://localhost:8080. The frontend's `api.js` calls this service at `http://localhost:9000`.
 
 ## Endpoints
 
@@ -32,7 +32,7 @@ The request and response models are in `api/main.py`.
 
 ## CORS
 
-Browsers only let the frontend (http://localhost:8080) call a different port if the API allows it. Allowed origins come from `ALLOWED_ORIGINS` (comma-separated), default `http://localhost:8080,http://127.0.0.1:8080`. Add the frontend's address there when it's deployed somewhere else.
+Browsers only let the frontend (http://localhost:8080) call a different port if the API allows it. Allowed origins come from `ALLOWED_ORIGINS` (comma-separated), set in the root `docker-compose.yml` (default in code: `http://localhost:8080,http://127.0.0.1:8080`). Add the frontend's address there when it's deployed somewhere else.
 
 ## Tests
 

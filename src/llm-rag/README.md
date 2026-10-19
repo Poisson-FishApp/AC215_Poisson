@@ -44,7 +44,7 @@ These documents are not comprehensive and quality varies - many of the documents
 
 ## 1. RAG Container
 
-**Check the location of the secrets folder for docker-compose.yml and the project ID `GCP_PROJECT` in `docker-shell.sh`.**
+**The container is defined in the root `docker-compose.yml` (service `llm-rag-cli`), which sets the project ID, bucket and key file, and mounts the secrets folder next to the repo (`../secrets`). Override the project or bucket with `GCP_PROJECT` / `RAG_BUCKET_NAME` in your shell or a root `.env` file.**
 
 The service account in `secrets/llm-service-account.json` needs Agent Platform User access and Storage Admin roles for Gemini calling and reading/writing to the `rag-regulation-docs` bucket.
 
@@ -63,8 +63,8 @@ sh docker-shell.sh
 
 On startup the container mounts `gs://rag-regulation-docs/docs/` at `src/llm-rag/docs/` with `gcsfuse`, so everything the scripts read from or write to `docs/` is in the bucket. A few notes:
 
-- **`privileged: true`** in `docker-compose.yml` is required for `gcsfuse` (FUSE) to work inside the container.
-- **The whole repo is mounted** at `/poisson` (`../..:/poisson`), and the container works in `/poisson/src/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
+- **`privileged: true`** in the root `docker-compose.yml` is required for `gcsfuse` (FUSE) to work inside the container.
+- **The whole repo is mounted** at `/poisson` (`.:/poisson` in the root `docker-compose.yml`), and the container works in `/poisson/src/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
 - **The mount only exists inside the container.** On your machine `src/llm-rag/docs/` stays empty.
 
 The full flow, from new documents to a working chatbot:
@@ -149,7 +149,7 @@ This will:
 
 - Create a new collection (or clears an existing one)
 - Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into the collection
-- Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data` (see `docker-compose.yml`). This makes the vector database **persistent** — it survives restarting or rebuilding the container, so you don't have to re-run the chunk → embed → load steps every time.
+- Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data` (see the root `docker-compose.yml`). This makes the vector database **persistent** — it survives restarting or rebuilding the container, so you don't have to re-run the chunk → embed → load steps every time.
 
 
 ---

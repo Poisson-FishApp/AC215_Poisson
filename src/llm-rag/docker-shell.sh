@@ -3,16 +3,18 @@
 # exit immediately if a command exits with a non-zero status
 set -e
 
-# Set variables
-export GCP_PROJECT="ac215-poisson"
-export GOOGLE_APPLICATION_CREDENTIALS="/secrets/llm-service-account.json" # path inside the container
-export GCS_BUCKET_NAME="rag-regulation-docs"
-export IMAGE_NAME="llm-rag-cli"
+# Git Bash on Windows rewrites paths like /secrets into Windows paths; turn that off
 export MSYS_NO_PATHCONV=1
 
-docker compose up -d chromadb
+# Settings (project, bucket, key file) are in the root docker-compose.yml
+IMAGE_NAME="llm-rag-cli"
+
+# Use the root docker-compose.yml, wherever this script is run from
+cd "$(dirname "$0")/../.."
+
+# `run` also starts ChromaDB (depends_on)
 if [ "$1" = "--pipeline" ]; then
-    docker compose run --rm $IMAGE_NAME bash -c 'python cli.py --pipeline; exec /bin/bash'
+    docker compose run --rm --build $IMAGE_NAME bash -c 'python cli.py --pipeline; exec /bin/bash'
 else
-    docker compose run --rm $IMAGE_NAME bash
+    docker compose run --rm --build $IMAGE_NAME bash
 fi

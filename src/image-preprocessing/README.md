@@ -150,7 +150,7 @@ dvc config cache.type hardlink,copy                   # hard-link instead of cop
 #### Notes on DVC here (Compared to tutorial in class for reference)
 
 - **No `gcsfuse` mount.** The tutorial versions images that already sit in a bucket folder. Here the pipeline creates the data locally, so DVC versions `data/processed/combined/` straight from disk before it is uploaded.
-- **One container.** DVC is installed in the preprocessing container, which mounts the whole repo (`../..:/poisson` in `docker-compose.yml`) so DVC can find `.git`.
+- **One container.** DVC is installed in the preprocessing container, which mounts the whole repo (`.:/poisson` in the root `docker-compose.yml`, service `image-preprocessing-cli`) so DVC can find `.git`.
 - **Hard-link cache.** DVC normally keeps a second copy of every file in its cache. Hard links avoid doubling the disk space. Files under `combined/` become read-only; re-running the pipeline still works because it deletes and rewrites them.
 
 ### Create the first dataset version
@@ -253,7 +253,7 @@ gs://poisson-app/large-scale-fish/augmented/   # Kaggle only (if uploaded separa
 The container authenticates as `data-service-account@ac215-poisson.iam.gserviceaccount.com`, which has Storage Object Admin on this bucket only.
 
 1. Get the key file `data-service-account.json` from Emily privately.
-2. Save it as `secrets/data-service-account.json` next to the repo folder: if the repo is at `~/Poisson`, the key goes in `~/secrets/`. Keep the repo out of iCloud-synced folders (Desktop/Documents): Docker can't read files iCloud has offloaded. `docker-compose.yml` mounts that folder at `/secrets` in the container.
+2. Save it as `secrets/data-service-account.json` next to the repo folder: if the repo is at `~/Poisson`, the key goes in `~/secrets/`. Keep the repo out of iCloud-synced folders (Desktop/Documents): Docker can't read files iCloud has offloaded. The root `docker-compose.yml` mounts that folder at `/secrets` in the container.
 3. Run `sh docker-shell.sh --pipeline`.
 
 ### Browsing or downloading the data (your own Google account)

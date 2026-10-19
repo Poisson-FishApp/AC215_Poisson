@@ -1,15 +1,14 @@
 // api.js
 //
-// All calls to the backend go through these two functions. For now they return
-// placeholder responses after a short delay, so the UI can be clicked through
-// without the CNN or RAG services.
+// All calls to the backend go through these two functions, which call the API
+// service (src/api-service) at API_BASE_URL. The response shapes below are what
+// main.js expects, so the API must return the same fields.
 //
-// To connect the real services later, set USE_PLACEHOLDERS = false and point
-// API_BASE_URL at the API service. The response shapes below are what main.js
-// expects, so the backend should return the same fields.
+// Set USE_PLACEHOLDERS = true to click through the UI without the API running;
+// the functions then return built-in placeholder responses instead.
 
-const USE_PLACEHOLDERS = true;
-const API_BASE_URL = 'http://localhost:9000';  // future API service (not built yet)
+const USE_PLACEHOLDERS = false;
+const API_BASE_URL = 'http://localhost:9000';  // src/api-service
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
