@@ -1,0 +1,95 @@
+ Container llm-rag-chromadb Running 
+ Container poisson-llm-rag-cli-run-1468da388729 Creating 
+ Container poisson-llm-rag-cli-run-1468da388729 Created 
+Container is running!!!
+Architecture: x86_64
+Python version: Python 3.12.15
+UV version: uv 0.13.1 (x86_64-unknown-linux-gnu)
+{"timestamp":{"seconds":1792448493,"nanos":556719813},"severity":"INFO","message":"Start gcsfuse/3.12.1 (Go version go1.27.0) for app \"\" using mount point: /poisson/src/llm-rag/docs\n","mount-id":"rag-regulation-docs-087bdeb4"}
+{"timestamp":{"seconds":1792448493,"nanos":556792861},"severity":"INFO","message":"GCSFuse Config","mount-id":"rag-regulation-docs-087bdeb4","CLI Flags":{"gid":"1000","implicit-dirs":"true","key-file":"/secrets/llm-service-account.json","log-severity":"warning","o":"[allow_other]","only-dir":"docs","uid":"1000"}}
+{"timestamp":{"seconds":1792448493,"nanos":556879071},"severity":"INFO","message":"GCSFuse Config","mount-id":"rag-regulation-docs-087bdeb4","Full Config":{"AppName":"","CacheDir":"","CloudProfiler":{"AllocatedHeap":true,"Cpu":true,"Enabled":false,"Goroutines":false,"Heap":true,"Label":"gcsfuse-0.0.0","Mutex":false,"ServiceName":"gcsfuse"},"Debug":{"ExitOnInvariantViolation":false,"Fuse":false,"Gcs":false,"LogMutex":false},"DisableAutoconfig":false,"DummyIo":{"Enable":false,"PerMbLatency":0,"ReaderLatency":0},"EnableAtomicRenameObject":true,"EnableGoogleLibAuth":true,"EnableHns":true,"EnableNewReader":true,"EnableStandardSymlinks":true,"EnableTypeCacheDeprecation":true,"EnableUnsupportedPathSupport":true,"FileCache":{"CacheFileForRangeRead":false,"DownloadChunkSizeMb":200,"EnableCrc":false,"EnableExperimentalSharedChunkCache":false,"EnableODirect":false,"EnableParallelDownloads":false,"ExcludeRegex":"","ExperimentalDisableSizeCalculationFix":false,"ExperimentalEnableChunkCache":false,"ExperimentalParallelDownloadsDefaultOn":true,"IncludeRegex":"","MaxParallelDownloads":40,"MaxSizeMb":-1,"ParallelDownloadsPerFile":16,"SharedCacheChunkSizeMb":8,"WriteBufferSize":4194304},"FileSystem":{"CongestionThreshold":0,"DirMode":"755","DisableParallelDirops":false,"EnableKernelReader":false,"ExperimentalEnableDentryCache":false,"ExperimentalEnablePirlo":false,"ExperimentalEnableReaddirplus":false,"ExperimentalODirect":false,"FileMode":"644","FuseMaxRequestSizeKb":1024,"FuseMaxWriteSizeKb":1024,"FuseOptions":["allow_other"],"Gid":1000,"IgnoreInterrupts":true,"InactiveMrdCacheSize":1000,"KernelListCacheTtlSecs":0,"KernelParamsFile":"","MaxBackground":0,"MaxReadAheadKb":0,"RenameDirLimit":0,"StrongConsistencyOnOpen":false,"TempDir":"","Uid":1000},"Foreground":false,"GcsAuth":{"AnonymousAccess":false,"KeyFile":"/secrets/llm-service-account.json","ReuseTokenFromUrl":true,"TokenUrl":""},"GcsConnection":{"BillingProject":"","ClientProtocol":"http1","CustomEndpoint":"","EnableHttpDnsCache":true,"ExperimentalEnableJsonRead":false,"ExperimentalLocalSocketAddress":"","GrpcConnPoolSize":1,"GrpcPathStrategy":"direct-path-with-fallback","HttpClientTimeout":0,"LimitBytesPerSec":-1,"LimitOpsPerSec":-1,"MaxConnsPerHost":0,"MaxIdleConnsPerHost":100,"SequentialReadSizeMb":200},"GcsRetries":{"ChunkRetryDeadlineSecs":120,"ChunkTransferTimeoutSecs":10,"EnableMountRetries":false,"MaxRetryAttempts":9223372036854775807,"MaxRetrySleep":30000000000,"Multiplier":2,"ReadStall":{"Enable":true,"InitialReqTimeout":20000000000,"MaxReqTimeout":1200000000000,"MinReqTimeout":1500000000,"ReqIncreaseRate":15,"ReqTargetPercentile":0.99}},"ImplicitDirs":true,"List":{"EnableEmptyManagedFolders":false},"Logging":{"ExperimentalEnableOtelLogging":false,"ExperimentalOtelLoggingEndpoint":"telemetry.googleapis.com","ExperimentalOtelLoggingProjectId":"","FilePath":"","Format":"json","LogRotate":{"BackupFileCount":10,"Compress":true,"MaxFileSizeMb":512},"Severity":"WARNING","WireLog":""},"MachineType":"","MetadataCache":{"DeprecatedStatCacheCapacity":20460,"DeprecatedStatCacheTtl":60000000000,"DeprecatedTypeCacheTtl":60000000000,"EnableMetadataPrefetch":true,"EnableNonexistentTypeCache":false,"ExperimentalEnableOptimizedMetadataCache":false,"ExperimentalMetadataPrefetchOnMount":"disabled","MetadataPrefetchEntriesLimit":5000,"MetadataPrefetchMaxWorkers":10,"NegativeTtlSecs":5,"StatCacheMaxSizeMb":34,"TtlSecs":60,"TypeCacheMaxSizeMb":4},"Metrics":{"BufferSize":256,"CloudMetricsExportIntervalSecs":0,"ExperimentalEnableGrpcMetrics":true,"ExperimentalEnableOtelMetrics":false,"ExperimentalOtelMetricsEndpoint":"","ExperimentalOtelMetricsProjectId":"","PrometheusPort":0,"StackdriverExportInterval":0,"UseNewNames":false,"Workers":3},"MountId":"","Mrd":{"PoolSize":4},"OnlyDir":"docs","Profile":"","Read":{"BlockSizeMb":16,"EnableBufferedRead":false,"EnableGrpcReadChecksums":false,"GlobalMaxBlocks":40,"InactiveStreamTimeout":10000000000,"MaxBlocksPerHandle":20,"MinBlocksPerHandle":4,"RandomSeekThreshold":3,"StartBlocksPerHandle":1},"Trace":{"Exporters":["gcpexporter"],"ProjectId":"","SamplingRatio":0},"WorkloadInsight":{"ForwardMergeThresholdMb":0,"OutputFile":"","Visualize":false},"Write":{"BlockSizeMb":32,"CreateEmptyFile":false,"EnableRapidAppends":true,"EnableRapidWrites":false,"EnableStreamingWrites":true,"FinalizeFileForRapid":false,"GlobalMaxBlocks":4,"MaxBlocksPerFile":1}}}
+Added environment GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+{"timestamp":{"seconds":1792448494,"nanos":205573798},"severity":"INFO","message":"File system has been successfully mounted.","mount-id":"rag-regulation-docs-087bdeb4"}
+Mounted gs://rag-regulation-docs/docs at /poisson/src/llm-rag/docs
+Environment ready! Virtual environment /.venv is on PATH.
+CLI Arguments: Namespace(download=False, chunk=False, embed=False, load=False, query=True, chat=False, get=False, pipeline=False)
+query()
+Ask a question about fishing regulations: Question: Can I catch a goliath grouper in Florida in October?
+States in question: Florida (searching those and federal regulations)
+Note: The documents contain no regulations for Florida, so only federal regulations were searched.
+Search results:
+
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.33 Prohibited species.
+Link: https://www.ecfr.gov/current/title-50/section-622.33
+Distance: 0.256
+(a) General. The harvest and possession restrictions of this section apply without regard to whether the species is harvested by a vessel operating under a commercial vessel permit. The operator of a vessel that fishes in the EEZ is responsible for the limit applicable to that vessel. (Note: Nassau 
+
+[2] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.515 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+Link: https://www.ecfr.gov/current/title-50/section-622.515
+Distance: 0.262
+(a) Reef fish. (1) The following ACLs are as follows and given in round weight.
+
+Table 1 to Paragraph (a)(1)
+
+| Family | Stock or stock complex and species composition | ACL |
+|---|---|---|
+| Angelfishes | Angelfish—French angelfish, gray angelfish, 1 queen angelfish | 18,297 lb (8,299.3 kg). |
+| Gr
+
+[3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.187 Bag and possession limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.187
+Distance: 0.264
+(v) No more than one fish may be a scamp or a yellowmouth grouper, combined.
+
+(vi) No goliath grouper or Nassau grouper may be retained.
+
+(3) Hogfish. (i) In the South Atlantic EEZ off Georgia, South Carolina, and North Carolina—2.
+
+(ii) In the South Atlantic EEZ off the Florida Keys and east coast 
+
+[4] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.480 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+Link: https://www.ecfr.gov/current/title-50/section-622.480
+Distance: 0.265
+(a) Reef fish. (1) The ACLs are as follows and given in round weight.
+
+Table 1 to Paragraph (a)(1)
+
+| Family | Stock or stock complex and species composition | ACL |
+|---|---|---|
+| Angelfishes | Angelfish—French angelfish, gray angelfish, queen angelfish | 6,412 lb (2,908.4 kg). |
+| Groupers | Grou
+
+[5] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.440 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+Link: https://www.ecfr.gov/current/title-50/section-622.440
+Distance: 0.266
+| Family | Stock or stock complex and species composition | Total ACL |
+|---|---|---|
+| Angelfishes | Angelfish—French angelfish, gray angelfish, queen angelfish | 3,122 lb (1,416.1 kg). |
+| Groupers | Grouper 3—coney, 1 graysby | 43,524 lb (19,742.1 kg). |
+|  | Grouper 4—black grouper, red grouper,
+CLI Arguments: Namespace(download=False, chunk=False, embed=False, load=False, query=False, chat=True, get=False, pipeline=False)
+chat()
+Ask a question about fishing regulations: Question: Can I catch a goliath grouper in Florida in October?
+States in question: Florida (searching those and federal regulations)
+Note: The documents contain no regulations for Florida, so only federal regulations were searched.
+Retrieved sources:
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.33 Prohibited species.
+[2] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.515 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+[3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.187 Bag and possession limits.
+[4] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.480 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+[5] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.440 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+[6] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.55 Closed areas.
+[7] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.34 Seasonal and area closures designed to protect Gulf reef fish.
+[8] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.55 Closed areas.
+[9] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.440 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+[10] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.440 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+
+LLM Response: Based on the federal regulations provided, you may not catch a goliath grouper in the Gulf EEZ.
+
+According to federal regulations, goliath grouper may not be harvested or possessed in or from the Gulf EEZ [1]. Additionally, federal regulations state that no goliath grouper may be retained [3].
+
+Sources:
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.33 Prohibited species.
+Link: https://www.ecfr.gov/current/title-50/section-622.33
+[3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.187 Bag and possession limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.187

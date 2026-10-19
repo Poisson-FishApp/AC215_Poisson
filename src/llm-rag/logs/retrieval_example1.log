@@ -1,0 +1,89 @@
+ Container llm-rag-chromadb Running 
+ Container poisson-llm-rag-cli-run-83ccaf308589 Creating 
+ Container poisson-llm-rag-cli-run-83ccaf308589 Created 
+Container is running!!!
+Architecture: x86_64
+Python version: Python 3.12.15
+UV version: uv 0.13.1 (x86_64-unknown-linux-gnu)
+{"timestamp":{"seconds":1792448061,"nanos":257376345},"severity":"INFO","message":"Start gcsfuse/3.12.1 (Go version go1.27.0) for app \"\" using mount point: /poisson/src/llm-rag/docs\n","mount-id":"rag-regulation-docs-d0b5afbc"}
+{"timestamp":{"seconds":1792448061,"nanos":257467892},"severity":"INFO","message":"GCSFuse Config","mount-id":"rag-regulation-docs-d0b5afbc","CLI Flags":{"gid":"1000","implicit-dirs":"true","key-file":"/secrets/llm-service-account.json","log-severity":"warning","o":"[allow_other]","only-dir":"docs","uid":"1000"}}
+{"timestamp":{"seconds":1792448061,"nanos":257527158},"severity":"INFO","message":"GCSFuse Config","mount-id":"rag-regulation-docs-d0b5afbc","Full Config":{"AppName":"","CacheDir":"","CloudProfiler":{"AllocatedHeap":true,"Cpu":true,"Enabled":false,"Goroutines":false,"Heap":true,"Label":"gcsfuse-0.0.0","Mutex":false,"ServiceName":"gcsfuse"},"Debug":{"ExitOnInvariantViolation":false,"Fuse":false,"Gcs":false,"LogMutex":false},"DisableAutoconfig":false,"DummyIo":{"Enable":false,"PerMbLatency":0,"ReaderLatency":0},"EnableAtomicRenameObject":true,"EnableGoogleLibAuth":true,"EnableHns":true,"EnableNewReader":true,"EnableStandardSymlinks":true,"EnableTypeCacheDeprecation":true,"EnableUnsupportedPathSupport":true,"FileCache":{"CacheFileForRangeRead":false,"DownloadChunkSizeMb":200,"EnableCrc":false,"EnableExperimentalSharedChunkCache":false,"EnableODirect":false,"EnableParallelDownloads":false,"ExcludeRegex":"","ExperimentalDisableSizeCalculationFix":false,"ExperimentalEnableChunkCache":false,"ExperimentalParallelDownloadsDefaultOn":true,"IncludeRegex":"","MaxParallelDownloads":40,"MaxSizeMb":-1,"ParallelDownloadsPerFile":16,"SharedCacheChunkSizeMb":8,"WriteBufferSize":4194304},"FileSystem":{"CongestionThreshold":0,"DirMode":"755","DisableParallelDirops":false,"EnableKernelReader":false,"ExperimentalEnableDentryCache":false,"ExperimentalEnablePirlo":false,"ExperimentalEnableReaddirplus":false,"ExperimentalODirect":false,"FileMode":"644","FuseMaxRequestSizeKb":1024,"FuseMaxWriteSizeKb":1024,"FuseOptions":["allow_other"],"Gid":1000,"IgnoreInterrupts":true,"InactiveMrdCacheSize":1000,"KernelListCacheTtlSecs":0,"KernelParamsFile":"","MaxBackground":0,"MaxReadAheadKb":0,"RenameDirLimit":0,"StrongConsistencyOnOpen":false,"TempDir":"","Uid":1000},"Foreground":false,"GcsAuth":{"AnonymousAccess":false,"KeyFile":"/secrets/llm-service-account.json","ReuseTokenFromUrl":true,"TokenUrl":""},"GcsConnection":{"BillingProject":"","ClientProtocol":"http1","CustomEndpoint":"","EnableHttpDnsCache":true,"ExperimentalEnableJsonRead":false,"ExperimentalLocalSocketAddress":"","GrpcConnPoolSize":1,"GrpcPathStrategy":"direct-path-with-fallback","HttpClientTimeout":0,"LimitBytesPerSec":-1,"LimitOpsPerSec":-1,"MaxConnsPerHost":0,"MaxIdleConnsPerHost":100,"SequentialReadSizeMb":200},"GcsRetries":{"ChunkRetryDeadlineSecs":120,"ChunkTransferTimeoutSecs":10,"EnableMountRetries":false,"MaxRetryAttempts":9223372036854775807,"MaxRetrySleep":30000000000,"Multiplier":2,"ReadStall":{"Enable":true,"InitialReqTimeout":20000000000,"MaxReqTimeout":1200000000000,"MinReqTimeout":1500000000,"ReqIncreaseRate":15,"ReqTargetPercentile":0.99}},"ImplicitDirs":true,"List":{"EnableEmptyManagedFolders":false},"Logging":{"ExperimentalEnableOtelLogging":false,"ExperimentalOtelLoggingEndpoint":"telemetry.googleapis.com","ExperimentalOtelLoggingProjectId":"","FilePath":"","Format":"json","LogRotate":{"BackupFileCount":10,"Compress":true,"MaxFileSizeMb":512},"Severity":"WARNING","WireLog":""},"MachineType":"","MetadataCache":{"DeprecatedStatCacheCapacity":20460,"DeprecatedStatCacheTtl":60000000000,"DeprecatedTypeCacheTtl":60000000000,"EnableMetadataPrefetch":true,"EnableNonexistentTypeCache":false,"ExperimentalEnableOptimizedMetadataCache":false,"ExperimentalMetadataPrefetchOnMount":"disabled","MetadataPrefetchEntriesLimit":5000,"MetadataPrefetchMaxWorkers":10,"NegativeTtlSecs":5,"StatCacheMaxSizeMb":34,"TtlSecs":60,"TypeCacheMaxSizeMb":4},"Metrics":{"BufferSize":256,"CloudMetricsExportIntervalSecs":0,"ExperimentalEnableGrpcMetrics":true,"ExperimentalEnableOtelMetrics":false,"ExperimentalOtelMetricsEndpoint":"","ExperimentalOtelMetricsProjectId":"","PrometheusPort":0,"StackdriverExportInterval":0,"UseNewNames":false,"Workers":3},"MountId":"","Mrd":{"PoolSize":4},"OnlyDir":"docs","Profile":"","Read":{"BlockSizeMb":16,"EnableBufferedRead":false,"EnableGrpcReadChecksums":false,"GlobalMaxBlocks":40,"InactiveStreamTimeout":10000000000,"MaxBlocksPerHandle":20,"MinBlocksPerHandle":4,"RandomSeekThreshold":3,"StartBlocksPerHandle":1},"Trace":{"Exporters":["gcpexporter"],"ProjectId":"","SamplingRatio":0},"WorkloadInsight":{"ForwardMergeThresholdMb":0,"OutputFile":"","Visualize":false},"Write":{"BlockSizeMb":32,"CreateEmptyFile":false,"EnableRapidAppends":true,"EnableRapidWrites":false,"EnableStreamingWrites":true,"FinalizeFileForRapid":false,"GlobalMaxBlocks":4,"MaxBlocksPerFile":1}}}
+Added environment GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+{"timestamp":{"seconds":1792448061,"nanos":943707581},"severity":"INFO","message":"File system has been successfully mounted.","mount-id":"rag-regulation-docs-d0b5afbc"}
+Mounted gs://rag-regulation-docs/docs at /poisson/src/llm-rag/docs
+Environment ready! Virtual environment /.venv is on PATH.
+CLI Arguments: Namespace(download=False, chunk=False, embed=False, load=False, query=True, chat=False, get=False, pipeline=False)
+query()
+Ask a question about fishing regulations: Question: What is the minimum size for red snapper in the Gulf?
+No state named in the question; searching all documents
+Search results:
+
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.37
+Distance: 0.168
+All size limits in this section are minimum size limits unless specified otherwise. A fish not in compliance with its size limit, as specified in this section, in or from the Gulf EEZ, may not be possessed, sold, or purchased. A fish not in compliance with its size limit must be released immediately
+
+[2] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.23 State management of the red snapper recreational sector private angling component in the Gulf EEZ.
+Link: https://www.ecfr.gov/current/title-50/section-622.23
+Distance: 0.179
+(a) Delegation. Alabama, Florida, Louisiana, Mississippi, and Texas (Gulf states) are delegated the authority to manage certain aspects of recreational red snapper harvest by the private angling component in the Gulf EEZ ( i.e., delegation). All other management measures for recreational red snapper
+
+[3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.37
+Distance: 0.193
+(2) Lane snapper —8 inches (20.3 cm), TL.
+
+(3) Vermilion snapper —10 inches (25.4 cm), TL.
+
+(4) Cubera, gray, and yellowtail snappers —12 inches (30.5 cm), TL.
+
+(5) Mutton snapper —18 inches (45.7 cm), TL.
+
+(b) Grouper —(1) Gag —24 inches (61.0 cm), TL.
+
+(2) Red grouper —(i) For a person not subject
+
+[4] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.38 Bag and possession limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.38
+Distance: 0.194
+(3) Red snapper —2. However, no red snapper may be retained by the captain or crew of a vessel operating as a charter vessel or headboat. The bag limit for such captain and crew is zero. See § 622.23(a)(1) regarding the bag limit applicability for states with an active delegation of state management
+
+[5] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.185 Size limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.185
+Distance: 0.205
+All size limits in this section are minimum size limits unless specified otherwise. A fish not in compliance with its size limit, as specified in this section, in or from the South Atlantic EEZ, may not be possessed, sold, or purchased. A fish not in compliance with its size limit must be released i
+CLI Arguments: Namespace(download=False, chunk=False, embed=False, load=False, query=False, chat=True, get=False, pipeline=False)
+chat()
+Ask a question about fishing regulations: Question: What is the minimum size for red snapper in the Gulf?
+No state named in the question; searching all documents
+Retrieved sources:
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+[2] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.23 State management of the red snapper recreational sector private angling component in the Gulf EEZ.
+[3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+[4] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.38 Bag and possession limits.
+[5] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.185 Size limits.
+[6] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.41 Annual catch limits (ACLs), annual catch targets (ACTs), and accountability measures (AMs).
+[7] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.13 Prohibitions—general.
+[8] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.190 Quotas.
+[9] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.23 State management of the red snapper recreational sector private angling component in the Gulf EEZ.
+[10] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.39 Quotas.
+
+LLM Response: In the Gulf of Mexico, the federal minimum size limits for red snapper are as follows:
+
+*   **For persons subject to the bag limit:** The minimum size limit is 16 inches (40.6 cm) total length [1].
+*   **For persons not subject to the bag limit:** The minimum size limit is 13 inches (33.0 cm) total length [1].
+
+**Important Considerations for State Management:**
+Under federal regulations, Alabama, Florida, Louisiana, Mississippi, and Texas have been delegated authority to manage the recreational red snapper private angling component [2]. For those subject to this private angling component:
+
+*   Each state is required to specify a minimum size limit within the range of 14 to 18 inches (35.6 cm to 45.7 cm) total length [2].
+*   A person subject to the private angling component bag limit must comply with the fishing license requirements of the state where they intend to land the fish and may not possess red snapper in the Gulf EEZ that are smaller than what is permitted in that state [1].
+*   Additionally, for persons subject to the private angling component bag limit under state management, red snapper may not be less than 14 inches (35.6 cm) total length in the Gulf EEZ [1].
+
+Any fish not in compliance with these size limits must be released immediately with a minimum of harm [1].
+
+Sources:
+[1] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
+Link: https://www.ecfr.gov/current/title-50/section-622.37
+[2] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.23 State management of the red snapper recreational sector private angling component in the Gulf EEZ.
+Link: https://www.ecfr.gov/current/title-50/section-622.23
