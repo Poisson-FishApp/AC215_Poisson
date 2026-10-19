@@ -178,8 +178,8 @@ FISHNET_REBALANCE_BELOW = 0.5
 FISHNET_FETCH_WORKERS = 16
 FISHNET_FETCH_RETRIES = 5
 # An already-unzipped copy (images/, foid_labels_v100/) to take frames from
-# before downloading. Default is Poisson/fishnet, next to this folder.
-FISHNET_LOCAL_DIR = os.environ.get("FISHNET_LOCAL_DIR", os.path.join("..", "fishnet"))
+# before downloading. Default is Poisson/fishnet, at the repo root (this folder is src/image-preprocessing).
+FISHNET_LOCAL_DIR = os.environ.get("FISHNET_LOCAL_DIR", os.path.join("..", "..", "fishnet"))
 
 
 def _rebalance_splits(df):

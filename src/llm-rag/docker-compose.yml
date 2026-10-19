@@ -10,10 +10,10 @@ services:
         # Needed for gcsfuse to mount the GCS bucket inside the container
         privileged: true
         volumes:
-            - ../../secrets:/secrets
+            - ../../../secrets:/secrets
             # Whole repo, so DVC inside the container can find .git
-            - ..:/poisson
-        working_dir: /poisson/llm-rag
+            - ../..:/poisson
+        working_dir: /poisson/src/llm-rag
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: $GOOGLE_APPLICATION_CREDENTIALS
             GCP_PROJECT: $GCP_PROJECT

@@ -27,7 +27,7 @@ Images are cropped to the fish using the masks. Other quirks handled: the folder
 
 The pipeline **doesn't download the 36 GB zip**. It reads the 10 MB label CSV, picks the boxes to keep, and fetches only those frames from the zip with HTTP range requests (about 39k images, ~8 GB).
 
-**If you already have Fishnet unzipped**, put it at `Poisson/fishnet/` (next to `image-preprocessing/`, already in `.gitignore`)
+**If you already have Fishnet unzipped**, put it at `Poisson/fishnet/` (at the repo root, next to `src/`; already in `.gitignore`)
 
 What happens to the labels:
 
@@ -143,14 +143,14 @@ The goal: **create reproducible versions of the dataset.** `gs://poisson-app/com
 These commands were run once inside the container and their output is committed in `.dvc/`. Do not run them again.
 
 ```bash
-dvc init --subdir                                     # DVC config lives in image-preprocessing/, not the repo root
+dvc init --subdir                                     # DVC config lives in src/image-preprocessing/, not the repo root
 dvc remote add -d poisson gs://poisson-app/dvc_store  # where DVC pushes dataset versions
 dvc config cache.type hardlink,copy                   # hard-link instead of copying the dataset into the cache
 ```
 #### Notes on DVC here (Compared to tutorial in class for reference)
 
 - **No `gcsfuse` mount.** The tutorial versions images that already sit in a bucket folder. Here the pipeline creates the data locally, so DVC versions `data/processed/combined/` straight from disk before it is uploaded.
-- **One container.** DVC is installed in the preprocessing container, which mounts the whole repo (`..:/poisson` in `docker-compose.yml`) so DVC can find `.git`.
+- **One container.** DVC is installed in the preprocessing container, which mounts the whole repo (`../..:/poisson` in `docker-compose.yml`) so DVC can find `.git`.
 - **Hard-link cache.** DVC normally keeps a second copy of every file in its cache. Hard links avoid doubling the disk space. Files under `combined/` become read-only; re-running the pipeline still works because it deletes and rewrites them.
 
 ### Create the first dataset version
@@ -187,7 +187,7 @@ Run these commands **outside the container**, from the repo root:
 
 ```bash
 git status
-git add image-preprocessing/data/processed/combined.dvc
+git add src/image-preprocessing/data/processed/combined.dvc
 git commit -m "Track dataset v1 with DVC"
 git tag -a dataset_v1 -m "Dataset v1: Kaggle augmented + Fishnet v100"
 git push --atomic origin main dataset_v1
@@ -209,7 +209,7 @@ Outside the container:
 
 ```bash
 git status
-git add image-preprocessing/data/processed/combined.dvc
+git add src/image-preprocessing/data/processed/combined.dvc
 git commit -m "Track dataset v2 with DVC"
 git tag -a dataset_v2 -m "Dataset v2: <what changed>"
 git push --atomic origin main dataset_v2
@@ -233,6 +233,8 @@ Without the container (e.g. in Colab or the training container), after `pip inst
 dvc get https://github.com/Poisson-FishApp/Poisson image-preprocessing/data/processed/combined \
     --rev dataset_v1 -o combined
 ```
+
+The path must be where `combined.dvc` was at that tag. `dataset_v1` and `dataset_v2` predate the move into `src/`, so they use `image-preprocessing/data/processed/combined`; versions tagged after the move use `src/image-preprocessing/data/processed/combined`.
 
 When reporting results, note the dataset tag the model was trained on.
 

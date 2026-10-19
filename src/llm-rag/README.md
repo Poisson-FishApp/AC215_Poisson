@@ -6,7 +6,7 @@ The input data comes from federal Title 50 documents and various regional websit
 
 ```
 gs://rag-regulation-docs/
-├── docs/                       # latest documents, mounted at llm-rag/docs/ in the container
+├── docs/                       # latest documents, mounted at src/llm-rag/docs/ in the container
 │   ├── title50/                # section-*.txt + title50metadata.csv
 │   └── regional_regulations/   # one .txt per regional document + manifest.csv
 └── dvc_store/                  # DVC remote: every committed version of docs/
@@ -61,11 +61,11 @@ If you do not want to automatically start the pipeline, just run
 sh docker-shell.sh
 ```
 
-On startup the container mounts `gs://rag-regulation-docs/docs/` at `llm-rag/docs/` with `gcsfuse`, so everything the scripts read from or write to `docs/` is in the bucket. A few notes:
+On startup the container mounts `gs://rag-regulation-docs/docs/` at `src/llm-rag/docs/` with `gcsfuse`, so everything the scripts read from or write to `docs/` is in the bucket. A few notes:
 
 - **`privileged: true`** in `docker-compose.yml` is required for `gcsfuse` (FUSE) to work inside the container.
-- **The whole repo is mounted** at `/poisson` (`..:/poisson`), and the container works in `/poisson/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
-- **The mount only exists inside the container.** On your machine `llm-rag/docs/` stays empty.
+- **The whole repo is mounted** at `/poisson` (`../..:/poisson`), and the container works in `/poisson/src/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
+- **The mount only exists inside the container.** On your machine `src/llm-rag/docs/` stays empty.
 
 The full flow, from new documents to a working chatbot:
 
@@ -215,7 +215,7 @@ Takes a sample query - either enter your own or press enter to use the default: 
 These commands were run once inside the container and their output is committed in `.dvc/`. Do not run them again.
 
 ```bash
-dvc init --subdir                                                # DVC config lives in llm-rag/, not the repo root
+dvc init --subdir                                                # DVC config lives in src/llm-rag/, not the repo root
 dvc remote add -d rag-docs gs://rag-regulation-docs/dvc_store    # where DVC pushes document versions
 dvc config cache.type copy                                       # docs/ is a gcsfuse mount, so the cache can't hard-link to it
 ```
@@ -232,7 +232,7 @@ dvc push         # upload new/changed documents to gs://rag-regulation-docs/dvc_
 Outside the container, from the repo root:
 
 ```bash
-git add llm-rag/docs.dvc llm-rag/.gitignore
+git add src/llm-rag/docs.dvc src/llm-rag/.gitignore
 git commit -m "Track RAG documents v1 with DVC"
 git tag -a rag_docs_v1 -m "RAG documents v1: <what changed>"
 git push --atomic origin main rag_docs_v1

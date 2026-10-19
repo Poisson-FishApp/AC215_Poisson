@@ -1,7 +1,7 @@
 [project]
 name = "cnn-training"
 version = "0.1.0"
-description = "Add your description here"
+description = "Fine-tune a CNN to identify fish species for Poisson"
 readme = "README.md"
 authors = [
     { name = "amanjon", email = "amanjon@hsph.harvard.edu" }
@@ -22,18 +22,12 @@ dependencies = [
     "setuptools==81.0.0",
     "tensorflow>=2.21.0",
     "tensorflow-hub>=0.16.1",
-    "tensorflow-metal>=1.2.0",
+    # Apple-GPU plugin: only exists for macOS, so skip it in Linux containers
+    "tensorflow-metal>=1.2.0; sys_platform == 'darwin'",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
     "wandb>=0.30.0",
 ]
-
-[project.scripts]
-pic-id = "pic_id:main"
-
-[build-system]
-requires = ["uv_build>=0.12.12,<0.13.0"]
-build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

@@ -47,6 +47,6 @@ Everything backend-related is in `api.js`, behind two functions that already ret
 | `identifyFish(file)` | CNN species classifier: `POST /predict` (image as form data, field `file`) | the photo | `{species, confidence}` |
 | `sendChatMessage({message, species, history})` | llm-rag chat: `POST /chat` (JSON) | the question (`null` for the first answer after a photo), the identified species, and the conversation so far | `{answer, sources: [{state, title, section, link}]}` |
 
-`sources` is the same information `llm-rag/cli.py --chat` prints under "Sources", in citation order, so `[1]` in `answer` refers to `sources[0]`. The real `/chat` endpoint can return the sources it cited, or all retrieved ones.
+`sources` is the same information `src/llm-rag/cli.py --chat` prints under "Sources", in citation order, so `[1]` in `answer` refers to `sources[0]`. The real `/chat` endpoint can return the sources it cited, or all retrieved ones.
 
 To switch over, build an API service with those two endpoints, then in `api.js` set `USE_PLACEHOLDERS = false` and `API_BASE_URL` to its address. The API service will need to allow requests from the frontend's origin (CORS) while they run on different ports.
