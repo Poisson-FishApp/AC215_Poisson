@@ -43,9 +43,9 @@ ARG UID=10001
 RUN adduser \
         --disabled-password \
         --gecos "" \
-        --home "/appuser" \
+        --home "/home/appuser" \
+        --create-home \
         --shell "/sbin/nologin" \
-        --no-create-home \
         --uid "${UID}" \
         appuser \
     && mkdir -p /mnt/data /tmp/gcsfuse-cache /app/experiments /app/figs \
