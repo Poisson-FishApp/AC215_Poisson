@@ -7,7 +7,7 @@
 # Want to help us make this template better? Share your feedback here: https://forms.gle/ybq9Krt8jtBL3iCk7
 
 ARG PYTHON_VERSION=3.12.11
-FROM python:${PYTHON_VERSION}-slim-bookworm as base
+FROM python:${PYTHON_VERSION}-slim-bookworm AS base
 
 # Prevents Python from writing pyc files.
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -20,11 +20,12 @@ ENV PYTHONUNBUFFERED=1
 # UV_PYTHON_DOWNLOADS=never: use the image's Python, fail loudly instead of downloading another.
 ENV UV_LINK_MODE=copy
 ENV UV_PYTHON_DOWNLOADS=never
-ENV PATH=PATH="/app/.venv/bin:$PATH"
+ENV PATH="/app/.venv/bin:$PATH"
 
 # System packages: gcsfuse (+ fuse) and the shared libs OpenCV needs at import time.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl gnupg ca-certificates fuse \
+    libgl1 libglib2.0-0 libxcb1 libsm6 libxext6 libxrender1 \
     && curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg \
          -o /usr/share/keyrings/cloud.google.asc \
     && echo "deb [signed-by=/usr/share/keyrings/cloud.google.asc] https://packages.cloud.google.com/apt gcsfuse-bookworm main" \
@@ -43,9 +44,8 @@ ARG UID=10001
 RUN adduser \
         --disabled-password \
         --gecos "" \
-        --home "/home/appuser" \
-        --create-home \
-        --shell "/sbin/nologin" \
+        --home /home/appuser \
+        --shell /sbin/nologin \
         --uid "${UID}" \
         appuser \
     && mkdir -p /mnt/data /tmp/gcsfuse-cache /app/experiments /app/figs \
@@ -69,6 +69,9 @@ USER appuser
 # The files must be COPIED in first ---> uv sync can't see them otherwise
 COPY --chown=appuser:appuser pyproject.toml uv.lock ./
 RUN uv sync --locked --no-install-project --no-dev
+
+# (2) Source code. Copied after deps so code edits don't invalidate the uv sync layer.
+COPY --chown=appuser:appuser cnn_training.py ./
 
 # Mounts the bucket with gcsfuse, then runs CMD
 COPY --chmod=755 entrypoint.sh /entrypoint.sh

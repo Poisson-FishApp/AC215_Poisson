@@ -11,12 +11,10 @@ dependencies = [
     "argparse>=1.4.0",
     "google-cloud-storage>=3.17.0",
     "keras>=3.15.1",
-    "open-clip-torch>=3.3.0",
     "opencv-python>=5.0.0.93",
     "pandas>=3.0.6",
     "pillow>=12.3.0",
     "pillow-heif>=1.8.1",
-    "pybioclip>=2.1.6",
     "requests>=2.34.2",
     "scikit-learn>=1.9.1",
     "seaborn>=0.13.2",
@@ -25,8 +23,6 @@ dependencies = [
     "tensorflow-hub>=0.16.1",
     # Apple-GPU plugin: only exists for macOS, so skip it in Linux containers
     "tensorflow-metal>=1.2.0; sys_platform == 'darwin'",
-    "torch>=2.14.1",
-    "torchvision>=0.29.1",
     "wandb>=0.30.0",
 ]
 
