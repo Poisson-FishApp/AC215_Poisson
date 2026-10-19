@@ -1,0 +1,6 @@
+[core]
+    remote = rag-docs
+[cache]
+    type = copy
+['remote "rag-docs"']
+    url = gs://rag-regulation-docs/dvc_store

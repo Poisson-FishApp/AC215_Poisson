@@ -1,0 +1,21 @@
+[project]
+name = "api-service"
+version = "0.1.0"
+description = "Poisson API: fish identification and fishing-regulations chat for the frontend"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
+    "uvicorn[standard]>=0.34.0",
+]
+
+[tool.pytest.ini_options]
+# Let tests import the app as `api.main` (pytest otherwise only adds tests/ to the path)
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",   # used by FastAPI's TestClient
+    "pytest>=8.3.0",
+]

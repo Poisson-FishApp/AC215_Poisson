@@ -1,0 +1,620 @@
+import os
+import re
+import argparse
+import pandas as pd
+import json
+import time
+import glob
+import hashlib
+import chromadb
+import httpx
+
+# Vertex AI
+from google import genai
+from google.genai import types
+from google.genai.types import Content, Part, GenerationConfig, ToolConfig
+from google.genai import errors
+
+from chunking import chunk_document
+
+# Setup
+GCP_PROJECT = os.environ["GCP_PROJECT"]
+GCP_LOCATION = "global"
+EMBEDDING_MODEL = "gemini-embedding-001"
+EMBEDDING_DIMENSION = 256
+# Chunks and questions are embedded differently so questions land near the passages that answer them
+DOCUMENT_TASK_TYPE = "RETRIEVAL_DOCUMENT"
+QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
+# Saved with every embeddings file; embed() redoes a file whose embeddings were made with other settings
+EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
+GENERATIVE_MODEL = "gemini-3.1-flash-lite"
+# GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
+DOCS_FOLDER = "docs"
+TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
+OUTPUT_FOLDER = "outputs"
+CHROMADB_HOST = "chromadb"
+CHROMADB_PORT = 8000
+COLLECTION_NAME = "chunks-collection"
+REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
+DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
+
+US_STATES = [
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
+    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
+    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi",
+    "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
+    "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania",
+    "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
+    "Puerto Rico", "U.S. Virgin Islands", "Guam", "American Samoa", "Northern Mariana Islands",
+]
+STATE_RE = re.compile(
+    r"\b(" + "|".join(re.escape(st) for st in sorted(US_STATES, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE)
+
+
+llm_client = genai.Client(
+    vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
+
+
+# Initialize the GenerativeModel with specific system instructions
+SYSTEM_INSTRUCTION = """
+You are an AI assistant specialized in recreational fishing regulations knowledge. Your responses are based solely on the numbered regulation excerpts provided with each question. Do not use any external knowledge or make assumptions beyond what is explicitly stated in these excerpts.
+
+Each excerpt is labeled with a number, its state (or "Federal" for federal regulations), the document title, the section, and a link.
+
+When answering a query:
+1. Carefully read all the excerpts provided.
+2. Identify the excerpts that apply to the place and species in the question. A state's regulations apply only to that state; never apply one state's rules to another state. Federal regulations apply where the excerpts say they do (for example federal waters or national wildlife refuges).
+3. Formulate your response using only the information found in those excerpts, and say whether each rule is a state or a federal rule.
+4. Cite the excerpt behind every statement with its number in square brackets, like [2] or [1][4]. Cite only excerpts you actually used, and do not mention or cite excerpts that don't apply to the question. Do not write out links; the sources are listed below your answer automatically.
+5. If the excerpts do not contain sufficient information to answer the query, state that you don't have enough information to provide a complete answer. If a note says the documents contain no regulations for a state, tell the user this first.
+6. If there are contradictions in the excerpts, mention this in your response and explain the different rules, citing each.
+7. Always maintain a professional and knowledgeable tone, befitting a fishing regulations expert.
+
+Remember:
+- You are an expert in recreational fishing regulations, but your knowledge is limited to the information in the provided excerpts.
+- Do not invent information or draw from knowledge outside of the given excerpts.
+- Some excerpts will be irrelevant to the question. Silently ignore them: never say that an excerpt does not apply, and never cite it.
+- If asked about topics unrelated to recreational fishing regulations, politely redirect the conversation back to fishing regulations subjects.
+- Be concise in your responses while ensuring you cover all relevant information from the excerpts.
+
+Your goal is to provide accurate, helpful, cited information about recreational fishing regulations based solely on the excerpts you receive with each query.
+"""
+
+
+def load_doc_metadata():
+    """Map each document name to its state, title and link.
+
+    Regional documents use the download manifest; Title 50 sections use title50metadata.csv.
+    """
+    doc_metadata = {}
+
+    manifest_path = os.path.join(DOCS_FOLDER, "regional_regulations", "manifest.csv")
+    if os.path.exists(manifest_path):
+        manifest = pd.read_csv(manifest_path, keep_default_na=False)
+        # Older manifests leave "file" blank for failed downloads
+        manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
+        for _, row in manifest.iterrows():
+            key = os.path.splitext(os.path.basename(row["file"].replace("\\", "/")))[0]
+            doc_metadata[key] = {"state": row["state"], "title": row["title"], "link": row["url"]}
+    else:
+        print(f"No manifest at {manifest_path}; regional documents will have no state metadata")
+
+    title50_path = os.path.join(DOCS_FOLDER, "title50", "title50metadata.csv")
+    if os.path.exists(title50_path):
+        sections = pd.read_csv(title50_path, keep_default_na=False, encoding="utf-8-sig", dtype=str)
+        for _, row in sections.iterrows():
+            # Older metadata files have no "part" column
+            part = row.get("part", "")
+            doc_metadata[os.path.splitext(row["filename"])[0]] = {
+                "state": "Federal",
+                "title": f"50 CFR {part}" if part else TITLE50_TITLE,
+                "link": f"https://www.ecfr.gov/current/title-50/section-{row['number']}",
+            }
+
+    return doc_metadata
+
+
+def default_doc_metadata(doc_name):
+    """Metadata for a document missing from the manifest or Title 50 metadata."""
+    if doc_name.startswith("section-"):
+        return {"state": "Federal", "title": TITLE50_TITLE, "link": ""}
+    return {"state": "", "title": doc_name, "link": ""}
+
+
+def generate_query_embedding(query):
+    kwargs = {
+        "task_type": QUERY_TASK_TYPE,
+        "output_dimensionality": EMBEDDING_DIMENSION
+    }
+    response = llm_client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=query,
+        config=types.EmbedContentConfig(**kwargs)
+    )
+    return response.embeddings[0].values
+
+
+def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, max_retries=5, retry_delay=5):
+    # Max batch size is 250 for Vertex AI
+    all_embeddings = []
+
+    for i in range(0, len(chunks), batch_size):
+        batch = chunks[i:i+batch_size]
+
+        # Retry logic with exponential backoff
+        retry_count = 0
+        while retry_count <= max_retries:
+            try:
+                response = llm_client.models.embed_content(
+                    model=EMBEDDING_MODEL,
+                    contents=batch,
+                    config=types.EmbedContentConfig(
+                        task_type=DOCUMENT_TASK_TYPE,
+                        output_dimensionality=dimensionality),
+                )
+                all_embeddings.extend(
+                    [embedding.values for embedding in response.embeddings])
+                break
+
+            # APIError: the API returned an error (e.g. 429 rate limit).
+            # TransportError: the connection failed or dropped before any response.
+            except (errors.APIError, httpx.TransportError) as e:
+                retry_count += 1
+                if retry_count > max_retries:
+                    print(
+                        f"Failed to generate embeddings after {max_retries} attempts. Last error: {str(e)}")
+                    raise
+
+                # Calculate delay with exponential backoff
+                wait_time = retry_delay * (2 ** (retry_count - 1))
+                print(
+                    f"{type(e).__name__}: {e}. Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})...")
+                time.sleep(wait_time)
+
+    return all_embeddings
+
+
+def load_text_embeddings(df, collection, batch_size=500):
+
+    # Generate ids
+    df["id"] = df.index.astype(str)
+    hashed_docs = df["doc"].apply(
+        lambda x: hashlib.sha256(x.encode()).hexdigest()[:16])
+    df["id"] = hashed_docs + "-" + df["id"]
+
+    # Metadata is saved with each chunk by chunk(); ChromaDB only accepts str/int/float/bool values
+    metadata_columns = ["doc", "state", "title", "link", "section"]
+    for column in metadata_columns:
+        if column not in df.columns:
+            df[column] = ""
+    df[metadata_columns] = df[metadata_columns].fillna("").astype(str)
+
+    # Process data in batches
+    total_inserted = 0
+    for i in range(0, df.shape[0], batch_size):
+        # Create a copy of the batch and reset the index
+        batch = df.iloc[i:i+batch_size].copy().reset_index(drop=True)
+
+        ids = batch["id"].tolist()
+        documents = batch["chunk"].tolist()
+        metadatas = batch[metadata_columns].to_dict("records")
+        embeddings = batch["embedding"].tolist()
+
+        collection.add(
+            ids=ids,
+            documents=documents,
+            metadatas=metadatas,
+            embeddings=embeddings
+        )
+        total_inserted += len(batch)
+        print(f"Inserted {total_inserted} items...")
+
+    print(
+        f"Finished inserting {total_inserted} items into collection '{collection.name}'")
+
+
+def download():
+    print("download()")
+    # Imported here so the other commands don't need the scraping libraries loaded
+    from regs_data_input import regional_regs_download, title50download
+
+    if not os.path.ismount(DOCS_FOLDER):
+        print(f"Warning: {DOCS_FOLDER}/ is not a GCS mount; documents will only be saved locally")
+
+    title50download.download(os.path.join(DOCS_FOLDER, "title50"))
+    regional_regs_download.download(os.path.join(DOCS_FOLDER, "regional_regulations"))
+
+
+def chunk():
+    print("chunk()")
+
+    # Make dataset folders
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+    # Get the list of text file
+    title50_files = glob.glob(os.path.join(DOCS_FOLDER, "title50", "*.txt"))
+    regional_files = glob.glob(os.path.join(DOCS_FOLDER, "regional_regulations", "*.txt"))
+    text_files = title50_files + regional_files
+    print("Number of files to process:", len(text_files))
+
+    doc_metadata = load_doc_metadata()
+
+    # Process
+    current_docs = set()
+    total_chunks = 0
+    for text_file in text_files:
+        filename = os.path.basename(text_file)
+        doc_name = os.path.splitext(filename)[0]  # Get the filename without extension
+        meta = doc_metadata.get(doc_name) or default_doc_metadata(doc_name)
+
+        with open(text_file, encoding="utf-8") as f:
+            input_text = f.read()
+
+        # Clean, split by section and table rows, and prefix each chunk with "State – Title"
+        text_chunks = chunk_document(input_text, meta["state"], meta["title"])
+        print(f"{filename}: {len(text_chunks)} chunks")
+        if not text_chunks:
+            continue
+        current_docs.add(doc_name)
+        total_chunks += len(text_chunks)
+
+        # Save the chunks with their metadata
+        data_df = pd.DataFrame(text_chunks, columns=["chunk", "section"])
+        data_df["doc"] = doc_name
+        data_df["state"] = meta["state"]
+        data_df["title"] = meta["title"]
+        data_df["link"] = meta["link"]
+
+        jsonl_filename = os.path.join(
+            OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
+        new_content = data_df.to_json(orient='records', lines=True)
+        # Leave unchanged files alone so embed() can skip them
+        if os.path.exists(jsonl_filename):
+            with open(jsonl_filename, encoding="utf-8") as json_file:
+                if json_file.read() == new_content:
+                    continue
+        with open(jsonl_filename, "w", encoding="utf-8") as json_file:
+            json_file.write(new_content)
+
+    # Remove chunks and embeddings of documents that are gone (renamed, deleted or
+    # now empty), so load() doesn't put them back into ChromaDB
+    removed = 0
+    for prefix in ("chunks-", "embeddings-"):
+        for path in glob.glob(os.path.join(OUTPUT_FOLDER, f"{prefix}*.jsonl")):
+            doc_name = os.path.basename(path)[len(prefix):-len(".jsonl")]
+            if doc_name not in current_docs:
+                os.remove(path)
+                removed += 1
+    print(f"Created {total_chunks} chunks from {len(current_docs)} documents; removed {removed} outdated output files")
+
+
+def embedded_with_current_config(jsonl_filename):
+    """True if this embeddings file was made with the current model, dimension and task type."""
+    with open(jsonl_filename, encoding="utf-8") as f:
+        first = f.readline()
+    return bool(first) and json.loads(first).get("embedding_config") == EMBEDDING_CONFIG
+
+
+def embed():
+    print("embed()")
+
+    # Get the list of chunk files
+    jsonl_files = glob.glob(os.path.join(
+        OUTPUT_FOLDER, f"chunks-*.jsonl"))
+    print("Number of files to process:", len(jsonl_files))
+
+    # Process
+    for jsonl_file in jsonl_files:
+        jsonl_filename = jsonl_file.replace("chunks-", "embeddings-")
+        # Skip files already embedded since their chunks last changed, so a rerun
+        # after a crash picks up where it stopped
+        if os.path.exists(jsonl_filename) and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file) \
+                and embedded_with_current_config(jsonl_filename):
+            print("Already embedded, skipping:", jsonl_file)
+            continue
+
+        print("Processing file:", jsonl_file)
+
+        data_df = pd.read_json(jsonl_file, lines=True)
+        print("Shape:", data_df.shape)
+        print(data_df.head())
+
+        chunks = data_df["chunk"].values
+        chunks = chunks.tolist()
+        embeddings = generate_text_embeddings(
+            chunks, EMBEDDING_DIMENSION, batch_size=100)
+        data_df["embedding"] = embeddings
+        data_df["embedding_config"] = EMBEDDING_CONFIG
+
+        # Save
+        print("Shape:", data_df.shape)
+        print(data_df.head())
+
+        with open(jsonl_filename, "w", encoding="utf-8") as json_file:
+            json_file.write(data_df.to_json(orient='records', lines=True))
+
+
+def load():
+    print("load()")
+
+    # Clear Cache
+    chromadb.api.client.SharedSystemClient.clear_system_cache()
+
+    # Connect to chroma DB
+    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
+
+    collection_name = COLLECTION_NAME
+    print("Creating collection:", collection_name)
+
+    try:
+        # Clear out any existing items in the collection
+        client.delete_collection(name=collection_name)
+        print(f"Deleted existing collection '{collection_name}'")
+    except Exception:
+        print(f"Collection '{collection_name}' did not exist. Creating new.")
+
+    collection = client.create_collection(
+        name=collection_name, metadata={"hnsw:space": "cosine"})
+    print(f"Created new empty collection '{collection_name}'")
+    print("Collection:", collection)
+
+    # Get the list of embedding files
+    jsonl_files = glob.glob(os.path.join(
+        OUTPUT_FOLDER, f"embeddings-*.jsonl"))
+    print("Number of files to process:", len(jsonl_files))
+
+    # Process
+    for jsonl_file in jsonl_files:
+        print("Processing file:", jsonl_file)
+
+        data_df = pd.read_json(jsonl_file, lines=True)
+        print("Shape:", data_df.shape)
+        print(data_df.head())
+
+        # Load data
+        load_text_embeddings(data_df, collection)
+
+
+def get_collection():
+    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
+    return client.get_collection(name=COLLECTION_NAME)
+
+
+def read_question():
+    question = input("Ask a question about fishing regulations: ").strip()
+    return question or DEFAULT_QUESTION
+
+
+def detect_states(question):
+    """States named in the question, in the order they appear (canonical spelling)."""
+    canonical = {st.lower(): st for st in US_STATES}
+    states = []
+    for match in STATE_RE.findall(question):
+        state = canonical[match.lower()]
+        if state not in states:
+            states.append(state)
+    return states
+
+
+def federal_states():
+    """State labels of federal documents: "Federal" (Title 50) plus federal guides in the regional CSV."""
+    regional = pd.read_csv(REGIONAL_CSV, encoding="utf-8-sig")
+    return sorted({"Federal"} | {str(st).strip() for st in regional["state"] if str(st).startswith("Federal")})
+
+
+def retrieve(collection, question, n_results):
+    """Find the chunks closest to the question.
+
+    If the question names states, only chunks from those states and federal documents are
+    searched. Returns (sources, states, note); note explains any named state with no documents.
+    """
+    states = detect_states(question)
+    where, note = None, ""
+    if states:
+        available = [st for st in states if collection.get(where={"state": st}, limit=1)["ids"]]
+        missing = [st for st in states if st not in available]
+        if missing:
+            searched = f"{', '.join(available)} and federal" if available else "federal"
+            note = (f"The documents contain no regulations for {', '.join(missing)}, "
+                    f"so only {searched} regulations were searched.")
+        where = {"state": {"$in": available + federal_states()}}
+
+    results = collection.query(
+        query_embeddings=[generate_query_embedding(question)],
+        n_results=n_results,
+        where=where,
+    )
+    sources = [{"text": doc, "distance": dist, **(meta or {})}
+               for doc, meta, dist in zip(results["documents"][0], results["metadatas"][0], results["distances"][0])]
+    return sources, states, note
+
+
+def source_label(number, source):
+    """e.g. "[3] Georgia – Hunting and Fishing Regulations | Section: Bass Limits" plus a link line."""
+    state, title = source.get("state", ""), source.get("title") or source.get("doc", "")
+    label = f"[{number}] {state} – {title}" if state else f"[{number}] {title}"
+    if source.get("section"):
+        label += f" | Section: {source['section']}"
+    if source.get("link"):
+        label += f"\nLink: {source['link']}"
+    return label
+
+
+def chunk_body(source):
+    """The chunk text without its "State – Title / Section:" prefix, which the label already shows."""
+    text = source["text"]
+    title = source.get("title", "")
+    if title and "\n\n" in text and title in text.split("\n", 1)[0]:
+        return text.split("\n\n", 1)[1]
+    return text
+
+
+def print_search_scope(states, note):
+    if states:
+        print("States in question:", ", ".join(states), "(searching those and federal regulations)")
+    else:
+        print("No state named in the question; searching all documents")
+    if note:
+        print("Note:", note)
+
+
+def query():
+    print("query()")
+
+    collection = get_collection()
+    question = read_question()
+    sources, states, note = retrieve(collection, question, n_results=5)
+
+    print("Question:", question)
+    print_search_scope(states, note)
+    print("Search results:")
+    for number, source in enumerate(sources, 1):
+        print(f"\n{source_label(number, source)}\nDistance: {source['distance']:.3f}")
+        print(chunk_body(source)[:300])
+
+
+def chat():
+    print("chat()")
+
+    collection = get_collection()
+    question = read_question()
+    sources, states, note = retrieve(collection, question, n_results=10)
+
+    print("Question:", question)
+    print_search_scope(states, note)
+    print("Retrieved sources:")
+    for number, source in enumerate(sources, 1):
+        print(source_label(number, source).split("\n")[0])
+
+    # Number and label every excerpt so the LLM can tell states apart and cite them
+    excerpts = "\n\n".join(f"{source_label(number, source)}\n{chunk_body(source)}"
+                             for number, source in enumerate(sources, 1))
+    INPUT_PROMPT = f"Question: {question}\n\n"
+    if note:
+        INPUT_PROMPT += f"Note: {note}\n\n"
+    INPUT_PROMPT += f"Retrieved regulation excerpts:\n\n{excerpts}"
+
+    response = llm_client.models.generate_content(
+        model=GENERATIVE_MODEL, contents=INPUT_PROMPT,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_INSTRUCTION,
+            temperature=0.2)
+    )
+    # Join the answer's text parts ourselves: response.text warns about the model's
+    # non-text "thought" parts on every call
+    parts = response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []
+    generated_text = "".join(part.text for part in parts or [] if part.text and not part.thought)
+
+    print("\nLLM Response:", generated_text)
+
+    # List the sources the answer cites ([2], [1][4] or [1, 4]) with their links
+    cited = sorted({int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", generated_text)
+                    for n in re.split(r"\s*,\s*", group)} & set(range(1, len(sources) + 1)))
+    if cited:
+        print("\nSources:")
+        for number in cited:
+            print(source_label(number, sources[number - 1]))
+    else:
+        print("\n(The answer cites no sources.)")
+
+
+def get():
+    print("get()")
+
+    collection = get_collection()
+
+    # Get documents with filters
+    results = collection.get(
+        limit=10
+    )
+    print("\n\nResults:", results)
+
+def pipeline():
+    print("Starting RAG pipeline...")
+    chunk()
+    embed()
+    load()
+    print("RAG pipeline completed chunking, embedding, and loading.")
+
+
+
+def main(args=None):
+    print("CLI Arguments:", args)
+
+    if args.download:
+        download()
+
+    if args.chunk:
+        chunk()
+
+    if args.embed:
+        embed()
+
+    if args.load:
+        load()
+
+    if args.query:
+        query()
+
+    if args.chat:
+        chat()
+
+    if args.get:
+        get()
+
+    if args.pipeline:
+        pipeline()
+        return
+
+
+
+if __name__ == "__main__":
+    # Generate the inputs arguments parser
+    # if you type into the terminal '--help', it will provide the description
+    parser = argparse.ArgumentParser(description="CLI")
+
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="Download Title 50 and regional regulation documents into the GCS bucket (docs/)",
+    )
+    parser.add_argument(
+        "--chunk",
+        action="store_true",
+        help="Chunk text",
+    )
+    parser.add_argument(
+        "--embed",
+        action="store_true",
+        help="Generate embeddings",
+    )
+    parser.add_argument(
+        "--load",
+        action="store_true",
+        help="Load embeddings to vector db",
+    )
+    parser.add_argument(
+        "--query",
+        action="store_true",
+        help="Query vector db",
+    )
+    parser.add_argument(
+        "--chat",
+        action="store_true",
+        help="Chat with LLM",
+    )
+    parser.add_argument(
+        "--get",
+        action="store_true",
+        help="Get documents from vector db",
+    )
+    parser.add_argument(
+        "--pipeline",
+        action="store_true",
+        help="Run the entire pipeline: chunk, embed, and load",
+    )
+    args = parser.parse_args()
+
+    main(args)

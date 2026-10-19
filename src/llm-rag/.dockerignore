@@ -1,0 +1,10 @@
+# Data and outputs are mounted or pulled at runtime, not baked into the image
+docs
+docker-volumes
+outputs
+regs_data_input/title50
+regs_data_input/regional_regulations
+.dvc/cache
+.dvc/tmp
+.venv
+__pycache__
