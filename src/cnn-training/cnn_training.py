@@ -222,19 +222,25 @@ def evaluate_save_model(model, test_data, model_train_history, execution_time, l
   num_epochs = len(model_train_history["loss"])
 
   # Plot training results
+  # marker="o": a line needs 2+ points, so without markers a 1-epoch run plots nothing
+  epochs_x = np.arange(1, num_epochs + 1)
   fig = plt.figure(figsize=(15,5))
   axs = fig.add_subplot(1,2,1)
   axs.set_title('Loss')
   # Plot all metrics
   for metric in ["loss","val_loss"]:
-      axs.plot(np.arange(0, num_epochs), model_train_history[metric], label=metric)
+      axs.plot(epochs_x, model_train_history[metric], marker="o", label=metric)
+  axs.set_xlabel("epoch")
+  axs.xaxis.get_major_locator().set_params(integer=True)
   axs.legend()
 
   axs = fig.add_subplot(1,2,2)
   axs.set_title('Accuracy')
   # Plot all metrics
   for metric in ["accuracy","val_accuracy"]:
-      axs.plot(np.arange(0, num_epochs), model_train_history[metric], label=metric)
+      axs.plot(epochs_x, model_train_history[metric], marker="o", label=metric)
+  axs.set_xlabel("epoch")
+  axs.xaxis.get_major_locator().set_params(integer=True)
   axs.legend()
 
   # Saved next to the model so it is uploaded with it
@@ -664,8 +670,8 @@ def main():
    if args.phase in ("finetuning", "both"):
        if head_model is None:
           head_model = load_head_model(args.prev_experiment)
-   run_finetune_phase(args, data, head_model)
-   upload_experiment(data_details)
+       run_finetune_phase(args, data, head_model)
+       upload_experiment(data_details)
 
 if __name__ == "__main__":
   main()

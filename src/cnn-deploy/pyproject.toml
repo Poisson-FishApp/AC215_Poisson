@@ -1,0 +1,21 @@
+[project]
+name = "cnn-deploy"
+version = "0.1.0"
+description = "Serve the Poisson fish-species CNN trained by cnn-training"
+readme = "README.md"
+authors = [
+    { name = "amanjon", email = "amanjon@hsph.harvard.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "google-cloud-storage>=3.17.0",
+    "keras>=3.15.1",
+    "numpy",
+    "pillow>=12.3.0",
+    "pillow-heif>=1.8.1",
+    "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
+    # keep tensorflow/keras in step with cnn-training so the .keras files load
+    "tensorflow>=2.21.0",
+    "uvicorn[standard]>=0.34.0",
+]
