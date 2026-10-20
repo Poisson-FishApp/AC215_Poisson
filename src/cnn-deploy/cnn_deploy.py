@@ -131,6 +131,8 @@ def _decode(image_bytes):
 def preprocess(image_bytes):
    """
    Same steps as cnn-training's load_image + normalize; returns a (1, 224, 224, 3) float batch
+   in [0, 1]. The model's own first layer rescales that to MobileNetV2's [-1, 1], so nothing
+   else is needed here.
    """
    image = _decode(image_bytes)
    image = tf.image.resize_with_pad(image, IMAGE_SIZE, IMAGE_SIZE)  # pad, don't distort

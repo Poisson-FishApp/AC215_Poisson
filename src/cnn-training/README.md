@@ -5,7 +5,7 @@ Fine-tunes MobileNetV2 (ImageNet weights) on the combined dataset built by [`ima
 ## 0. What It Does
 
 1. **Mounts the dataset** from `gs://poisson-app/combined` at `/mnt/data` with gcsfuse (read-only).
-2. **Builds `tf.data` pipelines** for the train/val/test splits. Images are decoded as RGB JPEG, padded (not stretched) to 224x224 with `resize_with_pad`, and divided by 255.
+2. **Builds `tf.data` pipelines** for the train/val/test splits. Images are decoded as RGB JPEG, padded (not stretched) to 224x224 with `resize_with_pad`, and divided by 255. The model's first layer (`Rescaling`) maps that [0, 1] input to the [-1, 1] range MobileNetV2's ImageNet weights expect, so the saved model carries that step and `cnn-deploy` only has to feed [0, 1].
 3. **Trains in two phases** (`--phase`):
    - **`head_only`**: the MobileNetV2 base is frozen; only the new head (global average pooling -> Dense 128 ReLU -> Dense softmax) trains.
    - **`finetuning`**: the top `--unfreeze-last` layers of the base are unfrozen (BatchNorm layers stay frozen) and the whole model trains at a low learning rate.
@@ -45,49 +45,36 @@ Each run writes one folder locally (`experiments/experiment_<timestamp>/`) and u
 
 ## 1. Training Container
 
-**Requires two files in the `secrets` folder next to the repo folder** (`APCOMP215/secrets/`, not committed):
+**Requires two files in the `secrets` folder next to the repo folder** (not committed):
 
-- **`data-service-account.json`**: the GCP service account key that can read `gs://poisson-app/combined` and write objects under `gs://poisson-app/models/`.
+- **`data-service-account.json`**: the GCP service account key that can read `gs://poisson-app/combined` and write objects under `gs://poisson-app/models/`. (Not needed on a GCP VM with an attached service account; see `docker-compose.gcp.yml`.)
 - **`wandb.txt`**: your Weights & Biases API key, on one line.
 
-### Build
+### Running with Docker Compose (recommended)
+
+The root [`docker-compose.yml`](../../docker-compose.yml) has a `cnn-training` service with FUSE access, the secrets and the `experiments` and `figs` folders mounted. It's in the `pipelines` profile, so `docker compose up` doesn't start it. From the repo root (`Poisson/`):
 
 ```bash
-cd Poisson/src/cnn-training
+docker compose build cnn-training
+```
+
+```bash
+docker compose run --rm cnn-training                    # full run: --phase both on the defaults (15 + 10 epochs)
+```
+
+```bash
+docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1    # quick smoke test
+```
+
+Rebuild after changing `cnn_training.py`, `pyproject.toml` or `uv.lock`: the image holds a copy of them. A full run on the defaults takes about 3.5 hours on CPU. You don't need a Python environment on your machine; the container has its own.
+
+### Running with `docker run`
+
+The same thing without Compose, from this folder:
+
+```bash
 docker build -t poisson-cnn .
 ```
-
-Rebuild after changing `cnn_training.py`, `pyproject.toml` or `uv.lock`. The image holds a copy of them.
-
-### Run
-
-```bash
-mkdir -p experiments
-docker run --rm \
-  --cap-add SYS_ADMIN --device /dev/fuse \
-  -e GCS_BUCKET=poisson-app \
-  -e GCS_DATA_PREFIX=combined \
-  -e DATASET_ROOT=/mnt/data \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
-  -e WANDB_SECRETS=/secrets/wandb.txt \
-  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
-  -v "$(cd ../../../secrets && pwd)/wandb.txt:/secrets/wandb.txt:ro" \
-  -v "$PWD/experiments:/app/experiments" \
-  poisson-cnn python cnn_training.py --phase both
-```
-
-- **`--cap-add SYS_ADMIN --device /dev/fuse`** lets gcsfuse mount the bucket inside the container.
-- **`DATASET_ROOT=/mnt/data`**: gcsfuse mounts only the `combined/` folder (`GCS_DATA_PREFIX`), so the mount point itself is the dataset root.
-- **The `experiments` volume** keeps a local copy of each run's outputs on your machine.
-- **For a quick smoke test**, add `--head-epochs 1 --ft-epochs 1`. A full run on the defaults (15 + 10 epochs) on CPU takes much longer.
-
-You don't need a Python virtual environment on your machine. The container has its own Python and packages.
-
-### Saving logs and plots
-
-`--rm` deletes the container when it finishes, so anything not written to a mounted folder is lost. The script doesn't write a log file itself.
-
-**Console log:** pipe the output to a file in the mounted `experiments` folder. You still see it live:
 
 ```bash
 mkdir -p experiments figs
@@ -102,34 +89,30 @@ docker run --rm \
   -v "$(cd ../../../secrets && pwd)/wandb.txt:/secrets/wandb.txt:ro" \
   -v "$PWD/experiments:/app/experiments" \
   -v "$PWD/figs:/app/figs" \
-  poisson-cnn python cnn_training.py --phase both --eda 2>&1 | tee "experiments/run_$(date +%Y%m%d_%H%M%S).log"
+  poisson-cnn python cnn_training.py --phase both
 ```
 
-- **`2>&1`** includes errors and warnings (stderr) in the log, not only normal output.
-- **The log stays on your machine** (`cnn-training/experiments/run_<date>_<time>.log`). It isn't uploaded to the bucket or W&B.
+- **`--cap-add SYS_ADMIN --device /dev/fuse`** lets gcsfuse mount the bucket inside the container.
+- **`DATASET_ROOT=/mnt/data`**: gcsfuse mounts only the `combined/` folder (`GCS_DATA_PREFIX`), so the mount point itself is the dataset root.
+- **The `experiments` volume** keeps a local copy of each run's outputs on your machine.
 
-**Plots:**
+### Saving logs and plots
+
+The script doesn't write a log file itself, and `--rm` deletes the container when it finishes. To keep the console log, pipe the output to a file in the mounted `experiments` folder (you still see it live):
+
+```bash
+docker compose run --rm cnn-training python cnn_training.py --phase both --eda 2>&1 | tee "src/cnn-training/experiments/run_$(date +%Y%m%d_%H%M%S).log"
+```
+
+`2>&1` includes errors and warnings in the log. The log stays on your machine; it isn't uploaded to the bucket or W&B.
 
 | Plot | Where to find it |
 |---|---|
 | Training curves (`MobileNetV2_<phase>_train_results.png`) | `experiments/experiment_<timestamp>/` locally, the same folder in `gs://poisson-app/models/`, and the W&B run (`training_curves`) |
 | Confusion matrix | W&B run only (`confusion_matrix`) |
-| Sample image grid (`sample_images.png`, only with `--eda`) | `figs/`, **only if you mount it** with `-v "$PWD/figs:/app/figs"` as above |
+| Sample image grid (`sample_images.png`, only with `--eda`) | `figs/` (mounted by Compose; with `docker run`, mount it as above) |
 
-**W&B also keeps each phase's console output.** Open the run (`MobileNetV2_head_only` or `MobileNetV2_finetuning`) and go to its **Logs** tab. It covers only the time the run is active (training, evaluation, classification report), not the mount, data loading or upload steps. Runs go to the W&B project **`ac215-poisson`**: `start_run` uses `PROJECT_ID`, so the `WANDB_PROJECT` setting isn't used.
-
-### Running with Docker Compose
-
-The root [`docker-compose.yml`](../../docker-compose.yml) has a `cnn-training` service with the same settings as the `docker run` command above: FUSE access, secrets, and the `experiments` and `figs` folders mounted. It's in the `pipelines` profile, so `docker compose up` doesn't start it. From the repo root (`Poisson/`):
-
-```bash
-docker compose build cnn-training
-docker compose run --rm cnn-training                    # full run: --phase both on the defaults
-docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
-docker compose run --rm cnn-training python cnn_training.py --phase both --eda 2>&1 | tee "src/cnn-training/experiments/run_$(date +%Y%m%d_%H%M%S).log"
-```
-
-The compose service reads the same `data-service-account.json` and `wandb.txt` from `../secrets`.
+**W&B also keeps each phase's console output.** Open the run (`MobileNetV2_head_only` or `MobileNetV2_finetuning`) and go to its **Logs** tab. It covers only the time the run is active (training, evaluation, classification report), not the mount, data loading or upload steps. Runs go to the W&B project **`ac215-poisson`**.
 
 ### Command-line options
 
@@ -148,7 +131,7 @@ The compose service reads the same `data-service-account.json` and `wandb.txt` f
 **Fine-tuning a head from an earlier run:**
 
 ```bash
-docker run ... poisson-cnn python cnn_training.py --phase finetuning --prev-experiment experiment_1792445549
+docker compose run --rm cnn-training python cnn_training.py --phase finetuning --prev-experiment experiment_1792445549
 ```
 
 ### Environment variables
@@ -156,19 +139,23 @@ docker run ... poisson-cnn python cnn_training.py --phase finetuning --prev-expe
 | Variable | Default | Meaning |
 |---|---|---|
 | `GCS_BUCKET` | `poisson-app` | Bucket that gcsfuse mounts |
-| `GCS_DATA_PREFIX` | `images` | Folder in the bucket to mount. **Set it to `combined`.** Empty mounts the whole bucket. |
+| `GCS_DATA_PREFIX` | `images` | Folder in the bucket to mount. **Compose sets it to `combined`.** Empty mounts the whole bucket. |
 | `DATA_DIR` | `/mnt/data` | Mount point |
-| `DATASET_ROOT` | `$DATA_DIR/combined` | Folder with `labels.json` and `images/`. Set to `/mnt/data` when `GCS_DATA_PREFIX=combined`. |
+| `DATASET_ROOT` | `$DATA_DIR/combined` | Folder with `labels.json` and `images/`. **Compose sets it to `/mnt/data`** to match `GCS_DATA_PREFIX=combined`. |
 | `MODEL_OUTPUT_PREFIX` | `models` | Bucket folder that experiments are uploaded to |
 | `EXPERIMENTS_DIR` | `experiments` | Local output folder |
 | `WANDB_API_KEY` | | W&B key. If unset, it's read from `WANDB_SECRETS`. |
-| `WANDB_PROJECT` | `poisson-fishapp` | Currently unused: runs are logged to the W&B project `ac215-poisson` |
+| `WANDB_PROJECT` | `poisson-fishapp` | Currently unused: runs are logged to the W&B project `ac215-poisson` (`start_run` uses `PROJECT_ID`) |
 | `WANDB_SECRETS` | `../../../secrets/wandb.txt` | Path to a file with the W&B key |
 | `SKIP_MOUNT` | `0` | `1` skips the gcsfuse mount, e.g. for a debugging shell: `docker run -it -e SKIP_MOUNT=1 poisson-cnn bash` |
 
+The project and bucket for uploads (`ac215-poisson`, `poisson-app`) are constants at the top of `cnn_training.py`.
+
 ## 2. Training Run: `experiment_1792467904`
 
-The first full training run, on the defaults (`--phase both`: 15 head epochs, then 10 fine-tuning epochs) on CPU in Docker. Its fine-tuned model is the one [`cnn-deploy`](../cnn-deploy/README.md) currently serves.
+The first full training run, on the defaults (`--phase both`: 15 head epochs, then 10 fine-tuning epochs) on CPU in Docker, on `dataset_v2`. Its fine-tuned model is the one [`cnn-deploy`](../cnn-deploy/README.md) serves unless a newer run has been uploaded since (e.g. by the end-to-end pipeline; pin `MODEL_EXPERIMENT` there to be sure).
+
+This run predates the `Rescaling` layer described above: its model received [0, 1] pixels directly. `cnn-deploy` feeds [0, 1] either way, so both old and new models serve correctly.
 
 ### Logs
 
@@ -230,7 +217,7 @@ In rough order of expected impact for the effort:
    - Data augmentation (random flips, small rotations, zoom/crop, brightness and contrast) as Keras preprocessing layers, active only during training.
    - The `Dropout` line already in `build_mobilenet_model` (commented out).
    - Label smoothing in the loss.
-3. **Use MobileNetV2's own input scaling.** The pretrained weights expect pixels in [-1, 1] (`keras.applications.mobilenet_v2.preprocess_input`), but the pipeline uses [0, 1]. **If you change this, change `cnn-deploy`'s `preprocess` too**, or predictions will be wrong.
+3. **Retrain with the input rescaling now built into the model.** `experiment_1792467904` fed [0, 1] pixels to weights that expect [-1, 1]; the `Rescaling` layer fixes that for new runs, but no full run has been trained with it yet.
 4. **Class imbalance and rare classes:**
    - Class weights in `model.fit`, so the 24-244-image classes count for more.
    - Or merge or drop classes whose test sets are too small to measure: great_barracuda (24 test images), wahoo (61), escolar (71).
@@ -239,5 +226,4 @@ In rough order of expected impact for the effort:
 7. **Close the gap to real user photos.** Training crops are single fish; the app receives photos of anglers holding fish. Add photos of that kind, and consider cropping to the fish (a detector) before classifying.
 8. **Speed:** `.cache()` the validation and test datasets (or copy the data locally first) to stop rereading through gcsfuse, and train on a GPU (e.g. Vertex AI) for faster iteration.
 
-
-
+`poisson_cnn.ipynb` is the original notebook version of this script.

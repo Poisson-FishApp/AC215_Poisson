@@ -1,8 +1,10 @@
 # RAG Pipeline for answering questions about recreational fishing regulations in the US
 
+Downloads federal and state fishing regulations, splits them into chunks, embeds them with Gemini, loads them into ChromaDB, and answers questions from the command line with cited sources. The API service (`src/api-service`) doesn't call this yet; `/chat` there still returns placeholders.
+
 ## 0. Input Data
 
-The input data comes from federal Title 50 documents and various regional websites. The documents live in the GCS bucket at `gs://rag-regulation-docs/docs/`, and DVC versions them (see [Data Versioning with DVC](#2-data-versioning-with-dvc)). They are not stored in git.
+The documents live in the GCS bucket `gs://rag-regulation-docs/docs/` and are versioned with DVC (see [Data Versioning with DVC](#2-data-versioning-with-dvc)). They are not stored in git.
 
 ```
 gs://rag-regulation-docs/
@@ -29,43 +31,43 @@ python cli.py --download
 | 300 | International fisheries, incl. Pacific halibut sport fishing |
 | 223, 224 | Threatened and endangered marine and anadromous species |
 
-The rest of Title 50 (endangered species lists, migratory birds, marine mammals, critical habitat, ...) is left out as off-topic. To change the selection, edit `TITLE50_CHAPTERS` / `TITLE50_PARTS` at the top of the script; every non-reserved Part in a listed chapter is included, so new Parts are picked up automatically. The script requests each Part separately (`?part=`), since the eCFR API ignores `?chapter=`. Each file is Markdown: the section heading as a `#` heading, one line per paragraph (`(a)`, `(b)`, ...), and tables as Markdown tables. It also writes `title50metadata.csv` (file name, section number, heading, and the Part the section belongs to, e.g. "PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC"), and deletes sections that are no longer in the current eCFR.
+The rest of Title 50 (endangered species lists, migratory birds, marine mammals, critical habitat, ...) is left out as off-topic. To change the selection, edit `TITLE50_CHAPTERS` / `TITLE50_PARTS` at the top of the script; every non-reserved Part in a listed chapter is included, so new Parts are picked up automatically. Each file is Markdown: the section heading as a `#` heading, one line per paragraph (`(a)`, `(b)`, ...), and tables as Markdown tables. The script also writes `title50metadata.csv` (file name, section number, heading, and the Part the section belongs to, e.g. "PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC"), and deletes sections that are no longer in the current eCFR.
 
 ### b) Regional Regulations Documents
 
-`regs_data_input/regional_regs_download.py` scrapes the text from the pdfs or htmls linked in the "link" column of `regs_data_input/regional_regulations.csv` into `docs/regional_regulations/`. To add or remove a document, edit that CSV and run `--download` again.
+`regs_data_input/regional_regs_download.py` scrapes the text from the PDFs or web pages linked in the `link` column of `regs_data_input/regional_regulations.csv` (72 state documents from 19 states, plus two federal guides) into `docs/regional_regulations/`. To add or remove a document, edit that CSV and run `--download` again.
 
 - Documents are saved as Markdown, so headings and tables survive for the chunker. PDFs go through `pymupdf4llm.to_markdown` with page headers and footers removed; web pages through `trafilatura` with Markdown output.
 - `manifest.csv` records the state, title, URL, file name and download status of every row. `cli.py --chunk` uses it to label each chunk with its state, title and link.
 - If a URL fails, the previous copy of that document (if any) is kept.
 - Characters that are not allowed in file names (`/`, `:`, ...) are replaced with `-`.
 
-These documents are not comprehensive and quality varies - many of the documents include tables and other irregular formatting that is difficult to parse and not well-suited for chunking later...
+These documents are not comprehensive and quality varies: many include tables and irregular formatting that is hard to parse and chunk.
 
 ## 1. RAG Container
 
-**The container is defined in the root `docker-compose.yml` (service `llm-rag-cli`), which sets the project ID, bucket and key file, and mounts the secrets folder next to the repo (`../secrets`). Override the project or bucket with `GCP_PROJECT` / `RAG_BUCKET_NAME` in your shell or a root `.env` file.**
+The container is defined in the root `docker-compose.yml` (service `llm-rag-cli`), which sets the project ID, bucket and key file, and mounts the secrets folder next to the repo (`../secrets`). Override the project or bucket with `GCP_PROJECT` / `RAG_BUCKET_NAME` in your shell or a root `.env` file.
 
-The service account in `secrets/llm-service-account.json` needs Agent Platform User access and Storage Admin roles for Gemini calling and reading/writing to the `rag-regulation-docs` bucket.
+The service account in `../secrets/llm-service-account.json` needs the Vertex AI User role (Gemini calls) and Storage Admin on the `rag-regulation-docs` bucket.
 
 Run the container with
 
 ```bash
 sh docker-shell.sh --pipeline
 ```
-to start the chunking, embedding, and loading pipeline.
 
-If you do not want to automatically start the pipeline, just run
+to start the chunking, embedding, and loading pipeline. If you do not want to automatically start the pipeline, just run
 
 ```bash
 sh docker-shell.sh
 ```
 
-On startup the container mounts `gs://rag-regulation-docs/docs/` at `src/llm-rag/docs/` with `gcsfuse`, so everything the scripts read from or write to `docs/` is in the bucket. A few notes:
+Both open a shell in the container. On startup the container mounts `gs://rag-regulation-docs/docs/` at `src/llm-rag/docs/` with `gcsfuse`, so everything the scripts read from or write to `docs/` is in the bucket. A few notes:
 
 - **`privileged: true`** in the root `docker-compose.yml` is required for `gcsfuse` (FUSE) to work inside the container.
-- **The whole repo is mounted** at `/poisson` (`.:/poisson` in the root `docker-compose.yml`), and the container works in `/poisson/src/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
+- **The whole repo is mounted** at `/poisson`, and the container works in `/poisson/src/llm-rag`, so DVC can find `.git`. Code changes on your machine show up in the container immediately.
 - **The mount only exists inside the container.** On your machine `src/llm-rag/docs/` stays empty.
+- **ChromaDB** (`chromadb/chroma:1.1.0`, port 8000) starts with the container. The client in `pyproject.toml` is pinned to the same version; bump both together.
 
 The full flow, from new documents to a working chatbot:
 
@@ -74,15 +76,11 @@ The full flow, from new documents to a working chatbot:
 3. `python cli.py --pipeline`: chunk, embed and load into ChromaDB
 4. `python cli.py --chat`: ask questions
 
-Then, each step can be run individually with the steps below:
+Each step can also be run on its own:
 
----
+### Chunk Documents
 
-
-
-## Chunk Documents
-
-***Step 1 of 5** — split each document into small, overlapping pieces of text. Smaller chunks retrieve more precisely, and the overlap keeps ideas from being cut in half at a boundary.*
+***Step 1 of 5**: split each document into small, overlapping pieces of text.*
 
 ```bash
 python cli.py --chunk
@@ -90,8 +88,8 @@ python cli.py --chunk
 
 This will:
 
-- Read each text file in `docs/title50` and `docs/regional_regulations` (the GCS bucket mount)
-- Clean each document (`chunking.py`): drop page numbers, table-of-contents lines (`.....` / `_____` leaders), "continued" headers, `<br>` tags and bold/italic markers
+- Read each text file in `docs/title50` and `docs/regional_regulations`
+- Clean each document (`chunking.py`): drop table-of-contents lines (`.....` leaders), `<br>` tags and bold/italic markers
 - Split it by Markdown heading into sections, then split each section:
   - text into chunks of about 1,600 characters (~400 tokens) with 200 characters of overlap
   - tables into groups of up to 20 rows, **repeating the header row** in every chunk so each one stays readable
@@ -104,19 +102,14 @@ This will:
   All size limits in this section are minimum size limits ...
   ```
   This puts the state and document into the embedding, and into the text the LLM sees
-- Save the chunks, with `state`, `title`, `link` and `section` columns, as JSONL files in the `outputs` directory
+- Save the chunks, with `state`, `title`, `link` and `section` columns, as JSONL files in `outputs/`
 - Leave chunk files that didn't change untouched, and delete chunk and embedding files of documents that no longer exist
 
 Sizes and limits are constants at the top of `chunking.py`.
 
----
+### Generate Embeddings
 
-
-## Generate Embeddings
-
-***Step 2 of 5** — turn every chunk into a numeric vector that captures its meaning, so chunks can be compared by similarity later.*
-
-Generate embeddings for the text chunks:
+***Step 2 of 5**: turn every chunk into a vector so chunks can be compared by similarity.*
 
 ```bash
 python cli.py --embed
@@ -124,22 +117,17 @@ python cli.py --embed
 
 This will:
 
-- Read the chunk files created in the previous section
-- Use the **Gemini Enterprise Agent Platform** (formerly Vertex AI) text embeddings API to generate embeddings for each chunk
-- Save the chunks with their embeddings as new JSONL files
-- Use the `gemini-embedding-001` model to generate the embeddings, with `task_type="RETRIEVAL_DOCUMENT"`. Questions are embedded with `task_type="RETRIEVAL_QUERY"` (`--query`, `--chat`), so they land near the passages that answer them. The two must match, so changing either means re-embedding everything.
+- Read the chunk files from `outputs/`
+- Embed each chunk with `gemini-embedding-001` through Vertex AI (`google-genai` client), 256 dimensions, `task_type="RETRIEVAL_DOCUMENT"`. Questions are embedded with `task_type="RETRIEVAL_QUERY"` (`--query`, `--chat`), so they land near the passages that answer them. The two must match, so changing either means re-embedding everything.
+- Save the chunks with their embeddings as new JSONL files (`embeddings-*.jsonl`)
 - Retry a batch with growing waits (5–80 s) on API errors (e.g. rate limits) and dropped connections
 - Skip files that are already embedded, so a rerun after a crash picks up where it stopped. A file is redone when its chunks changed, or when it was embedded with a different model, dimension or task type (recorded in each file's `embedding_config` column).
 
----
+Model and dimension are constants at the top of `cli.py`.
 
+### Load Embeddings into Vector Database
 
-
-## Load Embeddings into Vector Database
-
-***Step 3 of 5** — store the vectors and their metadata in ChromaDB so they can be searched. This is the one persistent piece: do it once and reuse it.*
-
-Load the generated embeddings into ChromaDB:
+***Step 3 of 5**: store the vectors and their metadata in ChromaDB. This is the persistent piece: do it once and reuse it.*
 
 ```bash
 python cli.py --load
@@ -147,20 +135,13 @@ python cli.py --load
 
 This will:
 
-- Create a new collection (or clears an existing one)
-- Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into the collection
-- Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data` (see the root `docker-compose.yml`). This makes the vector database **persistent** — it survives restarting or rebuilding the container, so you don't have to re-run the chunk → embed → load steps every time.
+- Create the collection `chunks-collection` (cosine distance), clearing it if it exists
+- Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into it
+- Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data`. The index survives restarting or rebuilding the container, so you don't have to re-run chunk → embed → load every time.
 
+### Query the Vector Database
 
----
-
-
-
-## Query the Vector Database
-
-***Step 4 of 5** — retrieve the chunks most similar to a question. No LLM yet: this is the retrieval half of RAG, so you can see exactly what the model will be given.*
-
-Test querying the vector database:
+***Step 4 of 5**: retrieve the chunks most similar to a question. No LLM yet, so you can see exactly what the model will be given.*
 
 ```bash
 python cli.py --query
@@ -168,21 +149,15 @@ python cli.py --query
 
 This will:
 
-- Generate an embedding for a sample query - either enter your own or press enter to use the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-- Perform a similarity search in the vector database, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
+- Ask for a question (press Enter for the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?")
+- Search ChromaDB, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
 - Print the 5 closest chunks with their state, title, section, link and distance
 
 State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
 
----
+### Chat with LLM
 
-
-
-## Chat with LLM
-
-***Step 5 of 5** — the full RAG loop: retrieve relevant chunks, hand them to the LLM as context, and get an answer grounded in your documents.*
-
-Chat with the LLM using the RAG system:
+***Step 5 of 5**: the full RAG loop: retrieve relevant chunks, hand them to the LLM as context, and get an answer grounded in the documents.*
 
 ```bash
 python cli.py --chat
@@ -190,25 +165,23 @@ python cli.py --chat
 
 This will:
 
-Takes a sample query - either enter your own or press enter to use the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-
-- Retrieves the 10 most relevant chunks from the vector database, with the same state filter as `--query`
-- Sends the query and the chunks to the LLM, each numbered and labeled with its state, title, section and link:
+- Ask for a question (same default as `--query`)
+- Retrieve the 10 most relevant chunks, with the same state filter as `--query`
+- Send the question and the chunks to `gemini-3.1-flash-lite` (temperature 0.2), each numbered and labeled with its state, title, section and link:
   ```
   [3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
   Link: https://www.ecfr.gov/current/title-50/section-622.37
   All size limits in this section are minimum size limits ...
   ```
-- Asks the LLM (via the system instruction) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
-- If the question names a state with no documents (e.g. Florida), tells the LLM so; it then says so instead of borrowing another state's rules
-- Displays the LLM's response, followed by a **Sources** list with the title, section and link of each excerpt it cited
+- Ask the LLM (via the system instruction in `cli.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
+- If the question names a state with no documents (e.g. Florida), tell the LLM so; it then says so instead of borrowing another state's rules
+- Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited
 
-
----
+Example runs are in `logs/`: `pipeline_run.log` (a full `--pipeline` run) and `retrieval_example1.log` / `retrieval_example2.log` (`--chat` sessions).
 
 ## 2. Data Versioning with DVC
 
-`gs://rag-regulation-docs/docs/` always holds the latest download. DVC saves versions of it in `gs://rag-regulation-docs/dvc_store/`, and each version gets a Git tag, so you can get back the exact documents a given ChromaDB index was built from.
+`gs://rag-regulation-docs/docs/` always holds the latest download. DVC saves versions of it in `gs://rag-regulation-docs/dvc_store/`, and each version gets a Git tag, so you can get back the exact documents a given ChromaDB index was built from. Current version: `rag_docs_v3.0` (1,387 files).
 
 ### Set up
 
@@ -229,13 +202,13 @@ dvc add docs     # hash every document and write docs.dvc
 dvc push         # upload new/changed documents to gs://rag-regulation-docs/dvc_store
 ```
 
-Outside the container, from the repo root:
+Outside the container, from the repo root (use the next version number):
 
 ```bash
 git add src/llm-rag/docs.dvc src/llm-rag/.gitignore
-git commit -m "Track RAG documents v1 with DVC"
-git tag -a rag_docs_v1 -m "RAG documents v1: <what changed>"
-git push --atomic origin main rag_docs_v1
+git commit -m "Track RAG documents v4 with DVC"
+git tag -a rag_docs_v4 -m "RAG documents v4: <what changed>"
+git push --atomic origin main rag_docs_v4
 ```
 
 Only changed files are uploaded; DVC skips files `dvc_store` already has.
@@ -243,12 +216,14 @@ Only changed files are uploaded; DVC skips files `dvc_store` already has.
 ### Retrieve a documents version
 
 ```bash
-git checkout rag_docs_v1    # outside the container
+git checkout rag_docs_v3.0  # outside the container
 dvc pull                    # inside the container: restores docs/ to that version
 git checkout main           # outside, when done
 ```
 
-> **`dvc pull` writes into `docs/`, which is the bucket.** Retrieving an old version overwrites the latest documents in `gs://rag-regulation-docs/docs/`. To copy an old version somewhere else instead, use `dvc get . docs --rev rag_docs_v1 -o /tmp/docs_v1`.
+> **`dvc pull` writes into `docs/`, which is the bucket.** Retrieving an old version overwrites the latest documents in `gs://rag-regulation-docs/docs/`. To copy an old version somewhere else instead, use `dvc get . docs --rev rag_docs_v2 -o /tmp/docs_v2`.
+
+Tags made before the move into `src/` (`rag_docs_v2`) have `docs.dvc` at `llm-rag/docs.dvc`; later tags use `src/llm-rag/docs.dvc`.
 
 ---
 

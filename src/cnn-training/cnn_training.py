@@ -73,7 +73,11 @@ OPTIMIZER = "Adam"
 LOSS_FUNC = "categorical_crossentropy"
 METRICS = ["accuracy"]
 BASE_ARCHITECTURE = "MobileNetV2"
-PREPROCESSING = "RGB JPEG decoded, resize_with_pad to 224x224, pixels divided by 255 -> [0, 1]"
+# The model's input contract (what cnn-deploy must feed it). The model itself then
+# rescales [0, 1] to the [-1, 1] range MobileNetV2's ImageNet weights were trained on
+# (see build_mobilenet_model), so that step can't be forgotten at inference time.
+PREPROCESSING = ("RGB JPEG decoded, resize_with_pad to 224x224, pixels divided by 255 -> [0, 1]; "
+                 "the model rescales to [-1, 1] internally (MobileNetV2 preprocess_input)")
 
 TRAIN_PHASE = "head_only"
 if TRAIN_PHASE == "head_only":
@@ -381,10 +385,9 @@ def load_image(path, label):
   image = tf.image.resize_with_pad(image, IMAGE_SIZE, IMAGE_SIZE) # add padding to prevent distortion
   return image, label
 
-# Normalize pixels
+# Normalize pixels to [0, 1]; the model's first layer maps that to MobileNetV2's [-1, 1]
 def normalize(image, label):
   image = image/255
-  #image = keras.applications.mobilenet.preprocess_input(image)
   return image, label
 
 # preprocess labels
@@ -554,10 +557,14 @@ def build_mobilenet_model(image_height, image_width, num_channels, num_classes,m
   base_model.trainable = train_base
   #base_model.summary(show_trainable=True, expand_nested=True)
 
-  # Model input
+  # Model input: pixels in [0, 1] (see PREPROCESSING)
   input = tf.keras.Input(shape=(image_height, image_width, num_channels), name="input")
+  # MobileNetV2's ImageNet weights expect [-1, 1] (keras.applications.mobilenet_v2.preprocess_input
+  # is x / 127.5 - 1). Done inside the model so the saved .keras file carries it and
+  # cnn-deploy keeps feeding [0, 1].
+  x = tf.keras.layers.Rescaling(scale=2.0, offset=-1.0, name="to_mobilenet_range")(input)
   # Add new layers on top of the model
-  x = base_model(input, training=False)
+  x = base_model(x, training=False)
   x = tf.keras.layers.GlobalAveragePooling2D()(x)
   # x = tf.keras.layers.Dropout(DROPOUT)(x) # optional for your own experiments
   x = tf.keras.layers.Dense(units=128, activation='relu')(x)

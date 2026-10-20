@@ -7,11 +7,23 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
 #   docker compose -f docker-compose.yml -f docker-compose.gcp.yml run --rm llm-rag-cli bash
+#   docker compose -f docker-compose.yml -f docker-compose.gcp.yml --profile pipeline up --build --exit-code-from pipeline-check
 #
 # `!reset` deletes the entry inherited from docker-compose.yml (needs Docker
-# Compose >= 2.24). The ../secrets mount still exists but can stay empty.
+# Compose >= 2.24). The ../secrets mount still exists but only needs wandb.txt
+# (cnn-training); the service account key files can be absent.
+#
+# The frontend calls the API at the address the page was opened from
+# (src/frontend/api.js), so set ALLOWED_ORIGINS to that address so the
+# browser's CORS check passes, e.g. in a .env file at the repo root:
+#
+#   ALLOWED_ORIGINS=http://<VM external IP>:8080
 
 services:
+    api-service:
+        environment:
+            ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+
     cnn-deploy:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null
@@ -21,5 +33,20 @@ services:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null
 
     image-preprocessing-cli:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    cnn-training:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    # The pipeline services extend the ones above, but `extends` is resolved
+    # within docker-compose.yml before this file is merged in, so they need
+    # their own reset here.
+    pipeline-rag:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    pipeline-cnn-training:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null

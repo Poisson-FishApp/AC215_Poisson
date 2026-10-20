@@ -8,7 +8,10 @@
 // the functions then return built-in placeholder responses instead.
 
 const USE_PLACEHOLDERS = false;
-const API_BASE_URL = 'http://localhost:9000';  // src/api-service
+// src/api-service, on port 9000 of the host this page was opened from, so the
+// same page works at http://localhost:8080 and on a GCP VM (http://<VM IP>:8080).
+// The API must allow that origin (ALLOWED_ORIGINS in docker-compose.yml).
+const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || 'localhost'}:9000`;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

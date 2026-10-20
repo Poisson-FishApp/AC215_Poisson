@@ -244,7 +244,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chromadb", specifier = ">=1.1.0" },
+    { name = "chromadb", specifier = "==1.1.0" },
     { name = "dvc", specifier = ">=3.63.0" },
     { name = "dvc-gs", specifier = ">=3.0.2" },
     { name = "google-genai", specifier = ">=1.39.1" },

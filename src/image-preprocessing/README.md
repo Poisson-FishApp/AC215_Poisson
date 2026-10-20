@@ -1,6 +1,6 @@
 # Image Ingestion and Preprocessing for Fish Species Classification
 
-Downloads raw image datasets, validates them, crops each fish, assigns leakage-safe train/val/test splits, and merges everything into one folder per species, ready for PyTorch `ImageFolder`.
+Downloads raw image datasets, validates them, crops each fish, assigns leakage-safe train/val/test splits, merges everything into one folder per species (`images/<split>/<class>/`), uploads it to GCS and versions it with DVC. [`cnn-training`](../cnn-training/README.md) trains on the result.
 
 ## 0. Input Data
 
@@ -56,7 +56,9 @@ The two datasets currently share no species. Fishnet crops are small, blurry dec
 
 ## 1. Preprocessing Container
 
-**Requires `data-service-account.json` in your secrets folder; see [Bucket Access](#3-bucket-access).** No Kaggle or Fishnet credentials are needed. A full run needs about 15 GB of free disk: ~3.3 GB Kaggle download, ~8 GB of Fishnet frames (none if you have a [local copy](#b-fishnet-open-images-v100)), plus crops.
+**Requires `data-service-account.json` in the `secrets` folder next to the repo folder; see [Bucket Access](#3-bucket-access).** No Kaggle or Fishnet credentials are needed. A full run needs about 15 GB of free disk: ~3.3 GB Kaggle download, ~8 GB of Fishnet frames (none if you have a [local copy](#b-fishnet-open-images-v100)), plus crops.
+
+The container is defined in the root `docker-compose.yml` (service `image-preprocessing-cli`), which sets the project ID, bucket (`GCS_BUCKET_NAME`) and key file, and mounts the whole repo at `/poisson` so DVC can find `.git`. Override the project or bucket with `GCP_PROJECT` / `IMAGE_BUCKET_NAME` in your shell or a root `.env` file.
 
 Run the container with
 
@@ -70,7 +72,7 @@ to run every step for both datasets, then combine and upload. If you do not want
 sh docker-shell.sh
 ```
 
-Each step can then be run individually. By default steps run on all datasets (`--dataset all`). Use `--dataset large-scale-fish` or `--dataset fishnet` to run one, and `--source original` for the Kaggle originals.
+Both open a shell in the container, where each step can be run individually. By default steps run on all datasets (`--dataset all`). Use `--dataset large-scale-fish` or `--dataset fishnet` to run one, and `--source original` for the Kaggle originals.
 
 ### Download
 
@@ -252,8 +254,8 @@ gs://poisson-app/large-scale-fish/augmented/   # Kaggle only (if uploaded separa
 
 The container authenticates as `data-service-account@ac215-poisson.iam.gserviceaccount.com`, which has Storage Object Admin on this bucket only.
 
-1. Get the key file `data-service-account.json` from Emily privately.
-2. Save it as `secrets/data-service-account.json` next to the repo folder: if the repo is at `~/Poisson`, the key goes in `~/secrets/`. Keep the repo out of iCloud-synced folders (Desktop/Documents): Docker can't read files iCloud has offloaded. The root `docker-compose.yml` mounts that folder at `/secrets` in the container.
+1. Get the key file `data-service-account.json` from a project owner.
+2. Save it as `secrets/data-service-account.json` next to the repo folder: if the repo is at `~/Poisson`, the key goes in `~/secrets/`. Keep the repo out of iCloud-synced folders (Desktop/Documents): Docker can't read files iCloud has offloaded. The root `docker-compose.yml` mounts that folder at `/secrets` in the container. (On a GCP VM with an attached service account, no key is needed; see `docker-compose.gcp.yml`.)
 3. Run `sh docker-shell.sh --pipeline`.
 
 ### Browsing or downloading the data (your own Google account)
@@ -283,25 +285,7 @@ data/processed/
     └── manifest.csv, labels.json, report.json, audit.json
 ```
 
-Loading in PyTorch:
-
-```python
-from torchvision import datasets, transforms
-
-train_tf = transforms.Compose([
-    transforms.RandomResizedCrop(224, scale=(0.6, 1.0)),
-    transforms.RandomHorizontalFlip(),
-    transforms.ColorJitter(0.2, 0.2, 0.2),
-    transforms.ToTensor(),
-    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),  # ImageNet stats
-])
-eval_tf = transforms.Compose([
-    transforms.Resize(256), transforms.CenterCrop(224), transforms.ToTensor(),
-    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-])
-train = datasets.ImageFolder("data/processed/combined/images/train", train_tf)
-val = datasets.ImageFolder("data/processed/combined/images/val", eval_tf)
-```
+The layout is the standard `images/<split>/<class>/` tree, so it loads with `torchvision.datasets.ImageFolder` or `keras.utils.image_dataset_from_directory`. The project's training code ([`cnn-training`](../cnn-training/README.md)) reads it with `tf.data` from the gcsfuse mount of `gs://poisson-app/combined`.
 
 ## 5. Train / Val / Test Split
 
@@ -328,9 +312,9 @@ Changes from v1: no class has an empty split anymore (v1's shortbill spearfish h
 
 Git tag `dataset_v1`: same sources, 25 classes, 55,276 crops. Fishnet's leaked sequences were moved entirely into train, which left some rare species with almost no val/test (shortbill spearfish: 0 val, 7 test). Use v2.
 
-### Note for Adriana when training CNN
-- Class sizes are uneven. `non_fish`, albacore and the yellowfin/bigeye/skipjack tunas have about 4,750-4,980 train crops each, Kaggle classes ~700, and great barracuda 109. Use a `WeightedRandomSampler` or class-weighted loss.
-- Every class has train, val, and test crops, so a plain `ImageFolder` numbers classes the same in every split, matching `class_to_idx` in `labels.json`.
+### Notes for training
+- Class sizes are uneven. `non_fish`, albacore and the yellowfin/bigeye/skipjack tunas have about 4,750-4,980 train crops each, Kaggle classes ~700, and great barracuda 109. Consider class weights or a weighted sampler (not done yet in `cnn-training`).
+- Every class has train, val, and test crops, so folder-based loaders number classes the same in every split, matching `class_to_idx` in `labels.json`.
 - Two classes have val/test from very few distinct fish (`thin_eval_classes` in `labels.json`), so treat their per-class scores as rough:
     oilfish: val from 3 catch events, test from 1
     trout: val and test from 4 source photos each

@@ -16,7 +16,7 @@ frontend :8080  ──photo──▶  api-service :9000/predict  ──photo─�
 
 1. **Pulls the model** from `gs://poisson-app/models/<experiment>/`: `<MODEL_NAME>.keras` and `labels.json`. By default it uses the newest `experiment_<timestamp>` folder that contains `MobileNetV2_finetuning.keras`. The files are cached in `MODEL_DIR`, so each container downloads them once.
 2. **Takes an image**: an upload to `POST /predict` (`serve`), or a file path (`predict`).
-3. **Preprocesses it exactly like training**: decode to RGB, pad (not stretch) to 224x224 with `resize_with_pad`, divide by 255. JPEG, PNG, GIF and BMP are decoded with TensorFlow, the same decoder family training uses. Other formats PIL can read, including iPhone HEIC and WebP, go through PIL.
+3. **Preprocesses it exactly like training**: decode to RGB, pad (not stretch) to 224x224 with `resize_with_pad`, divide by 255 to get [0, 1]. The model itself rescales to MobileNetV2's [-1, 1] range, so nothing else is needed here. JPEG, PNG, GIF and BMP are decoded with TensorFlow, the same decoder family training uses. Other formats PIL can read, including iPhone HEIC and WebP, go through PIL.
 4. **Returns a prediction** (example values):
 
 ```json
@@ -38,7 +38,7 @@ At startup it checks that the model's number of outputs matches the number of cl
 
 ## 1. Requirements
 
-- **`data-service-account.json` in the `secrets` folder next to the repo folder** (`APCOMP215/secrets/`, not committed): a GCP service account key that can read objects under `gs://poisson-app/models/`. It's the same key `cnn-training` and `image-preprocessing` use.
+- **`data-service-account.json` in the `secrets` folder next to the repo folder** (not committed): a GCP service account key that can read objects under `gs://poisson-app/models/`. It's the same key `cnn-training` and `image-preprocessing` use. On a GCP VM with an attached service account the key isn't needed; see `docker-compose.gcp.yml`.
 - **A trained model in the bucket.** Run `cnn-training` first.
 
 ## 2. Running With Docker Compose (the app)
@@ -140,7 +140,7 @@ docker run --rm -p 8001:8001 \
   ... poisson-cnn-deploy
 ```
 
-**Pin `MODEL_EXPERIMENT` for anything users see.** With `latest`, a new training run, including a 1-epoch smoke test, changes the served model the next time the container starts. `GET /health` shows which model is loaded.
+**Pin `MODEL_EXPERIMENT` for anything users see.** With `latest`, a new training run, including a 1-epoch smoke test or the end-to-end pipeline's 1+1-epoch run, changes the served model the next time the container starts. `GET /health` shows which model is loaded.
 
 ## 4. Notes and Limitations
 

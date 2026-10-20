@@ -1,8 +1,7 @@
 """Clean regulation documents and split them into chunks for embedding.
 
 Documents are Markdown (see regs_data_input/*download.py). Each document is:
-1. cleaned: page numbers, table-of-contents leader lines, "continued" lines, <br> tags
-   and bold/italic markers removed
+1. cleaned: table-of-contents dot-leader lines, <br> tags and bold/italic markers removed
 2. split by Markdown headings into sections, keeping the heading path
 3. split within each section: text by size, tables by rows with the header row repeated
 4. tidied: chunks that are too short are merged into a neighbour, junk chunks dropped
@@ -23,9 +22,10 @@ SECTION_LEVELS = 2     # how many heading levels to show in each chunk's "Sectio
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
-PAGE_NUMBER_RE = re.compile(r"^\s*(page\s+)?\d{1,4}(\s+of\s+\d{1,4})?\s*$", re.IGNORECASE)
-DOT_LEADER_RE = re.compile(r"(\.\s?){5,}|…{2,}|_{5,}")
-CONTINUED_RE = re.compile(r"^.{0,80}\bcontinued\s*(\.{2,}|…)?\s*$", re.IGNORECASE)
+# Table-of-contents entries ("Definitions .......... 4"). Lines that are only a page
+# number, lines ending in "continued" and underscore rules are kept: in PDF tables
+# flattened to one value per line they are often real content (a bag limit, a row label)
+DOT_LEADER_RE = re.compile(r"(\.\s?){5,}|…{2,}")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 # **bold**, __bold__ and _italic_ markers (not underscores inside words)
 EMPHASIS_RE = re.compile(r"\*\*|__|(?<!\w)_(?=\S)|(?<=\S)_(?!\w)")
@@ -42,14 +42,8 @@ def clean_text(text):
     """Remove lines that carry no regulation content."""
     lines = []
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        stripped = line.strip()
-        if PAGE_NUMBER_RE.match(stripped):
-            continue
-        # Table-of-contents entries ("Definitions .......... 4"), also inside table rows
-        if DOT_LEADER_RE.search(stripped):
-            continue
-        # Running headers such as "General Regulations - Unit 4 continued..."
-        if CONTINUED_RE.match(stripped) and not stripped.startswith("|"):
+        # Table-of-contents entries, also inside table rows
+        if DOT_LEADER_RE.search(line):
             continue
         # Multi-line table cells come out as "<br>"; formatting markers only add noise
         line = EMPHASIS_RE.sub("", BR_RE.sub(" ", line))

@@ -5,7 +5,7 @@ description = "RAG pipeline for fishing regulations"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "chromadb>=1.1.0",
+    "chromadb==1.1.0",      # same version as the chromadb server image in the root docker-compose.yml
     "dvc>=3.63.0",
     "dvc-gs>=3.0.2",
     "google-genai>=1.39.1",

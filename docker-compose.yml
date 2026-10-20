@@ -71,7 +71,9 @@ services:
                 required: false
 
     chromadb:
-        image: chromadb/chroma:latest
+        # Same version as the chromadb client in src/llm-rag/uv.lock; the client
+        # and server APIs must match, so bump both together
+        image: chromadb/chroma:1.1.0
         container_name: llm-rag-chromadb
         ports:
             - 8000:8000
