@@ -10,7 +10,8 @@ echo "UV version: $(uv --version)"
 # other users mount onto the bind-mounted repo. --uid/--gid/allow_other give "app" access.
 if [ -n "$GCS_BUCKET_NAME" ]; then
     mkdir -p docs
-    if gcsfuse --log-severity=warning --key-file="$GOOGLE_APPLICATION_CREDENTIALS" \
+    # --key-file only when a key is configured; otherwise gcsfuse uses ADC (VM metadata)
+    if gcsfuse --log-severity=warning ${GOOGLE_APPLICATION_CREDENTIALS:+--key-file="$GOOGLE_APPLICATION_CREDENTIALS"} \
         --implicit-dirs --only-dir docs --uid "$(id -u app)" --gid "$(id -g app)" -o allow_other \
         "$GCS_BUCKET_NAME" docs; then
         echo "Mounted gs://$GCS_BUCKET_NAME/docs at $(pwd)/docs"

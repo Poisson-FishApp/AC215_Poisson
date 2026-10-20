@@ -1,0 +1,25 @@
+# Overrides for running on a GCP VM with an attached service account.
+# There, Application Default Credentials (ADC) come from the VM's metadata
+# server, so no key files are mounted and GOOGLE_APPLICATION_CREDENTIALS
+# must NOT be set (the libraries would look for a file that isn't there).
+#
+# Use by stacking it on the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.gcp.yml run --rm llm-rag-cli bash
+#
+# `!reset` deletes the entry inherited from docker-compose.yml (needs Docker
+# Compose >= 2.24). The ../secrets mount still exists but can stay empty.
+
+services:
+    cnn-deploy:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    llm-rag-cli:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    image-preprocessing-cli:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
