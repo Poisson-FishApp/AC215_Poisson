@@ -1,0 +1,1 @@
+{"trainable_parameters": 1677913, "non_trainable_parameters": 747264, "execution_time": 80.50397033294043, "loss": 3.548403739929199, "accuracy": 0.6045050621032715, "model_size": 23728336, "learning_rate": 1e-05, "batch_size": 32, "epochs": 10, "optimizer": "Adam"}

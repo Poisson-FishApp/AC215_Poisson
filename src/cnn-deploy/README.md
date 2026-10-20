@@ -28,7 +28,7 @@ At startup it checks that the model's number of outputs matches the number of cl
 
 ## 1. Deployment Container
 
-**Requires `sa.json` in the `secrets` folder next to the repo folder** (`APCOMP215/secrets/`, not committed): a GCP service account key that can read objects under `gs://poisson-app/models/`. The same key `cnn-training` uses works.
+**Requires `data-service-account.json` in the `secrets` folder next to the repo folder** (`APCOMP215/secrets/`, not committed): a GCP service account key that can read objects under `gs://poisson-app/models/`. The same key `cnn-training` uses works.
 
 **Requires a trained model in the bucket.** Run `cnn-training` first.
 
@@ -45,8 +45,8 @@ The image needs no gcsfuse, OpenCV or extra privileges. TensorFlow 2.21.0 and Ke
 
 ```bash
 docker run --rm \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json \
-  -v "$(cd ../../../secrets && pwd)/sa.json:/secrets/sa.json:ro" \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
+  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
   -v /path/to/fish.jpg:/images/fish.jpg:ro \
   poisson-cnn-deploy python cnn_deploy.py predict /images/fish.jpg
 ```
@@ -57,8 +57,8 @@ Add `--top-k 5` to list more candidates.
 
 ```bash
 docker run --rm -p 8001:8001 \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json \
-  -v "$(cd ../../../secrets && pwd)/sa.json:/secrets/sa.json:ro" \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
+  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
   poisson-cnn-deploy
 ```
 
@@ -110,4 +110,12 @@ docker run --rm -p 8001:8001 \
 - **The class list comes from the training datasets** (Kaggle market fish and Fishnet longline species). It doesn't include common recreational species such as largemouth bass.
 - `api-service` doesn't call this server yet; its `/predict` still returns a placeholder.
 
-`compose.yaml` is Docker's template with the port changed to 8001. It doesn't mount the service account key, so use the `docker run` commands above.
+## 3. Running With Docker Compose
+
+The root [`docker-compose.yml`](../../docker-compose.yml) runs this server as the `cnn-deploy` service, alongside the API and frontend. `api-service` reaches it at `http://cnn-deploy:8001`. From the repo root:
+
+```bash
+docker compose up --build
+```
+
+The compose service reads the same key, `../secrets/data-service-account.json`. To pin a model, uncomment `MODEL_EXPERIMENT` (and optionally `MODEL_NAME`) in its `environment` section.

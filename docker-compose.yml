@@ -5,6 +5,8 @@
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
+#   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
+#                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
 #
 # The pipeline containers are in the "pipelines" profile, so `up` doesn't start them;
 # `run` starts them (and ChromaDB, for llm-rag) on demand.
@@ -107,3 +109,26 @@ services:
             GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
             GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
             GCS_BUCKET_NAME: ${IMAGE_BUCKET_NAME:-poisson-app}
+
+    cnn-training:
+        image: poisson-cnn
+        build: ./src/cnn-training
+        container_name: poisson-cnn-training
+        profiles: ["pipelines"]
+        # Needed for gcsfuse to mount gs://poisson-app/combined at /mnt/data
+        cap_add:
+            - SYS_ADMIN
+        devices:
+            - /dev/fuse
+        volumes:
+            - ../secrets:/secrets:ro
+            # Local copies of each run's outputs (also uploaded to gs://poisson-app/models/)
+            - ./src/cnn-training/experiments:/app/experiments
+            # Sample image grid from --eda
+            - ./src/cnn-training/figs:/app/figs
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            WANDB_SECRETS: /secrets/wandb.txt
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            GCS_DATA_PREFIX: combined
+            DATASET_ROOT: /mnt/data

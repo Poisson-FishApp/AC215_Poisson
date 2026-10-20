@@ -47,7 +47,7 @@ Each run writes one folder locally (`experiments/experiment_<timestamp>/`) and u
 
 **Requires two files in the `secrets` folder next to the repo folder** (`APCOMP215/secrets/`, not committed):
 
-- **`sa.json`**: a GCP service account key that can read `gs://poisson-app/combined` and write objects under `gs://poisson-app/models/`.
+- **`data-service-account.json`**: the GCP service account key that can read `gs://poisson-app/combined` and write objects under `gs://poisson-app/models/`.
 - **`wandb.txt`**: your Weights & Biases API key, on one line.
 
 ### Build
@@ -68,9 +68,9 @@ docker run --rm \
   -e GCS_BUCKET=poisson-app \
   -e GCS_DATA_PREFIX=combined \
   -e DATASET_ROOT=/mnt/data \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/sa.json \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
   -e WANDB_SECRETS=/secrets/wandb.txt \
-  -v "$(cd ../../../secrets && pwd)/sa.json:/secrets/sa.json:ro" \
+  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
   -v "$(cd ../../../secrets && pwd)/wandb.txt:/secrets/wandb.txt:ro" \
   -v "$PWD/experiments:/app/experiments" \
   poisson-cnn python cnn_training.py --phase both
@@ -82,6 +82,54 @@ docker run --rm \
 - **For a quick smoke test**, add `--head-epochs 1 --ft-epochs 1`. A full run on the defaults (15 + 10 epochs) on CPU takes much longer.
 
 You don't need a Python virtual environment on your machine. The container has its own Python and packages.
+
+### Saving logs and plots
+
+`--rm` deletes the container when it finishes, so anything not written to a mounted folder is lost. The script doesn't write a log file itself.
+
+**Console log:** pipe the output to a file in the mounted `experiments` folder. You still see it live:
+
+```bash
+mkdir -p experiments figs
+docker run --rm \
+  --cap-add SYS_ADMIN --device /dev/fuse \
+  -e GCS_BUCKET=poisson-app \
+  -e GCS_DATA_PREFIX=combined \
+  -e DATASET_ROOT=/mnt/data \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
+  -e WANDB_SECRETS=/secrets/wandb.txt \
+  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
+  -v "$(cd ../../../secrets && pwd)/wandb.txt:/secrets/wandb.txt:ro" \
+  -v "$PWD/experiments:/app/experiments" \
+  -v "$PWD/figs:/app/figs" \
+  poisson-cnn python cnn_training.py --phase both --eda 2>&1 | tee "experiments/run_$(date +%Y%m%d_%H%M%S).log"
+```
+
+- **`2>&1`** includes errors and warnings (stderr) in the log, not only normal output.
+- **The log stays on your machine** (`cnn-training/experiments/run_<date>_<time>.log`). It isn't uploaded to the bucket or W&B.
+
+**Plots:**
+
+| Plot | Where to find it |
+|---|---|
+| Training curves (`MobileNetV2_<phase>_train_results.png`) | `experiments/experiment_<timestamp>/` locally, the same folder in `gs://poisson-app/models/`, and the W&B run (`training_curves`) |
+| Confusion matrix | W&B run only (`confusion_matrix`) |
+| Sample image grid (`sample_images.png`, only with `--eda`) | `figs/`, **only if you mount it** with `-v "$PWD/figs:/app/figs"` as above |
+
+**W&B also keeps each phase's console output.** Open the run (`MobileNetV2_head_only` or `MobileNetV2_finetuning`) and go to its **Logs** tab. It covers only the time the run is active (training, evaluation, classification report), not the mount, data loading or upload steps. Runs go to the W&B project **`ac215-poisson`**: `start_run` uses `PROJECT_ID`, so the `WANDB_PROJECT` setting isn't used.
+
+### Running with Docker Compose
+
+The root [`docker-compose.yml`](../../docker-compose.yml) has a `cnn-training` service with the same settings as the `docker run` command above: FUSE access, secrets, and the `experiments` and `figs` folders mounted. It's in the `pipelines` profile, so `docker compose up` doesn't start it. From the repo root (`Poisson/`):
+
+```bash
+docker compose build cnn-training
+docker compose run --rm cnn-training                    # full run: --phase both on the defaults
+docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
+docker compose run --rm cnn-training python cnn_training.py --phase both --eda 2>&1 | tee "src/cnn-training/experiments/run_$(date +%Y%m%d_%H%M%S).log"
+```
+
+The compose service reads the same `data-service-account.json` and `wandb.txt` from `../secrets`.
 
 ### Command-line options
 
@@ -114,23 +162,9 @@ docker run ... poisson-cnn python cnn_training.py --phase finetuning --prev-expe
 | `MODEL_OUTPUT_PREFIX` | `models` | Bucket folder that experiments are uploaded to |
 | `EXPERIMENTS_DIR` | `experiments` | Local output folder |
 | `WANDB_API_KEY` | | W&B key. If unset, it's read from `WANDB_SECRETS`. |
+| `WANDB_PROJECT` | `poisson-fishapp` | Currently unused: runs are logged to the W&B project `ac215-poisson` |
 | `WANDB_SECRETS` | `../../../secrets/wandb.txt` | Path to a file with the W&B key |
 | `SKIP_MOUNT` | `0` | `1` skips the gcsfuse mount, e.g. for a debugging shell: `docker run -it -e SKIP_MOUNT=1 poisson-cnn bash` |
 
-## 2. Running Without Docker
 
-```bash
-uv sync
-uv run python cnn_training.py --phase both
-```
 
-Use `uv run` (or activate `.venv`) rather than conda's `python`, which doesn't have the project's packages. On a Mac, `uv sync` also installs `tensorflow-metal` for the Apple GPU. Point `DATASET_ROOT` at a local copy of the dataset, since the bucket isn't mounted outside the container.
-
-## 3. Troubleshooting
-
-- **`No W&B key: set WANDB_API_KEY or provide a key file via WANDB_SECRETS`**: `wandb.txt` isn't mounted, or `WANDB_SECRETS` doesn't point at it inside the container. Note that `-e WANDB_API_KEY="$WANDB_API_KEY"` passes an empty key if the variable isn't set in your shell.
-- **`DATASET_ROOT '...' not found`**: the mount failed or `DATASET_ROOT` is wrong. Check the gcsfuse lines at the top of the log, the service account's access, and that `DATASET_ROOT=/mnt/data` when mounting `combined`.
-- **`ImportError: libxcb.so.1`** (or another missing `.so`) when importing `cv2`: the image is missing a system library that OpenCV needs. Add it to the `apt-get install` line in the `Dockerfile`.
-- **`can't open file '/app/cnn_training.py'`**: the image is out of date. Rebuild it.
-
-`compose.yaml` and `README.Docker.md` are Docker's unedited templates; use the `docker run` command above.

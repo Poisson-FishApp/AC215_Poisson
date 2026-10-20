@@ -9,6 +9,7 @@
 /images
 /src/cnn-training/secrets
 /src/cnn-training/experiments
+/src/cnn-training/figs
 
 # LLM-RAG
 /src/llm-rag/docker-volumes
