@@ -1,6 +1,7 @@
 # All Poisson containers. Run from the repo root.
 #
-#   docker compose up --build             app: ChromaDB, API (http://localhost:9000), frontend (http://localhost:8080)
+#   docker compose up --build             app: ChromaDB, CNN server (http://localhost:8001), API (http://localhost:9000),
+#                                         frontend (http://localhost:8080)
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
@@ -37,8 +38,29 @@ services:
             - ./src/api-service:/app
         environment:
             ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+            # Where /predict forwards the photo (the cnn-deploy service below)
+            CNN_DEPLOY_URL: http://cnn-deploy:8001
         depends_on:
             - chromadb
+            - cnn-deploy
+
+    cnn-deploy:
+        image: poisson-cnn-deploy
+        build: ./src/cnn-deploy
+        container_name: poisson-cnn-deploy
+        # Downloads the newest trained model from gs://poisson-app/models/ at startup,
+        # then serves POST /predict. Needs the key in ../secrets and a completed
+        # cnn-training run in the bucket.
+        ports:
+            - 8001:8001
+        volumes:
+            - ../secrets:/secrets
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # MODEL_EXPERIMENT: experiment_<timestamp>  # pin a run; default "latest"
+            # MODEL_NAME: MobileNetV2_head_only         # default MobileNetV2_finetuning
 
     chromadb:
         image: chromadb/chroma:latest

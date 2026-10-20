@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
+    "httpx>=0.28.0",              # /predict forwards the photo to cnn-deploy
     "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
     "uvicorn[standard]>=0.34.0",
 ]

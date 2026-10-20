@@ -2,16 +2,16 @@
 
 Endpoints:
 - GET  /health   liveness check
-- POST /predict  identify the fish in a photo (future: CNN from cnn-training)
+- POST /predict  identify the fish in a photo (forwards to the cnn-deploy service)
 - POST /chat     answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
 
-/predict and /chat return placeholder answers for now, in the shapes the
-frontend expects (see src/frontend/api.js), so the two can be connected
-before the models are wired in.
+/chat still returns placeholder answers, in the shape the frontend expects
+(see src/frontend/api.js), until llm-rag is wired in.
 """
 import os
 from typing import Literal
 
+import httpx
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -20,6 +20,9 @@ from pydantic import BaseModel
 ALLOWED_ORIGINS = os.environ.get(
     "ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080"
 ).split(",")
+
+# The cnn-deploy service (src/cnn-deploy), set in the root docker-compose.yml
+CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
 
 app = FastAPI(title="Poisson API")
 
@@ -73,8 +76,23 @@ async def predict(file: UploadFile = File(...)):
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
 
-    # Placeholder until the CNN is connected
-    return Prediction(species="Largemouth bass", confidence=0.92)
+    # Forward the photo to cnn-deploy, which runs the trained CNN
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{CNN_DEPLOY_URL}/predict",
+                files={"file": (file.filename, image, file.content_type)},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
+    if response.status_code == 400:
+        # cnn-deploy couldn't decode the image
+        raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="The fish identifier returned an error")
+
+    # cnn-deploy also returns top_k and model; response_model keeps species + confidence
+    return response.json()
 
 
 @app.post("/chat", response_model=ChatResponse)
