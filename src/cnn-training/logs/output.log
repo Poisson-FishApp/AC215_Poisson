@@ -1,0 +1,83 @@
+/app/.venv/lib/python3.12/site-packages/keras/src/trainers/epoch_iterator.py:74: UserWarning: `shuffle=True` was passed, but will be ignored since the data `x` was provided as a tf.data.Dataset. The Dataset is expected to already be shuffled (via `.shuffle(buffer_size)`).
+  self.data_adapter = data_adapters.get_data_adapter(
+Epoch 1/10
+1270/1270 - 535s - 421ms/step - accuracy: 0.9751 - loss: 0.0772 - val_accuracy: 0.5943 - val_loss: 4.0320
+Epoch 2/10
+1270/1270 - 500s - 394ms/step - accuracy: 0.9856 - loss: 0.0498 - val_accuracy: 0.5875 - val_loss: 4.1285
+Epoch 3/10
+1270/1270 - 506s - 398ms/step - accuracy: 0.9905 - loss: 0.0377 - val_accuracy: 0.5923 - val_loss: 4.3421
+Epoch 4/10
+1270/1270 - 525s - 413ms/step - accuracy: 0.9945 - loss: 0.0273 - val_accuracy: 0.5867 - val_loss: 4.6032
+Epoch 5/10
+1270/1270 - 451s - 355ms/step - accuracy: 0.9949 - loss: 0.0247 - val_accuracy: 0.5774 - val_loss: 4.7960
+Epoch 6/10
+1270/1270 - 404s - 318ms/step - accuracy: 0.9967 - loss: 0.0196 - val_accuracy: 0.5944 - val_loss: 4.4041
+Epoch 7/10
+1270/1270 - 385s - 303ms/step - accuracy: 0.9971 - loss: 0.0174 - val_accuracy: 0.5971 - val_loss: 4.6609
+Epoch 8/10
+1270/1270 - 470s - 370ms/step - accuracy: 0.9980 - loss: 0.0130 - val_accuracy: 0.5911 - val_loss: 4.7602
+Epoch 9/10
+1270/1270 - 545s - 429ms/step - accuracy: 0.9960 - loss: 0.0168 - val_accuracy: 0.5941 - val_loss: 4.5764
+Epoch 10/10
+1270/1270 - 509s - 401ms/step - accuracy: 0.9989 - loss: 0.0085 - val_accuracy: 0.5923 - val_loss: 4.6612
+Training execution time (mins) 80.50397033294043
+264/264 - 770s - 3s/step - accuracy: 0.6045 - loss: 3.5484
+[3.548403739929199, 0.6045050621032715]
+[1m264/264[0m [32m━━━━━━━━━━━━━━━━━━━━[0m[37m[0m [1m40s[0m 150ms/step
+                     precision    recall  f1-score   support
+
+           albacore       0.38      0.65      0.48       999
+        bigeye_tuna       0.27      0.12      0.16       996
+    black_sea_sprat       0.95      0.97      0.96       160
+        blue_marlin       0.20      0.13      0.16       114
+            escolar       0.09      0.07      0.08        71
+    gilt_head_bream       0.97      0.99      0.98       180
+    great_barracuda       0.12      0.08      0.10        24
+     horse_mackerel       0.99      0.99      0.99       140
+          mahi_mahi       0.69      0.56      0.62       651
+           non_fish       0.65      0.94      0.77       997
+            oilfish       0.74      0.85      0.79        73
+               opah       0.93      0.82      0.87       278
+         red_mullet       0.97      0.97      0.97       160
+      red_sea_bream       1.00      0.97      0.99       160
+           sea_bass       0.99      0.94      0.96       160
+              shark       0.26      0.17      0.20       119
+shortbill_spearfish       0.96      0.77      0.85       289
+             shrimp       0.97      1.00      0.98       160
+      skipjack_tuna       0.90      0.71      0.79       981
+     striped_marlin       0.29      0.13      0.18       244
+ striped_red_mullet       0.95      0.96      0.96       140
+          swordfish       0.16      0.07      0.10       145
+              trout       0.99      0.96      0.97       136
+              wahoo       0.13      0.18      0.15        61
+     yellowfin_tuna       0.33      0.38      0.35       997
+
+           accuracy                           0.60      8435
+          macro avg       0.64      0.62      0.62      8435
+       weighted avg       0.60      0.60      0.59      8435
+
+Accuracy for albacore: 0.6466
+Accuracy for bigeye_tuna: 0.1175
+Accuracy for black_sea_sprat: 0.9750
+Accuracy for blue_marlin: 0.1316
+Accuracy for escolar: 0.0704
+Accuracy for gilt_head_bream: 0.9944
+Accuracy for great_barracuda: 0.0833
+Accuracy for horse_mackerel: 0.9857
+Accuracy for mahi_mahi: 0.5637
+Accuracy for non_fish: 0.9378
+Accuracy for oilfish: 0.8493
+Accuracy for opah: 0.8165
+Accuracy for red_mullet: 0.9750
+Accuracy for red_sea_bream: 0.9750
+Accuracy for sea_bass: 0.9437
+Accuracy for shark: 0.1681
+Accuracy for shortbill_spearfish: 0.7682
+Accuracy for shrimp: 1.0000
+Accuracy for skipjack_tuna: 0.7064
+Accuracy for striped_marlin: 0.1311
+Accuracy for striped_red_mullet: 0.9643
+Accuracy for swordfish: 0.0690
+Accuracy for trout: 0.9559
+Accuracy for wahoo: 0.1803
+Accuracy for yellowfin_tuna: 0.3751

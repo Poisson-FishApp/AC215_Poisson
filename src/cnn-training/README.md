@@ -166,5 +166,78 @@ docker run ... poisson-cnn python cnn_training.py --phase finetuning --prev-expe
 | `WANDB_SECRETS` | `../../../secrets/wandb.txt` | Path to a file with the W&B key |
 | `SKIP_MOUNT` | `0` | `1` skips the gcsfuse mount, e.g. for a debugging shell: `docker run -it -e SKIP_MOUNT=1 poisson-cnn bash` |
 
+## 2. Training Run: `experiment_1792467904`
+
+The first full training run, on the defaults (`--phase both`: 15 head epochs, then 10 fine-tuning epochs) on CPU in Docker. Its fine-tuned model is the one [`cnn-deploy`](../cnn-deploy/README.md) currently serves.
+
+### Logs
+
+| File | Contents |
+|---|---|
+| [`logs/output.log`](logs/output.log) | Console output of the **fine-tuning** phase, from the W&B run `MobileNetV2_finetuning` (Files tab): per-epoch loss and accuracy, test evaluation, and the per-class classification report |
+| [`logs/media_images_training_curves_10_bcad375aac26f77e3a6e.png`](logs/media_images_training_curves_10_bcad375aac26f77e3a6e.png) | Fine-tuning loss and accuracy curves, from the same W&B run |
+
+The head phase's per-epoch numbers below come from `MobileNetV2_head_only_train_history.json` and `MobileNetV2_head_only_model_metrics.json` in `gs://poisson-app/models/experiment_1792467904/`. The run's full settings and split sizes are in `data_details.json` in the same folder.
+
+**Data:** 25 classes; 40,612 train, 8,580 val and 8,435 test images.
+
+### Results
+
+| Phase | Epochs | Time (CPU) | Final train accuracy | Best val accuracy | Final val accuracy | Test accuracy | Test loss |
+|---|---|---|---|---|---|---|---|
+| Head only | 15 | 124 min | 96.0% | 60.3% (epoch 5) | 58.3% | **59.5%** | 3.05 |
+| Fine-tuning | 10 | 81 min | 99.9% | 59.7% (epoch 7) | 59.2% | **60.5%** | 3.55 |
+
+Per-class test accuracy (recall), from `logs/output.log`:
+
+| Group | Classes (test images) | Recall |
+|---|---|---|
+| Kaggle market fish | black_sea_sprat (160), gilt_head_bream (180), horse_mackerel (140), red_mullet (160), red_sea_bream (160), sea_bass (160), shrimp (160), striped_red_mullet (140), trout (136) | 94-100% |
+| Fishnet, distinctive | non_fish (997), oilfish (73), opah (278), shortbill_spearfish (289), skipjack_tuna (981) | 71-94% |
+| Fishnet, tunas | albacore (999), yellowfin_tuna (997), bigeye_tuna (996) | 65%, 38%, 12% |
+| Fishnet, mahi-mahi | mahi_mahi (651) | 56% |
+| Fishnet, rare or similar-looking | wahoo (61), shark (119), blue_marlin (114), striped_marlin (244), great_barracuda (24), escolar (71), swordfish (145) | 7-18% |
+
+### Rationale for the current setup
+
+- **MobileNetV2 with ImageNet weights:** a small network (the saved fine-tuned model is 24 MB) that runs fast enough on CPU to serve predictions in `cnn-deploy`. Transfer learning from ImageNet features suits a dataset of about 40k images, which is too small to train a CNN from scratch.
+- **Head first, then fine-tuning:** the new classifier head starts with random weights. Training it on a frozen base first stops its large early gradients from overwriting the pretrained features. Fine-tuning then adapts the top 30 base layers (`--unfreeze-last 30`) at a 100x lower learning rate (1e-5 against 1e-3) so the pretrained weights change only slightly.
+- **BatchNorm layers stay frozen during fine-tuning:** with batches of 32, updating BatchNorm statistics would replace ImageNet's stable running averages with noisy per-batch estimates.
+- **Small head (pooling -> Dense 128 -> softmax):** keeps the number of new parameters low (167k trainable in the head phase) to limit overfitting.
+- **`resize_with_pad` to 224x224:** fish are long and thin, and the crops come in very different aspect ratios. Padding keeps body proportions, which help tell species apart, instead of stretching them.
+- **Adam, categorical cross-entropy, batch size 32:** standard defaults for multi-class transfer learning, chosen as a baseline before tuning.
+- **15 + 10 epochs:** starting values for a first full run, to see where validation performance levels off. The logs show it levels off almost immediately (see below).
+- **Separate W&B runs and bucket uploads per phase:** each phase can be compared and served on its own, and a crash in fine-tuning doesn't lose the head model.
+
+### What the logs show
+
+- **The model overfits from the first epoch.** In the head phase, validation loss is lowest after epoch 1 (1.73) and rises every few epochs to 3.98 by epoch 15, while training loss keeps falling. Validation accuracy stays at 57-60% throughout. In fine-tuning, training accuracy climbs from 97.5% to 99.9% while validation loss rises from 4.03 to 4.66 (see the curve PNG).
+- **Fine-tuning added almost nothing:** +1 point of test accuracy for 81 more minutes of training. The model saved is the last epoch's, not the best one, because there's no early stopping or checkpointing.
+- **The large gap from epoch 1 (75% train against 59% val) points at the data, not only the number of epochs.** Fishnet's train split has many near-identical video frames from the same catch event, while val and test hold whole catch events the model has never seen (see [`image-preprocessing`](../image-preprocessing/README.md)). Training accuracy rewards memorising catch events; validation measures generalising to new ones.
+- **Kaggle classes score 94-100%, but that's optimistic.** They are sharp photos on a blue tray, easy to tell apart from Fishnet's blurry deck-camera frames, and each class's test set comes from only 7-8 source photos.
+- **The three tunas get confused with each other.** Albacore has 65% recall at 38% precision, so many bigeye (12% recall) and yellowfin (38%) are predicted as albacore. These species look alike in low-resolution deck footage.
+- **Rare classes are mostly missed.** The seven classes with 24-244 test images have 7-18% recall.
+- **The model over-predicts `non_fish`:** 94% recall but 65% precision, so about a third of `non_fish` predictions are actually fish. This matches `cnn-deploy` labelling a clear mahi-mahi photo `non_fish`.
+- **Training is slow on CPU:** 300-430 ms per step, about 8 minutes per epoch and 3.4 hours in total. Test evaluation took 13 minutes because images are read through the gcsfuse mount without caching.
+- The `shuffle=True was passed, but will be ignored` warning at the top of the log is harmless: the training dataset is already shuffled in `_create_tf_data`.
+
+### Next steps
+
+In rough order of expected impact for the effort:
+
+1. **Early stopping and best-model checkpointing** on `val_loss` (`keras.callbacks.EarlyStopping(restore_best_weights=True)`). The head phase would stop after a few epochs, saving most of the 3.4 hours and keeping the best model instead of the last.
+2. **Regularisation:**
+   - Data augmentation (random flips, small rotations, zoom/crop, brightness and contrast) as Keras preprocessing layers, active only during training.
+   - The `Dropout` line already in `build_mobilenet_model` (commented out).
+   - Label smoothing in the loss.
+3. **Use MobileNetV2's own input scaling.** The pretrained weights expect pixels in [-1, 1] (`keras.applications.mobilenet_v2.preprocess_input`), but the pipeline uses [0, 1]. **If you change this, change `cnn-deploy`'s `preprocess` too**, or predictions will be wrong.
+4. **Class imbalance and rare classes:**
+   - Class weights in `model.fit`, so the 24-244-image classes count for more.
+   - Or merge or drop classes whose test sets are too small to measure: great_barracuda (24 test images), wahoo (61), escolar (71).
+5. **Tuna confusion:** check the W&B confusion matrix to see which pairs are confused. Higher input resolution or a larger base network (e.g. EfficientNet) could help with fine detail. If regulations treat the tunas alike, a single `tuna` class is another option.
+6. **Fine-tune more, or not at all.** With only the top 30 layers unfrozen, fine-tuning barely moved the result. Either unfreeze more (`--unfreeze-last 0`) together with augmentation and early stopping, or skip it until the head stops overfitting.
+7. **Close the gap to real user photos.** Training crops are single fish; the app receives photos of anglers holding fish. Add photos of that kind, and consider cropping to the fish (a detector) before classifying.
+8. **Speed:** `.cache()` the validation and test datasets (or copy the data locally first) to stop rereading through gcsfuse, and train on a GPU (e.g. Vertex AI) for faster iteration.
+
 
 

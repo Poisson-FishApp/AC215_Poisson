@@ -27,3 +27,4 @@ __pycache__
 /src/image-preprocessing/data/processed/combined/
 /src/image-preprocessing/data/processed/fishnet/
 /src/image-preprocessing/data/processed/large-scale-fish/
+/src/cnn-deploy/experiments
