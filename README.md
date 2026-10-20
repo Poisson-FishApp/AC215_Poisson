@@ -25,11 +25,11 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 | Component | Folder | Status |
 |---|---|---|
 | Web app | `src/frontend` | Working UI: photo upload or skip → chat with sources. Calls the API service. |
-| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat` and `/health`. **Returns placeholder answers**: not yet connected to the CNN or the RAG pipeline. |
+| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat` and `/health`. `/predict` forwards the photo to `cnn-deploy`. **`/chat` returns placeholder answers**: not yet connected to the RAG pipeline. |
 | Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions from the command line with state filtering and citations. |
 | Image data pipeline | `src/image-preprocessing` | Working: builds the training dataset (25 classes, 57,627 crops), uploaded to GCS and versioned with DVC (`dataset_v2`). |
-| CNN training | `src/cnn-training` | Notebook: MobileNetV2 transfer learning on `dataset_v2`, tracked with Weights & Biases. Not yet containerized. |
-| Model deployment | `src/cnn-deployment` | Empty placeholder |
+| CNN training | `src/cnn-training` | Working container: MobileNetV2 transfer learning (head, then fine-tuning) on the dataset in `gs://poisson-app/combined`, tracked with Weights & Biases. Uploads each run to `gs://poisson-app/models/`. First full run: **60.5% test accuracy**, overfitting; next steps in its README. |
+| Model deployment | `src/cnn-deploy` | Working container: loads the newest trained model from the bucket and serves `POST /predict` for the API service. |
 | Cloud deployment | `src/deployment` | Empty placeholder |
 
 **Known gap:** the CNN's classes come from the training datasets (Kaggle market fish and Fishnet longline-vessel species such as tunas, marlins and mahi-mahi). They don't yet include common recreational species such as largemouth bass, which the regulation documents cover.
@@ -42,13 +42,21 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
                       └─────────┬──────────┘
                                 │ POST /predict (photo)   POST /chat (question)
                       ┌─────────▼──────────┐
-                      │ api-service :9000  │  FastAPI (placeholder answers for now)
+                      │ api-service :9000  │  FastAPI (/chat placeholder answers for now)
                       └───┬────────────┬───┘
-            (to connect)  │            │  (to connect)
-               ┌──────────▼──┐   ┌─────▼─────────────────────────────┐
-               │ CNN model   │   │ ChromaDB :8000 + Gemini (llm-rag) │
-               └──────▲──────┘   └─────▲─────────────────────────────┘
-                      │ trained on     │ loaded by
+                /predict  │            │  (to connect)
+           ┌──────────────▼───────┐  ┌─▼─────────────────────────────────┐
+           │ cnn-deploy :8001     │  │ ChromaDB :8000 + Gemini (llm-rag) │
+           │ MobileNetV2 server   │  └─▲─────────────────────────────────┘
+           └──────────▲───────────┘    │ loaded by
+                      │ model from     │
+                      │ gs://poisson-  │
+                      │ app/models/    │
+           ┌──────────┴───────────┐    │
+           │ cnn-training         │    │
+           │ MobileNetV2 + W&B    │    │
+           └──────────▲───────────┘    │
+                      │ trained on     │
        ┌──────────────┴───────┐  ┌─────┴──────────────────────────────┐
        │ image-preprocessing  │  │ llm-rag pipeline                   │
        │ Kaggle + Fishnet →   │  │ eCFR + state docs → chunks →       │
@@ -57,7 +65,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
        └──────────────────────┘  └────────────────────────────────────┘
 ```
 
-The two data pipelines run on demand. The frontend, API service and ChromaDB are the long-running app.
+The data pipelines and CNN training run on demand. The frontend, API service, CNN server (`cnn-deploy`) and ChromaDB are the long-running app.
 
 ## Repository structure
 
@@ -72,8 +80,9 @@ Poisson/
     │                           #   docs.dvc (versioned documents)
     ├── image-preprocessing/    # image dataset pipeline: cli.py, datasets.py,
     │                           #   data/processed/combined.dvc (versioned dataset)
-    ├── cnn-training/           # poisson_cnn.ipynb
-    ├── cnn-deployment/         # placeholder
+    ├── cnn-training/           # training container: cnn_training.py, logs/ (training run logs),
+    │                           #   poisson_cnn.ipynb (original notebook)
+    ├── cnn-deploy/             # CNN prediction server: cnn_deploy.py
     └── deployment/             # placeholder
 ```
 
@@ -84,7 +93,7 @@ Each service folder has its own `Dockerfile`, dependencies (`pyproject.toml` + `
 ### Prerequisites
 
 - **Docker Desktop** (or Docker Engine) with Compose v2: `docker compose version` should work.
-- **Access to the GCP project `ac215-poisson`** and its buckets, for the data pipelines. The app itself (frontend + API) runs without GCP for now.
+- **Access to the GCP project `ac215-poisson`** and its buckets, for the data pipelines and CNN training. The app needs it too: `cnn-deploy` downloads the trained model from `gs://poisson-app/models/` at startup.
 - **On Windows:** run the commands in Git Bash. The `docker-shell.sh` scripts handle Git Bash's path conversion; when typing `docker` commands that contain container paths yourself, put `MSYS_NO_PATHCONV=1` in front.
 - **Keep the repo out of iCloud-synced folders** (Desktop/Documents on a Mac): Docker can't read files iCloud has offloaded.
 
@@ -97,10 +106,11 @@ parent-folder/
 ├── Poisson/                       # this repo
 └── secrets/
     ├── llm-service-account.json   # llm-rag: Vertex AI (Gemini) + read/write gs://rag-regulation-docs
-    └── data-service-account.json  # image-preprocessing: read/write gs://poisson-app
+    ├── data-service-account.json  # image-preprocessing, cnn-training, cnn-deploy: read/write gs://poisson-app
+    └── wandb.txt                  # cnn-training: Weights & Biases API key, on one line
 ```
 
-Ask a project owner for the keys. Other secrets (e.g. the Weights & Biases key for the notebook) also belong outside the repo.
+Ask a project owner for the keys.
 
 ## Running the app
 
@@ -116,9 +126,12 @@ This builds and starts:
 |---|---|---|
 | `frontend` | http://localhost:8080 | Open this in a browser |
 | `api-service` | http://localhost:9000 | Interactive docs at http://localhost:9000/docs, health check at `/health` |
+| `cnn-deploy` | http://localhost:8001 | CNN prediction server that `api-service`'s `/predict` forwards to. Needs `data-service-account.json` and a trained model in `gs://poisson-app/models/` |
 | `chromadb` | http://localhost:8000 | Vector database, data in `src/llm-rag/docker-volumes/chromadb` |
 
-The frontend and API folders are mounted into their containers. Frontend edits show up on page reload, and API code edits restart the server automatically.
+The frontend and API folders are mounted into their containers. Frontend edits show up on page reload, and API code edits restart the server automatically. `cnn-deploy` isn't mounted: rebuild it (`docker compose up --build`) after changing its code.
+
+`cnn-deploy` downloads and loads the model after it starts, which takes a little while. Until `curl localhost:8001/health` answers, photo uploads return "The fish identifier is not available right now" (`503`).
 
 Stop with Ctrl+C, or from another terminal:
 
@@ -154,7 +167,21 @@ sh src/image-preprocessing/docker-shell.sh --pipeline
 
 Same as `docker compose run --rm image-preprocessing-cli` running `python cli.py --pipeline`: download → manifest → crop → audit → combine → upload to `gs://poisson-app/combined/`.
 
-Both pipeline containers mount the whole repo at `/poisson`, so DVC inside them can find `.git`. See each folder's README for every step and option.
+**CNN training** (`src/cnn-training`, needs `data-service-account.json` and `wandb.txt`):
+
+```bash
+docker compose run --rm cnn-training
+```
+
+Unlike the other two, this runs training directly instead of opening a shell: head, then fine-tuning, on the defaults (15 + 10 epochs, about 3.5 hours on CPU). It mounts `gs://poisson-app/combined` with gcsfuse, logs each phase to Weights & Biases, and uploads the models to `gs://poisson-app/models/experiment_<timestamp>/`, where `cnn-deploy` picks up the newest one. Add arguments to override the defaults, e.g. a quick smoke test:
+
+```bash
+docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
+```
+
+Local copies of each run's outputs go to `src/cnn-training/experiments/`. See its README for every option and for saving the console log.
+
+The llm-rag and image pipeline containers mount the whole repo at `/poisson`, so DVC inside them can find `.git`. See each folder's README for every step and option.
 
 ## Configuration
 
@@ -162,16 +189,18 @@ Settings live in `docker-compose.yml`. The project and bucket names can be overr
 
 | Variable | Default | Used by |
 |---|---|---|
-| `GCP_PROJECT` | `ac215-poisson` | llm-rag, image-preprocessing |
+| `GCP_PROJECT` | `ac215-poisson` | llm-rag, image-preprocessing, cnn-deploy |
 | `RAG_BUCKET_NAME` | `rag-regulation-docs` | llm-rag (mounted with gcsfuse) |
-| `IMAGE_BUCKET_NAME` | `poisson-app` | image-preprocessing (upload target) |
+| `IMAGE_BUCKET_NAME` | `poisson-app` | image-preprocessing (upload target), cnn-training (dataset mounted with gcsfuse, models uploaded), cnn-deploy (models downloaded) |
 
 Set directly in `docker-compose.yml`:
 
 | Setting | Value |
 |---|---|
-| `GOOGLE_APPLICATION_CREDENTIALS` | `/secrets/llm-service-account.json` (llm-rag), `/secrets/data-service-account.json` (image-preprocessing) |
+| `GOOGLE_APPLICATION_CREDENTIALS` | `/secrets/llm-service-account.json` (llm-rag), `/secrets/data-service-account.json` (image-preprocessing, cnn-training, cnn-deploy) |
 | `ALLOWED_ORIGINS` (api-service) | `http://localhost:8080,http://127.0.0.1:8080`: browser origins allowed to call the API (CORS) |
+| `CNN_DEPLOY_URL` (api-service) | `http://cnn-deploy:8001`: where `/predict` forwards the photo |
+| `MODEL_EXPERIMENT`, `MODEL_NAME` (cnn-deploy) | Commented out, so the newest `experiment_*` and `MobileNetV2_finetuning` are served. Uncomment to pin a model. |
 
 Model settings (Gemini models, embedding size, chunk sizes, which Title 50 Parts to download) are constants at the top of the relevant files in `src/llm-rag`; see its README.
 
@@ -181,6 +210,7 @@ Model settings (Gemini models, embedding size, chunk sizes, which Title 50 Parts
 |---|---|
 | `gs://poisson-app/combined/` | Latest processed image dataset: `images/{train,val,test}/<class>/`, `manifest.csv`, `labels.json` |
 | `gs://poisson-app/dvc_store/` | DVC versions of the image dataset |
+| `gs://poisson-app/models/experiment_<timestamp>/` | Trained CNNs, one folder per `cnn-training` run: `MobileNetV2_{head_only,finetuning}.keras`, `labels.json`, metrics, training curves, `data_details.json` |
 | `gs://rag-regulation-docs/docs/` | Latest regulation documents: `title50/`, `regional_regulations/` (with `manifest.csv`) |
 | `gs://rag-regulation-docs/dvc_store/` | DVC versions of the regulation documents |
 
@@ -218,10 +248,10 @@ The ChromaDB index (`src/llm-rag/docker-volumes/`) and the chunk/embedding files
 | Endpoint | Request | Response |
 |---|---|---|
 | `GET /health` | | `{"status": "ok"}` |
-| `POST /predict` | form data, field `file`: the photo | `{"species", "confidence"}` |
+| `POST /predict` | form data, field `file`: the photo | `{"species", "confidence"}`, from `cnn-deploy`. `400` for an unreadable image, `503` if `cnn-deploy` isn't available |
 | `POST /chat` | JSON `{"message", "species", "history"}` (`message: null` = first answer after a photo) | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `answer` cites sources as `[1]`, `[2]`, ... |
 
-Next steps: back `/predict` with the trained CNN and `/chat` with the llm-rag retrieval and prompt.
+Next steps: back `/chat` with the llm-rag retrieval and prompt.
 
 **`src/llm-rag`**: [README](src/llm-rag/README.md). Downloads regulations into the GCS bucket (Markdown, with headings and tables kept), versions them with DVC, and splits them into section- and table-aware chunks, each starting with `State – Title`. It embeds them with `gemini-embedding-001` (256 dimensions, `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` task types) into ChromaDB. `--chat` searches only the state named in the question plus federal rules, and answers with `gemini-3.1-flash-lite`, citing numbered sources.
 
@@ -232,9 +262,17 @@ Next steps: back `/predict` with the trained CNN and `/chat` with the llm-rag re
 - merges into one folder per class, ready for `ImageFolder`
 - uploads to GCS and versions with DVC
 
-**`src/cnn-training`**: `poisson_cnn.ipynb` fetches `dataset_v2` with `dvc get`, then fine-tunes MobileNetV2 (ImageNet weights) in TensorFlow/Keras: first the classifier head only, then the full network. Runs are logged to Weights & Biases.
+**`src/cnn-training`**: [README](src/cnn-training/README.md). `cnn_training.py` trains MobileNetV2 (ImageNet weights) in TensorFlow/Keras on the dataset mounted from `gs://poisson-app/combined`:
+- images padded (not stretched) to 224x224 and scaled to [0, 1]
+- head only first (frozen base), then fine-tuning of the top 30 base layers at a 100x lower learning rate, with BatchNorm frozen
+- each phase evaluated on test and logged to Weights & Biases (curves, confusion matrix, per-class accuracy, model artifact)
+- each run uploaded to `gs://poisson-app/models/experiment_<timestamp>/`
 
-**`src/cnn-deployment`, `src/deployment`**: placeholders for model serving and GCP infrastructure.
+The first full run (`experiment_1792467904`, logs in `src/cnn-training/logs/`) reached 59.5% test accuracy after the head phase and 60.5% after fine-tuning. It overfits from the first epoch: training accuracy reached 99.9% while validation stayed around 59%. Kaggle classes score 94-100%, but tunas and rare Fishnet classes score poorly, and `non_fish` is over-predicted. The README explains the training setup and lists next steps (early stopping, augmentation, class weights, MobileNetV2's own input scaling). `poisson_cnn.ipynb` is the original notebook version.
+
+**`src/cnn-deploy`**: [README](src/cnn-deploy/README.md). FastAPI server on port 8001. At startup it downloads `<MODEL_NAME>.keras` and `labels.json` from the newest `experiment_*` folder in `gs://poisson-app/models/` (or the one pinned with `MODEL_EXPERIMENT`). It preprocesses each photo exactly like training (JPEG, PNG and iPhone HEIC accepted) and returns `{"species", "confidence", "top_k", "model"}`; `api-service` passes on `species` and `confidence`. It also runs as a one-off command-line prediction: `python cnn_deploy.py predict <image>`.
+
+**`src/deployment`**: placeholder for GCP infrastructure.
 
 ## Testing
 
@@ -252,9 +290,10 @@ The other services have no automated tests yet. The image pipeline has a built-i
 
 ## Troubleshooting
 
-- **"port is already allocated"** on 8080, 9000 or 8000: another container (e.g. one started with an older `docker run` command) is using the port. Find it with `docker ps` and stop it with `docker stop <name>`.
+- **"port is already allocated"** on 8080, 9000, 8001 or 8000: another container (e.g. one started with an older `docker run` command) is using the port. Find it with `docker ps` and stop it with `docker stop <name>`.
 - **"container name ... is already in use"**: a container left over from the old per-folder compose files has the same name. Remove it with `docker rm <name>`; data in `src/llm-rag/docker-volumes` is not affected.
 - **The chat says "Sorry, something went wrong"**: the API isn't running, or the page wasn't opened at http://localhost:8080 (the only origin the API allows). The browser's developer console shows the exact error.
+- **Photo upload says "The fish identifier is not available right now"**: `cnn-deploy` is still loading the model, or it stopped. Check `docker compose logs cnn-deploy`. A missing `data-service-account.json`, or no trained model in `gs://poisson-app/models/`, stops it at startup.
 - **`ERROR: could not mount gs://rag-regulation-docs/docs`** in the llm-rag container: the key file is missing from `../secrets`, or it can't access the bucket.
 - **`$'\r': command not found`** when running a `.sh` script: the file has Windows line endings. Fix with `sed -i 's/\r$//' <script>`; the `.gitattributes` files keep fresh checkouts correct.
 
