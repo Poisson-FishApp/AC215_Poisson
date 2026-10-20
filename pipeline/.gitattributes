@@ -1,0 +1,2 @@
+# check.sh runs inside a Linux container; CRLF line endings break sh
+*.sh text eol=lf

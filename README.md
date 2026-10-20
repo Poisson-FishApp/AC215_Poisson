@@ -24,7 +24,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 | Component | Folder | Status |
 |---|---|---|
-| Web app | `src/frontend` | Working UI: photo upload or skip → chat with sources. Calls the API service. |
+| Web app | `src/frontend` | Working UI: photo upload or skip → chat with RAG. Calls the API service with placeholder functionality. |
 | API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat` and `/health`. `/predict` forwards the photo to `cnn-deploy`. **`/chat` returns placeholder answers**: not yet connected to the RAG pipeline. |
 | Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions from the command line with state filtering and citations. |
 | Image data pipeline | `src/image-preprocessing` | Working: builds the training dataset (25 classes, 57,627 crops), uploaded to GCS and versioned with DVC (`dataset_v2`). |

@@ -63,6 +63,12 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             # MODEL_EXPERIMENT: experiment_<timestamp>  # pin a run; default "latest"
             # MODEL_NAME: MobileNetV2_head_only         # default MobileNetV2_finetuning
+        depends_on:
+            # In the end-to-end pipeline, wait for training so the newest model is served.
+            # Ignored by a plain `docker compose up` (that service isn't active there).
+            pipeline-cnn-training:
+                condition: service_completed_successfully
+                required: false
 
     chromadb:
         image: chromadb/chroma:latest
@@ -132,3 +138,39 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             GCS_DATA_PREFIX: combined
             DATASET_ROOT: /mnt/data
+
+    # ------------------------------------------------- end-to-end pipeline
+    # One command runs everything start to finish:
+    #   docker compose --profile pipeline up --build --exit-code-from pipeline-check
+    # 1. pipeline-rag:          rebuild the RAG index (chunk -> embed -> load ChromaDB)
+    # 2. pipeline-cnn-training: quick CNN training on dataset_v2 (1 head + 1 fine-tune epoch),
+    #                           model uploaded to gs://poisson-app/models/
+    # 3. cnn-deploy + api-service start after training, serving the new model
+    # 4. pipeline-check:        sends pipeline/sample_input through the API, saves pipeline/output/
+    # Each step writes its log to pipeline/logs/. See pipeline/README.md.
+    pipeline-rag:
+        extends: llm-rag-cli
+        container_name: poisson-pipeline-rag
+        profiles: ["pipeline"]
+        command: ["bash", "-c", "set -o pipefail; mkdir -p /poisson/pipeline/logs; { echo \"[$$(date -u)] pipeline-rag: start\"; python cli.py --pipeline; echo \"[$$(date -u)] pipeline-rag: done\"; } 2>&1 | tee /poisson/pipeline/logs/01_rag.log"]
+
+    pipeline-cnn-training:
+        extends: cnn-training
+        container_name: poisson-pipeline-cnn-training
+        profiles: ["pipeline"]
+        volumes:
+            - ./pipeline/logs:/logs
+        command: ["bash", "-c", "set -o pipefail; { echo \"[$$(date -u)] pipeline-cnn-training: start\"; python cnn_training.py --phase both --head-epochs 1 --ft-epochs 1; echo \"[$$(date -u)] pipeline-cnn-training: done\"; } 2>&1 | tee /logs/02_cnn_training.log"]
+        depends_on:
+            pipeline-rag:
+                condition: service_completed_successfully
+
+    pipeline-check:
+        image: curlimages/curl:8.10.1
+        container_name: poisson-pipeline-check
+        profiles: ["pipeline"]
+        entrypoint: ["sh", "/pipeline/check.sh"]
+        volumes:
+            - ./pipeline:/pipeline
+        depends_on:
+            - api-service

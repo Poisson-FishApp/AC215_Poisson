@@ -1,0 +1,10 @@
+[2026-10-20 21:01:44 UTC] Pipeline check: sending sample input through http://api-service:9000
+[2026-10-20 21:01:44 UTC] Waiting for the API and the CNN server to be ready
+[2026-10-20 21:02:01 UTC] Ready after 15 s
+[2026-10-20 21:02:01 UTC] POST /predict with mahi_mahi.jpg (true species: mahi_mahi)
+[2026-10-20 21:02:02 UTC] Response: {"species":"non_fish","confidence":0.9932291507720947}
+[2026-10-20 21:02:02 UTC] POST /chat (first answer for species 'non_fish')
+[2026-10-20 21:02:02 UTC] Response: {"answer":"Species identified: non_fish\n\nRegulations (placeholder from the API): once Poisson is connected, the size limits, bag limits and seasons for non_fish will appear here, with sources [1].\n\nWhich state are you fishing in?","sources":[{"state":"Example","title":"Placeholder regulation document","section":"Size and bag limits","link":"https://www.ecfr.gov/current/title-50"}]}
+[2026-10-20 21:02:02 UTC] POST /chat with question: What is the bag limit for non_fish in the Gulf?
+[2026-10-20 21:02:02 UTC] Response: {"answer":"(Placeholder answer from the API about non_fish) You asked: \"What is the bag limit for non_fish in the Gulf?\". Once Poisson is connected, the answer will come from the fishing regulation documents, with sources [1].","sources":[{"state":"Example","title":"Placeholder regulation document","section":"Size and bag limits","link":"https://www.ecfr.gov/current/title-50"}]}
+[2026-10-20 21:02:02 UTC] PASSED: outputs written to pipeline/output/
