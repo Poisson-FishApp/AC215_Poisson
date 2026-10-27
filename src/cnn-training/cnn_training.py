@@ -56,6 +56,9 @@ BUCKET = "poisson-app"
 MODEL_OUTPUT_PREFIX = os.environ.get("MODEL_OUTPUT_PREFIX", "models")  # new folder for experiments
 DATA_DIR = os.environ.get("DATA_DIR", "/mnt/data") # where gcsfuse mounts the bucket
 DATASET_ROOT = os.environ.get("DATASET_ROOT", os.path.join(DATA_DIR, "combined"))
+# With --use-gcsfuse false: a local copy of the dataset (labels.json, manifest.csv, images/),
+# bind-mounted from src/cnn-training/data, so images aren't read from the bucket on every run
+LOCAL_DATA_DIR = os.environ.get("LOCAL_DATA_DIR", "/app/data")
 
 EXPERIMENTS_DIR = os.environ.get("EXPERIMENTS_DIR", "experiments")
 
@@ -284,8 +287,23 @@ def evaluate_save_model(model, test_data, model_train_history, execution_time, l
   return evaluation_results, metrics
 
 # -- PIPELINE --------------------------------------------
+def select_data_source(args):
+   """
+   Point DATASET_ROOT at the gcsfuse mount (default) or at the local copy (--use-gcsfuse false).
+   entrypoint.sh reads the same flag and skips the mount.
+   """
+   global DATASET_ROOT
+   if args.use_gcsfuse == "false":
+      DATASET_ROOT = LOCAL_DATA_DIR
+   print(f"Reading the dataset from {DATASET_ROOT} ({'gcsfuse mount' if args.use_gcsfuse == 'true' else 'local copy'})")
+
 def _get_metadata():
-   if not os.path.isdir(DATASET_ROOT):
+   if not os.path.isdir(DATASET_ROOT) or not os.path.exists(os.path.join(DATASET_ROOT, "labels.json")):
+      if DATASET_ROOT == LOCAL_DATA_DIR:
+         raise FileNotFoundError(
+            f"No dataset at '{LOCAL_DATA_DIR}' (--use-gcsfuse false). Download gs://{BUCKET}/combined into "
+            "src/cnn-training/data/ (see the README) and mount it at LOCAL_DATA_DIR."
+         )
       raise FileNotFoundError(
          f"DATASET_ROOT '{DATASET_ROOT}' not found. Is the bucket mounted at DATA_DIR='{DATA_DIR}'? "
          "Check GCS_BUCKET, credentials, and DATASET_ROOT."
@@ -430,6 +448,7 @@ def load_data(args):
    data_details = dict(
       bucket=BUCKET,
       dataset_root=DATASET_ROOT,
+      data_source="gcsfuse" if args.use_gcsfuse == "true" else "local",
       num_classes=num_classes,
       class_to_idx=labels["class_to_idx"],
       split_sizes={k: len(v) for k, v in data_list.items()},
@@ -654,6 +673,10 @@ def parse_args():
                  help="with --phase finetuning: experiment folder name under "
                       f"gs://{BUCKET}/{MODEL_OUTPUT_PREFIX}/ containing the trained head")
   p.add_argument("--eda", action="store_true", help="compute dataset metrics + sample image grid")
+  # entrypoint.sh also reads this flag (to skip the mount), so keep its name and values in sync there
+  p.add_argument("--use-gcsfuse", type=str.lower, choices=["true", "false"], default="true",
+                 help="true: read the dataset from the gcsfuse mount of the bucket; "
+                      "false: read the local copy at LOCAL_DATA_DIR (no bucket reads for images)")
   return p.parse_args()
 
 
@@ -663,6 +686,7 @@ def main():
       raise SystemExit("--phase finetuning needs --prev-experiment <experiment folder name>")
 
    setup_wandb()
+   select_data_source(args)
    data, data_details = load_data(args)
 
    create_experiment() # ---------------------> one local folder for both phases

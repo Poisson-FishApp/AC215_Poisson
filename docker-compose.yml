@@ -134,6 +134,8 @@ services:
             - ./src/cnn-training/experiments:/app/experiments
             # Sample image grid from --eda
             - ./src/cnn-training/figs:/app/figs
+            # Local dataset copy, used instead of the gcsfuse mount with --use-gcsfuse false
+            - ./src/cnn-training/data:/app/data:ro
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
             WANDB_SECRETS: /secrets/wandb.txt

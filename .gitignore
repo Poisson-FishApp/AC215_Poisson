@@ -10,6 +10,8 @@
 /src/cnn-training/secrets
 /src/cnn-training/experiments
 /src/cnn-training/figs
+# Local copy of the dataset for --use-gcsfuse false (versioned with DVC in image-preprocessing)
+/src/cnn-training/data
 
 # LLM-RAG
 /src/llm-rag/docker-volumes

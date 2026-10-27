@@ -32,3 +32,5 @@
 **/values.dev.yaml
 LICENSE
 README.md
+# Local dataset copy (--use-gcsfuse false): mounted at run time, never baked into the image
+data

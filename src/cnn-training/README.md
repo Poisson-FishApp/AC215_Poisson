@@ -96,6 +96,54 @@ docker run --rm \
 - **`DATASET_ROOT=/mnt/data`**: gcsfuse mounts only the `combined/` folder (`GCS_DATA_PREFIX`), so the mount point itself is the dataset root.
 - **The `experiments` volume** keeps a local copy of each run's outputs on your machine.
 
+### Training on a local copy of the dataset (`--use-gcsfuse false`)
+
+By default the dataset is read from the bucket through gcsfuse, which reads every image (57,627 files, 1.3 GB) from GCS on every run. To avoid that cost when iterating, download the dataset once and train from the local copy:
+
+```bash
+docker compose run --rm cnn-training python cnn_training.py --use-gcsfuse false --head-epochs 1 --ft-epochs 1
+```
+
+With `--use-gcsfuse false`:
+
+- **`entrypoint.sh` skips the gcsfuse mount**, and the script reads the dataset from `LOCAL_DATA_DIR` (`/app/data`). Compose mounts `src/cnn-training/data/` there, read-only.
+- **Everything else is unchanged.** Trained models are still uploaded to `gs://poisson-app/models/` and runs still log to W&B. `--phase finetuning --prev-experiment ...` still downloads the head model from the bucket. These are a handful of small files per run.
+- **The data source is recorded** in the run's `data_details.json` (`"data_source": "gcsfuse"` or `"local"`).
+
+The default stays `--use-gcsfuse true`, so `docker compose run --rm cnn-training` and the end-to-end pipeline still read through gcsfuse.
+
+**Getting the local copy (once).** `src/cnn-training/data/` must contain `labels.json`, `manifest.csv` and `images/{train,val,test}/` directly. It's in `.gitignore` and `.dockerignore`, so it's never committed or copied into the image. Run one of these from the repo root:
+
+```bash
+# The latest dataset in the bucket (needs the gcloud CLI, logged in with access to poisson-app)
+gcloud storage rsync --recursive gs://poisson-app/combined src/cnn-training/data
+```
+
+```bash
+# A pinned dataset version with DVC (needs `pip install dvc dvc-gs` and GCP credentials)
+dvc get https://github.com/Poisson-FishApp/Poisson image-preprocessing/data/processed/combined --rev dataset_v2 -o src/cnn-training/data --force
+```
+
+```bash
+# If you've run image-preprocessing on this machine: no bucket reads at all
+cp -R src/image-preprocessing/data/processed/combined/. src/cnn-training/data/
+```
+
+Downloading reads each file from GCS once; after that, local runs read nothing from the bucket. Delete and re-download the folder when a new dataset version is released, and note which version you trained on.
+
+With `docker run` instead of Compose, mount the folder yourself. FUSE access and the `GCS_*`/`DATASET_ROOT` variables aren't needed:
+
+```bash
+docker run --rm \
+  -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/data-service-account.json \
+  -e WANDB_SECRETS=/secrets/wandb.txt \
+  -v "$(cd ../../../secrets && pwd)/data-service-account.json:/secrets/data-service-account.json:ro" \
+  -v "$(cd ../../../secrets && pwd)/wandb.txt:/secrets/wandb.txt:ro" \
+  -v "$PWD/data:/app/data:ro" \
+  -v "$PWD/experiments:/app/experiments" \
+  poisson-cnn python cnn_training.py --use-gcsfuse false
+```
+
 ### Saving logs and plots
 
 The script doesn't write a log file itself, and `--rm` deletes the container when it finishes. To keep the console log, pipe the output to a file in the mounted `experiments` folder (you still see it live):
@@ -127,6 +175,7 @@ docker compose run --rm cnn-training python cnn_training.py --phase both --eda 2
 | `--unfreeze-last` | 30 | How many of the base model's top layers to unfreeze (0 = all) |
 | `--prev-experiment` | | Required with `--phase finetuning`: an experiment folder name under `gs://poisson-app/models/` whose head to fine-tune, e.g. `experiment_1792445549` |
 | `--eda` | off | Print dataset metrics and save a sample image grid to `./figs` |
+| `--use-gcsfuse` | `true` | `true`: read the dataset from the bucket through gcsfuse. `false`: skip the mount and read the local copy at `LOCAL_DATA_DIR` (see [Training on a local copy](#training-on-a-local-copy-of-the-dataset---use-gcsfuse-false)) |
 
 **Fine-tuning a head from an earlier run:**
 
@@ -142,6 +191,7 @@ docker compose run --rm cnn-training python cnn_training.py --phase finetuning -
 | `GCS_DATA_PREFIX` | `images` | Folder in the bucket to mount. **Compose sets it to `combined`.** Empty mounts the whole bucket. |
 | `DATA_DIR` | `/mnt/data` | Mount point |
 | `DATASET_ROOT` | `$DATA_DIR/combined` | Folder with `labels.json` and `images/`. **Compose sets it to `/mnt/data`** to match `GCS_DATA_PREFIX=combined`. |
+| `LOCAL_DATA_DIR` | `/app/data` | Dataset folder used with `--use-gcsfuse false`. Compose mounts `src/cnn-training/data/` here |
 | `MODEL_OUTPUT_PREFIX` | `models` | Bucket folder that experiments are uploaded to |
 | `EXPERIMENTS_DIR` | `experiments` | Local output folder |
 | `WANDB_API_KEY` | | W&B key. If unset, it's read from `WANDB_SECRETS`. |
