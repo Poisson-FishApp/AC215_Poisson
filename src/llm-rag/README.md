@@ -35,14 +35,33 @@ The rest of Title 50 (endangered species lists, migratory birds, marine mammals,
 
 ### b) Regional Regulations Documents
 
-`regs_data_input/regional_regs_download.py` scrapes the text from the PDFs or web pages linked in the `link` column of `regs_data_input/regional_regulations.csv` (72 state documents from 19 states, plus two federal guides) into `docs/regional_regulations/`. To add or remove a document, edit that CSV and run `--download` again.
+`regs_data_input/regional_regs_download.py` scrapes the text from the PDFs or web pages linked in the `link` column of `regs_data_input/regional_regulations.csv` (72 state documents from 19 states, plus two federal guides) into `docs/regional_regulations/`. To add or remove a document, edit that CSV (or let the discovery agent propose changes, see [c)](#c-finding-documents-with-the-discovery-agent)) and run `--download` again.
 
 - Documents are saved as Markdown, so headings and tables survive for the chunker. PDFs go through `pymupdf4llm.to_markdown` with page headers and footers removed; web pages through `trafilatura` with Markdown output.
-- `manifest.csv` records the state, title, URL, file name and download status of every row. `cli.py --chunk` uses it to label each chunk with its state, title and link.
+- The optional `doc_type` (`complete-guide`, `regional`, `special-waters`, `species`, `admin-code`, `other`), `water_type` (`freshwater`, `saltwater`, `both`) and `season` columns are passed through to every chunk's metadata in ChromaDB. If only these change, `--embed` reuses the existing embeddings.
+- `manifest.csv` records the state, title, URL, file name, metadata, download status, text hash, `ETag`/`Last-Modified` and what changed (`new`, `updated`, `unchanged`, `not modified`) for every row. `cli.py --chunk` uses it to label each chunk.
+- Reruns send the previous `ETag`/`Last-Modified`, so servers that support it skip unchanged documents, and files whose text didn't change are not rewritten.
 - If a URL fails, the previous copy of that document (if any) is kept.
 - Characters that are not allowed in file names (`/`, `:`, ...) are replaced with `-`.
 
 These documents are not comprehensive and quality varies: many include tables and irregular formatting that is hard to parse and chunk.
+
+### c) Finding documents with the discovery agent
+
+Instead of looking up links by hand, a Gemini agent can browse each state's official agency sites and propose rows for `regional_regulations.csv`:
+
+```bash
+python cli.py --discover --states Georgia "New York"   # omit --states for every row of state_agencies.csv
+# review regs_data_input/candidates.csv, set approve to "yes" on the changes to make
+python cli.py --apply
+python cli.py --download && python cli.py --pipeline
+```
+
+- `regs_data_input/state_agencies.csv` lists each state's agency, the domains the agent may use (`allowed_domains`, enforced in code, including after redirects) and a starting page (`entry_url`).
+- The agent (`discover_agent.py`) can search those domains, list a page's links, inspect a document (type, size, years mentioned, opening text) and submit it. It must inspect a URL before submitting it. Every tool call is saved to `outputs/discover/<state>.json`.
+- `discover_review.py` checks each submission without the LLM (it downloads, has at least 500 characters, isn't an edition from before last year, isn't a duplicate), has Gemini judge the ones that pass, and compares them with the curated rows: `unchanged`, `moved` (same text, new URL), `replaced` (newer edition), `new`, and curated rows that are `missing` or `dead`.
+- Valid changes with judge confidence of at least 0.8 come pre-approved; `missing` and `dead` rows, and editions matched only by title, never do. `--apply` makes the approved changes and removes them from `candidates.csv`.
+- The agent searches without seeing the curated rows, so the summary (`found N of M curated documents`) measures how well it finds documents on its own.
 
 ## 1. RAG Container
 
@@ -224,6 +243,17 @@ git checkout main           # outside, when done
 > **`dvc pull` writes into `docs/`, which is the bucket.** Retrieving an old version overwrites the latest documents in `gs://rag-regulation-docs/docs/`. To copy an old version somewhere else instead, use `dvc get . docs --rev rag_docs_v2 -o /tmp/docs_v2`.
 
 Tags made before the move into `src/` (`rag_docs_v2`) have `docs.dvc` at `llm-rag/docs.dvc`; later tags use `src/llm-rag/docs.dvc`.
+
+## 3. Tests
+
+`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download. Gemini and the websites are faked, so the tests need no credentials. Inside the container:
+
+```bash
+pytest -q                          # offline tests; HTTP is faked, takes a few seconds
+RUN_NETWORK_TESTS=1 pytest -q -rs  # also check every entry_url in state_agencies.csv against the live sites (~1 min)
+```
+
+The live tests skip sites that block automated clients (403 or a bot-protection page) and fail on anything else, such as an entry URL that now returns 404. A failure can also be a site that is temporarily down.
 
 ---
 

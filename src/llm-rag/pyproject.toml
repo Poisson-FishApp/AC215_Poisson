@@ -17,3 +17,15 @@ dependencies = [
     "requests>=2.34.2",
     "trafilatura>=2.2.0"
 ]
+
+[tool.pytest.ini_options]
+# Let tests import `regs_data_input` (pytest otherwise only adds tests/ to the path)
+pythonpath = ["."]
+markers = [
+    "network: talks to live agency websites; skipped unless RUN_NETWORK_TESTS=1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]

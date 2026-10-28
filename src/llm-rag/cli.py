@@ -28,6 +28,8 @@ QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
 # Saved with every embeddings file; embed() redoes a file whose embeddings were made with other settings
 EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
 GENERATIVE_MODEL = "gemini-3.1-flash-lite"
+# Runs the --discover agent and judges what it finds
+DISCOVERY_MODEL = "gemini-3.1-flash-lite"
 # GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
 DOCS_FOLDER = "docs"
 TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
@@ -36,6 +38,9 @@ CHROMADB_HOST = "chromadb"
 CHROMADB_PORT = 8000
 COLLECTION_NAME = "chunks-collection"
 REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
+# Optional regional_regulations.csv columns, saved with every chunk (empty for Title 50)
+EXTRA_METADATA_COLUMNS = ["doc_type", "water_type", "season"]
+DISCOVER_TRACES_FOLDER = os.path.join(OUTPUT_FOLDER, "discover")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
 US_STATES = [
@@ -84,7 +89,7 @@ Your goal is to provide accurate, helpful, cited information about recreational 
 
 
 def load_doc_metadata():
-    """Map each document name to its state, title and link.
+    """Map each document name to its state, title, link and EXTRA_METADATA_COLUMNS.
 
     Regional documents use the download manifest; Title 50 sections use title50metadata.csv.
     """
@@ -92,12 +97,14 @@ def load_doc_metadata():
 
     manifest_path = os.path.join(DOCS_FOLDER, "regional_regulations", "manifest.csv")
     if os.path.exists(manifest_path):
-        manifest = pd.read_csv(manifest_path, keep_default_na=False)
+        manifest = pd.read_csv(manifest_path, keep_default_na=False, dtype=str)
         # Older manifests leave "file" blank for failed downloads
         manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
         for _, row in manifest.iterrows():
             key = os.path.splitext(os.path.basename(row["file"].replace("\\", "/")))[0]
-            doc_metadata[key] = {"state": row["state"], "title": row["title"], "link": row["url"]}
+            doc_metadata[key] = {"state": row["state"], "title": row["title"], "link": row["url"],
+                                 # Older manifests have no metadata columns
+                                 **{column: row.get(column, "") for column in EXTRA_METADATA_COLUMNS}}
     else:
         print(f"No manifest at {manifest_path}; regional documents will have no state metadata")
 
@@ -185,7 +192,7 @@ def load_text_embeddings(df, collection, batch_size=500):
     df["id"] = hashed_docs + "-" + df["id"]
 
     # Metadata is saved with each chunk by chunk(); ChromaDB only accepts str/int/float/bool values
-    metadata_columns = ["doc", "state", "title", "link", "section"]
+    metadata_columns = ["doc", "state", "title", "link", "section"] + EXTRA_METADATA_COLUMNS
     for column in metadata_columns:
         if column not in df.columns:
             df[column] = ""
@@ -227,6 +234,45 @@ def download():
     regional_regs_download.download(os.path.join(DOCS_FOLDER, "regional_regulations"))
 
 
+def discover(states=None):
+    """Let the agent look for each state's regulation documents and write candidates.csv for review."""
+    print("discover()")
+    # Imported here so the other commands don't need the scraping libraries loaded
+    from regs_data_input import discover_agent, discover_review
+    from regs_data_input.discover_tools import load_agencies
+
+    agencies = load_agencies()
+    states = states or list(agencies)
+    unknown = [state for state in states if state not in agencies]
+    if unknown:
+        raise SystemExit(f"Not in state_agencies.csv: {', '.join(unknown)}. Options: {', '.join(agencies)}")
+
+    os.makedirs(DISCOVER_TRACES_FOLDER, exist_ok=True)
+    rows = []
+    for state in states:
+        print(f"\n=== {state} ===")
+        result = discover_agent.discover_state(state, llm_client, DISCOVERY_MODEL, agencies)
+        print(f"{len(result['submissions'])} documents submitted in {result['steps']} turns: {result['summary']}")
+
+        # Every tool call and result, for checking what the agent did
+        trace_path = os.path.join(DISCOVER_TRACES_FOLDER, f"{re.sub(r'[^A-Za-z0-9]+', '_', state)}.json")
+        with open(trace_path, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=2, ensure_ascii=False, default=str)
+
+        rows += discover_review.review_state(state, result["submissions"], llm_client, DISCOVERY_MODEL, agencies)
+
+    path = discover_review.write_candidates(rows, states)
+    print()
+    discover_review.print_summary(rows)
+    print(f"\nWrote {path}; set approve to \"yes\" on the changes to make, then run --apply")
+
+
+def apply_candidates():
+    print("apply_candidates()")
+    from regs_data_input import discover_review
+    discover_review.apply()
+
+
 def chunk():
     print("chunk()")
 
@@ -266,6 +312,8 @@ def chunk():
         data_df["state"] = meta["state"]
         data_df["title"] = meta["title"]
         data_df["link"] = meta["link"]
+        for column in EXTRA_METADATA_COLUMNS:
+            data_df[column] = meta.get(column, "")
 
         jsonl_filename = os.path.join(
             OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
@@ -320,6 +368,17 @@ def embed():
         data_df = pd.read_json(jsonl_file, lines=True)
         print("Shape:", data_df.shape)
         print(data_df.head())
+
+        # Only the metadata changed (e.g. a new doc_type): keep the embeddings, update the rest
+        if os.path.exists(jsonl_filename) and embedded_with_current_config(jsonl_filename):
+            previous = pd.read_json(jsonl_filename, lines=True)
+            if previous["chunk"].tolist() == data_df["chunk"].tolist():
+                print("Chunk text unchanged, reusing embeddings")
+                data_df["embedding"] = previous["embedding"]
+                data_df["embedding_config"] = EMBEDDING_CONFIG
+                with open(jsonl_filename, "w", encoding="utf-8") as json_file:
+                    json_file.write(data_df.to_json(orient='records', lines=True))
+                continue
 
         chunks = data_df["chunk"].values
         chunks = chunks.tolist()
@@ -543,6 +602,12 @@ def pipeline():
 def main(args=None):
     print("CLI Arguments:", args)
 
+    if args.discover:
+        discover(args.states)
+
+    if args.apply:
+        apply_candidates()
+
     if args.download:
         download()
 
@@ -575,6 +640,21 @@ if __name__ == "__main__":
     # if you type into the terminal '--help', it will provide the description
     parser = argparse.ArgumentParser(description="CLI")
 
+    parser.add_argument(
+        "--discover",
+        action="store_true",
+        help="Let the agent find regulation documents and write regs_data_input/candidates.csv for review",
+    )
+    parser.add_argument(
+        "--states",
+        nargs="+",
+        help='States for --discover, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Apply the approved rows of candidates.csv to regional_regulations.csv",
+    )
     parser.add_argument(
         "--download",
         action="store_true",

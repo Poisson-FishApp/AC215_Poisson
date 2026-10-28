@@ -6,7 +6,12 @@ so the chunker can split them by section and keep table rows together.
 Run from cli.py (`python cli.py --download`), which writes into the GCS-mounted
 docs/regional_regulations/ folder. Can also be run on its own:
 `python regional_regs_download.py <out_dir>`.
+
+Reruns only rewrite documents whose text changed. Each URL is requested with the ETag and
+Last-Modified date from the previous manifest, so servers that support it answer
+"not modified" without sending the document again.
 """
+import hashlib
 import re
 import sys
 import time
@@ -20,6 +25,8 @@ import trafilatura
 import pymupdf4llm
 
 INPUT = Path(__file__).parent / "regional_regulations.csv"
+# Optional columns of regional_regulations.csv, passed through the manifest to every chunk
+METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 
 session = requests.Session()
 session.headers.update({
@@ -80,8 +87,11 @@ def extract_html(content, url):
     return text
 
 
-def process_url(url):
-    response = session.get(url, timeout=60)
+def process_url(url, headers=None):
+    """(text, source type, response); text is None when the server answers 304 Not Modified."""
+    response = session.get(url, timeout=60, headers=headers)
+    if response.status_code == 304:
+        return None, "", response
     response.raise_for_status()
 
     content_type = response.headers.get(
@@ -96,10 +106,10 @@ def process_url(url):
     )
 
     if is_pdf:
-        return extract_pdf(response.content), "PDF"
+        return extract_pdf(response.content), "PDF", response
 
     if "text/html" in content_type or "<html" in response.text[:1000].lower():
-        return extract_html(response.content, response.url), "HTML"
+        return extract_html(response.content, response.url), "HTML", response
 
     raise ValueError(
         f"Unsupported content type: {content_type}"
@@ -112,11 +122,21 @@ def safe_filename(state, title):
     return name.strip().rstrip(".") + ".txt"
 
 
+def load_previous_manifest(out):
+    """The last run's manifest rows by file name, for conditional requests and change detection."""
+    path = out / "manifest.csv"
+    if not path.exists():
+        return {}
+    previous = pd.read_csv(path, keep_default_na=False, dtype=str)
+    return {row["file"]: row for row in previous.to_dict("records")}
+
+
 def download(out_dir):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    urls = pd.read_csv(INPUT)
+    urls = pd.read_csv(INPUT, keep_default_na=False, dtype=str)
+    previous = load_previous_manifest(out)
     manifest = []
 
     for _, row in urls.iterrows():
@@ -124,29 +144,59 @@ def download(out_dir):
         title = str(row["title"]).strip()
         url = str(row["link"]).strip()
         filename = safe_filename(state, title)
+        output_path = out / filename
+        metadata = {column: str(row.get(column, "")).strip() for column in METADATA_COLUMNS}
+        prev = previous.get(filename, {})
+
+        # Ask only for a newer version than the copy we have, if the server supports it
+        headers = {}
+        if output_path.exists() and prev.get("status") == "success" and prev.get("url") == url:
+            if prev.get("etag"):
+                headers["If-None-Match"] = prev["etag"]
+            if prev.get("last_modified"):
+                headers["If-Modified-Since"] = prev["last_modified"]
 
         try:
-            text, source_type = process_url(url)
-            text = clean_pdf_text(text) if source_type == "PDF" else clean_text(text)
+            text, source_type, response = process_url(url, headers)
 
-            if not text:
-                raise ValueError("Extracted text is empty")
+            if text is None:
+                change = "not modified"
+                source_type, characters, digest = prev["source_type"], prev["characters"], prev.get("content_hash", "")
+            else:
+                text = clean_pdf_text(text) if source_type == "PDF" else clean_text(text)
+                if not text:
+                    raise ValueError("Extracted text is empty")
+                characters, digest = len(text), hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
-            output_path = out / filename
-            output_path.write_text(text, encoding="utf-8")
+                if not output_path.exists():
+                    change = "new"
+                elif output_path.read_text(encoding="utf-8") == text:
+                    change = "unchanged"
+                else:
+                    change = "updated"
+                # Leave unchanged files alone, so their modification times stay meaningful
+                if change != "unchanged":
+                    output_path.write_text(text, encoding="utf-8")
 
             manifest.append({
                 "state": state,
                 "title": title,
                 "url": url,
                 "file": filename,
+                **metadata,
                 "source_type": source_type,
-                "characters": len(text),
+                "characters": characters,
+                "content_hash": digest,
+                # 304 responses may leave these out; keep the ones the document was saved with
+                "etag": response.headers.get("ETag", prev.get("etag", "") if text is None else ""),
+                "last_modified": response.headers.get(
+                    "Last-Modified", prev.get("last_modified", "") if text is None else ""),
+                "change": change,
                 "status": "success",
                 "error": "",
             })
 
-            print(f"Saved: {output_path}")
+            print(f"{change.capitalize()}: {output_path}")
 
         except Exception as e:
             # Keep any copy from a previous run; the manifest still maps it to its metadata
@@ -155,8 +205,13 @@ def download(out_dir):
                 "title": title,
                 "url": url,
                 "file": filename,
+                **metadata,
                 "source_type": "",
                 "characters": 0,
+                "content_hash": prev.get("content_hash", ""),
+                "etag": "",
+                "last_modified": "",
+                "change": "",
                 "status": "failed",
                 "error": str(e),
             })
@@ -181,6 +236,8 @@ def download(out_dir):
 
     print(f"\nProcessed {len(manifest)} URLs")
     print(f"Successful: {sum(m['status'] == 'success' for m in manifest)}")
+    for change in ("new", "updated", "unchanged", "not modified"):
+        print(f"  {change}: {sum(m['change'] == change for m in manifest)}")
     print(f"Failed: {sum(m['status'] == 'failed' for m in manifest)}")
 
 
