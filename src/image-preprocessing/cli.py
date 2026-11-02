@@ -28,7 +28,7 @@ SEED = 42
 NEAR_DUPLICATE_SIMILARITY = 0.995  # color-signature cosine; different fish score ~0.8-0.95
 
 # What goes into the combined training set, and the smallest class worth keeping
-COMBINE_SOURCES = {"large-scale-fish": "augmented", "fishnet": "v100"}
+COMBINE_SOURCES = {"large-scale-fish": "augmented", "fishnet": "v100", "inaturalist": "beta"}
 MIN_TRAIN_PER_CLASS = 100
 MIN_EVAL_GROUPS = 5     # warn when a class's val/test comes from fewer photos/catch events
 

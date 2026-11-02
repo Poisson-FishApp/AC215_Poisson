@@ -22,12 +22,14 @@ import io
 import json
 import math
 import os
+import random
 import re
 import shutil
 import threading
 import time
 import zipfile
 import zlib
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -42,6 +44,8 @@ SEED = 42
 # Different names for the same species across datasets -> one canonical name
 LABEL_ALIASES = {
     "hourse_mackerel": "horse_mackerel",   # folder typo in the Kaggle dataset
+    "trout": "rainbow_trout",              # the Kaggle 'Trout' photos are rainbow trout
+    "indo_pacific_sailfish": "sailfish",   # one species (Istiophorus platypterus) with the Atlantic sailfish
 }
 
 
@@ -409,6 +413,237 @@ def discover_fishnet(raw_root, source):
     ]
 
 
+#############################################################################
+#       iNaturalist (research-grade observations, open-data photos)         #
+#   https://api.inaturalist.org / registry.opendata.aws/inaturalist-open-data
+#############################################################################
+#
+# Species come from beta_species.csv (the beta app's regulation species list),
+# tiers 1 and 2 only. Observation metadata is paged from the iNaturalist API
+# (one request per second, per their guidelines); photo bytes come from the
+# inaturalist-open-data S3 bucket, which only mirrors CC0/CC-BY/CC-BY-NC
+# photos, so results are filtered to those licenses.
+#
+# Every regulated shark species maps to the existing generic `shark` class,
+# fetched round-robin so no one shark species dominates it. Splits and caps
+# are fixed here (like fishnet): 70/15/15 by observation, capped per class at
+# INAT_MAX_PER_CLASS. Normally one photo per observation is kept - later
+# photos are often habitat or bait shots - but species with few observations
+# keep up to INAT_MAX_PHOTOS_SCARCE, and the observation is the group so
+# splits never separate photos of the same fish.
+
+INAT_SPECIES_CSV = os.environ.get(
+    "INAT_SPECIES_CSV",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "beta_species.csv"),
+)
+INAT_TIERS = {"1", "2"}
+INAT_API = "https://api.inaturalist.org/v1/observations"
+INAT_LICENSES = "cc0,cc-by,cc-by-nc"
+INAT_PER_PAGE = 200
+INAT_REQUEST_INTERVAL = 1.0
+INAT_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
+INAT_SPLIT_TARGETS = {"train": 0.70, "val": 0.15, "test": 0.15}
+INAT_FEW_OBS = 1500            # below this many API results, keep extra photos per observation
+INAT_MAX_PHOTOS_SCARCE = 3
+INAT_FETCH_WORKERS = 16
+INAT_FETCH_RETRIES = 5
+INAT_SEED = SEED
+
+
+def _inat_class(row):
+    if row["existing_cnn_class"] in ("shark", "thresher_shark"):
+        return "shark"
+    return row["existing_cnn_class"] or normalize_label(row["common_name"])
+
+
+def _inat_species_rows():
+    df = pd.read_csv(INAT_SPECIES_CSV, dtype=str).fillna("")
+    df = df[df["tier"].isin(INAT_TIERS)].copy()
+    df["label"] = df.apply(_inat_class, axis=1)
+    # Classes that merge several species (sharks) share the class budget evenly
+    cap_total = sum(INAT_MAX_PER_CLASS.values())
+    per_label = df["label"].value_counts()
+    df["target"] = df["label"].map(lambda l: math.ceil(cap_total / per_label[l]))
+    return df.to_dict("records")
+
+
+def _inat_fetch_metadata(species_rows):
+    """One API walk per species; returns one record per kept photo."""
+    session = requests.Session()
+    session.headers["User-Agent"] = "poisson-preprocessing (fish ID training data)"
+    records, stats = [], {}
+    for row in species_rows:
+        kept, last_id, total, photos_per_obs = 0, 0, None, 1
+        while kept < row["target"]:
+            params = {
+                "taxon_id": row["inat_taxon_id"],
+                "quality_grade": "research",
+                "photos": "true",
+                "photo_license": INAT_LICENSES,
+                "order_by": "id", "order": "asc",
+                "id_above": last_id, "per_page": INAT_PER_PAGE,
+            }
+            for attempt in range(INAT_FETCH_RETRIES):
+                try:
+                    r = session.get(INAT_API, params=params, timeout=60)
+                    r.raise_for_status()
+                    data = r.json()
+                    break
+                except requests.RequestException:
+                    if attempt == INAT_FETCH_RETRIES - 1:
+                        raise
+                    time.sleep(5 * 2 ** attempt)
+            if total is None:
+                total = data["total_results"]
+                photos_per_obs = 1 if total >= INAT_FEW_OBS else INAT_MAX_PHOTOS_SCARCE
+            if not data["results"]:
+                break
+            for obs in data["results"]:
+                last_id = obs["id"]
+                for p in obs["photos"][:photos_per_obs]:
+                    url = p.get("url") or ""
+                    # Photos not mirrored to the open-data bucket are not openly licensed
+                    if "inaturalist-open-data" not in url:
+                        continue
+                    records.append({
+                        "photo_id": p["id"],
+                        "file": f"{p['id']}.{os.path.splitext(url.split('?')[0])[1].lstrip('.') or 'jpg'}",
+                        "url": url.replace("/square.", "/medium."),
+                        "obs_id": obs["id"],
+                        "license": p.get("license_code"),
+                        "observer": (obs.get("user") or {}).get("login"),
+                        "scientific_name": row["scientific_name"],
+                        "label": row["label"],
+                    })
+                    kept += 1
+                    if kept >= row["target"]:
+                        break
+                if kept >= row["target"]:
+                    break
+            time.sleep(INAT_REQUEST_INTERVAL)
+        stats[row["scientific_name"]] = {"api_results": total, "photos_kept": kept,
+                                         "photos_per_obs": photos_per_obs}
+        print(f"  {row['scientific_name']}: kept {kept} photos of {total} research-grade results")
+    return records, stats
+
+
+def _inat_select(records):
+    """Fix splits by observation and cap each class at INAT_MAX_PER_CLASS."""
+    rng = random.Random(INAT_SEED)
+    by_label = defaultdict(lambda: defaultdict(dict))    # label -> species -> obs_id -> [photos]
+    for r in records:
+        by_label[r["label"]][r["scientific_name"]].setdefault(r["obs_id"], []).append(r)
+
+    selected, stats = [], {}
+    for label, species in sorted(by_label.items()):
+        # Round-robin over species so merged classes stay balanced
+        queues = []
+        for obs_by_id in species.values():
+            obs_list = list(obs_by_id.values())
+            rng.shuffle(obs_list)
+            queues.append(obs_list)
+        interleaved = []
+        for i in range(max(len(q) for q in queues)):
+            interleaved += [q[i] for q in queues if i < len(q)]
+
+        n_photos = sum(len(o) for o in interleaved)
+        targets = {s: min(INAT_MAX_PER_CLASS[s], round(INAT_SPLIT_TARGETS[s] * n_photos))
+                   for s in ("test", "val")}
+        targets["train"] = INAT_MAX_PER_CLASS["train"]
+        if len(interleaved) < 7:    # too few observations to split
+            targets = {"test": 0, "val": 0, "train": INAT_MAX_PER_CLASS["train"]}
+
+        counts = {"test": 0, "val": 0, "train": 0}
+        for obs in interleaved:
+            split = next((s for s in ("test", "val", "train") if counts[s] < targets[s]), None)
+            if split is None:
+                break
+            counts[split] += len(obs)
+            for r in obs:
+                selected.append({**r, "split": split})
+        stats[label] = counts
+    return pd.DataFrame(selected), stats
+
+
+def _inat_download_photos(df, image_dir):
+    os.makedirs(image_dir, exist_ok=True)
+    jobs = [(r.url, os.path.join(image_dir, r.file)) for r in df.itertuples()
+            if not os.path.exists(os.path.join(image_dir, r.file))]
+    local = threading.local()
+
+    def fetch(job):
+        url, dst = job
+        if not hasattr(local, "s"):
+            local.s = requests.Session()
+        for attempt in range(INAT_FETCH_RETRIES):
+            try:
+                r = local.s.get(url, timeout=120)
+                r.raise_for_status()
+                tmp = dst + ".part"
+                with open(tmp, "wb") as f:
+                    f.write(r.content)
+                os.replace(tmp, dst)
+                return
+            except requests.RequestException as e:
+                if attempt == INAT_FETCH_RETRIES - 1:
+                    raise
+                time.sleep(2 ** attempt)
+
+    errors = []
+    with ThreadPoolExecutor(INAT_FETCH_WORKERS) as ex:
+        futures = {ex.submit(fetch, j): j for j in jobs}
+        for fut in tqdm(futures, desc="Fetching photos"):
+            try:
+                fut.result()
+            except Exception as e:
+                errors.append((futures[fut][0], repr(e)))
+    return errors
+
+
+def download_inaturalist(raw_folder):
+    root = os.path.join(raw_folder, "inaturalist")
+    os.makedirs(root, exist_ok=True)
+    selected_csv = os.path.join(root, "selected_photos.csv")
+
+    # Selection is ~20 min of rate-limited API paging; cached until the file is deleted
+    if not os.path.exists(selected_csv):
+        print(f"Selecting photos for species in {INAT_SPECIES_CSV}...")
+        records, fetch_stats = _inat_fetch_metadata(_inat_species_rows())
+        selected, split_stats = _inat_select(records)
+        selected.to_csv(selected_csv, index=False)
+        with open(os.path.join(root, "selection_report.json"), "w") as f:
+            json.dump({"species": fetch_stats, "class_splits": split_stats}, f, indent=2)
+
+    df = pd.read_csv(selected_csv)
+    print(f"Selected {len(df)} photos from {df['obs_id'].nunique()} observations, "
+          f"{df['scientific_name'].nunique()} species, {df['label'].nunique()} classes")
+    errors = _inat_download_photos(df, os.path.join(root, "images"))
+    if errors:
+        with open(os.path.join(root, "fetch_errors.json"), "w") as f:
+            json.dump(errors, f, indent=2)
+        print(f"{len(errors)} photos failed to download; re-run --download to retry")
+    return root
+
+
+def discover_inaturalist(raw_root, source):
+    df = pd.read_csv(os.path.join(raw_root, "selected_photos.csv"))
+    image_dir = os.path.join(raw_root, "images")
+    return [
+        {
+            "crop_id": str(r.photo_id),
+            "source_path": os.path.join(image_dir, r.file),
+            "source_mask_path": None,
+            "raw_label": r.scientific_name,
+            "label": r.label,
+            "group_id": f"obs{r.obs_id}",
+            "split": r.split,
+            "bbox": None,   # angler/in-situ photos; whole image is the example
+        }
+        for r in df.itertuples()
+        if os.path.exists(os.path.join(image_dir, r.file))
+    ]
+
+
 DATASETS = {
     "large-scale-fish": {
         "download": download_large_scale_fish,
@@ -422,6 +657,12 @@ DATASETS = {
         "download": download_fishnet,
         "discover": discover_fishnet,
         "sources": ["v100"],
+        "fingerprint": False,
+    },
+    "inaturalist": {
+        "download": download_inaturalist,
+        "discover": discover_inaturalist,
+        "sources": ["beta"],
         "fingerprint": False,
     },
 }

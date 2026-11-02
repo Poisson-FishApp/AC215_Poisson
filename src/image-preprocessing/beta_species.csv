@@ -1,0 +1,82 @@
+common_name,scientific_name,group,jurisdictions,existing_cnn_class,notes,inat_taxon_id,inat_observations,tier
+Bluefin tuna,Thunnus thynnus,federal_hms,Federal-Atlantic,,,114126,680,1
+Bigeye tuna,Thunnus obesus,federal_hms,Federal-Atlantic,bigeye_tuna,,114125,86,3
+Yellowfin tuna,Thunnus albacares,federal_hms,Federal-Atlantic,yellowfin_tuna,,69675,1239,1
+Albacore,Thunnus alalunga,federal_hms,Federal-Atlantic,albacore,,114122,170,2
+Skipjack tuna,Katsuwonus pelamis,federal_hms,Federal-Atlantic,skipjack_tuna,,56943,472,2
+Swordfish,Xiphias gladius,federal_hms,Federal-Atlantic,swordfish,,115167,460,2
+Blue marlin,Makaira nigricans,federal_hms,Federal-Atlantic,blue_marlin,,147455,226,2
+White marlin,Kajikia albida,federal_hms,Federal-Atlantic,,,187571,34,3
+Roundscale spearfish,Tetrapturus georgii,federal_hms,Federal-Atlantic,,nearly identical to white marlin,144263,4,3
+Sailfish,Istiophorus platypterus,federal_hms,Federal-Atlantic,,,119719,557,1
+Longbill spearfish,Tetrapturus pfluegeri,federal_hms,Federal-Atlantic,,prohibited species,188557,11,3
+Blue shark,Prionace glauca,federal_hms_sharks,Federal-Atlantic,shark,,110361,1190,1
+Shortfin mako,Isurus oxyrinchus,federal_hms_sharks,Federal-Atlantic,shark,prohibited - key to identify,69677,573,1
+Common thresher,Alopias vulpinus,federal_hms_sharks,Federal-Atlantic,thresher_shark,,93696,330,2
+Porbeagle,Lamna nasus,federal_hms_sharks,Federal-Atlantic,shark,,63508,184,2
+Blacktip shark,Carcharhinus limbatus,federal_hms_sharks,Federal-Atlantic,shark,,55529,2314,1
+Tiger shark,Galeocerdo cuvier,federal_hms_sharks,Federal-Atlantic,shark,,52299,850,1
+Scalloped hammerhead,Sphyrna lewini,federal_hms_sharks,Federal-Atlantic,shark,,56764,2057,1
+Atlantic sharpnose shark,Rhizoprionodon terraenovae,federal_hms_sharks,Federal-Atlantic,shark,,111752,1312,1
+Sandbar shark,Carcharhinus plumbeus,federal_hms_sharks,Federal-Atlantic,shark,prohibited,53583,1341,1
+Dusky shark,Carcharhinus obscurus,federal_hms_sharks,Federal-Atlantic,shark,prohibited,96762,378,2
+White shark,Carcharodon carcharias,federal_hms_sharks,Federal-Atlantic,shark,prohibited - catch and release only,50873,1586,1
+Smooth dogfish,Mustelus canis,federal_hms_sharks,Federal-Atlantic;MA,shark,,49961,1961,1
+Spiny dogfish,Squalus acanthias,saltwater,Federal-NE;MA,shark,,52306,748,1
+Black sea bass,Centropristis striata,saltwater,Federal-NE;MA;NY,,,83439,2402,1
+Scup,Stenotomus chrysops,saltwater,Federal-NE;MA;NY,,,56043,968,1
+Summer flounder,Paralichthys dentatus,saltwater,Federal-NE;MA;NY,,fluke,53744,1896,1
+Winter flounder,Pseudopleuronectes americanus,saltwater,Federal-NE;MA;NY,,,51371,1534,1
+Yellowtail flounder,Myzopsetta ferruginea,saltwater,Federal-NE;MA,,,1316547,13,3
+Windowpane flounder,Scophthalmus aquosus,saltwater,Federal-NE;MA,,,61388,359,2
+American plaice,Hippoglossoides platessoides,saltwater,Federal-NE;MA,,dab,221382,141,2
+Witch flounder,Glyptocephalus cynoglossus,saltwater,Federal-NE;MA,,grey sole,220480,70,3
+Atlantic cod,Gadus morhua,saltwater,Federal-NE;MA;ME,,,63740,1712,1
+Haddock,Melanogrammus aeglefinus,saltwater,Federal-NE;MA,,,82351,256,2
+Pollock,Pollachius virens,saltwater,Federal-NE;MA,,,228496,1136,1
+Atlantic halibut,Hippoglossus hippoglossus,saltwater,Federal-NE;MA,,,82349,129,2
+Acadian redfish,Sebastes fasciatus,saltwater,Federal-NE;MA,,,112417,271,2
+Ocean pout,Zoarces americanus,saltwater,Federal-NE;MA,,prohibited,233996,152,2
+Atlantic wolffish,Anarhichas lupus,saltwater,Federal-NE;MA,,prohibited,213519,343,2
+Monkfish,Lophius americanus,saltwater,Federal-NE;MA,,,194675,152,2
+Atlantic mackerel,Scomber scombrus,saltwater,Federal-NE;MA,,,118678,1633,1
+Bluefish,Pomatomus saltatrix,saltwater,Federal-NE;MA;NY,,,50984,3022,1
+Striped bass,Morone saxatilis,saltwater,Federal-NE;MA;NY;ME,,,51392,5450,1
+Tautog,Tautoga onitis,saltwater,Federal-NE;MA;NY,,,52547,1194,1
+Weakfish,Cynoscion regalis,saltwater,Federal-NE;MA,,,154500,590,1
+Atlantic bonito,Sarda sarda,saltwater,MA,,,56940,447,2
+False albacore,Euthynnus alletteratus,saltwater,MA,,little tunny,120614,789,1
+American eel,Anguilla rostrata,both,MA;NY;ME,,,49219,4631,1
+American shad,Alosa sapidissima,both,MA;NY;ME,,,49243,732,1
+Alewife,Alosa pseudoharengus,both,MA;NY;ME,,river herring - prohibited,51362,2222,1
+Blueback herring,Alosa aestivalis,both,MA;NY;ME,,river herring - prohibited,49225,169,2
+Rainbow smelt,Osmerus mordax,both,MA;NY;ME,,,179504,851,1
+White perch,Morone americana,both,MA;NY;ME,,,84432,3750,1
+Atlantic sturgeon,Acipenser oxyrinchus,both,NY,,protected - no take,93187,472,2
+Shortnose sturgeon,Acipenser brevirostrum,both,NY,,protected - no take,49823,68,3
+Brook trout,Salvelinus fontinalis,freshwater,MA;NY;ME,,,49596,14133,1
+Brown trout,Salmo trutta,freshwater,MA;NY;ME,,,47518,18530,1
+Rainbow trout,Oncorhynchus mykiss,freshwater,MA;NY;ME,,incl. steelhead,47516,28113,1
+Lake trout,Salvelinus namaycush,freshwater,MA;NY;ME,,togue,111991,1586,1
+Arctic charr,Salvelinus alpinus,freshwater,ME,,,111974,520,1
+Landlocked Atlantic salmon,Salmo salar,freshwater,MA;NY;ME,,also sea-run - protected,48648,1518,1
+Chinook salmon,Oncorhynchus tshawytscha,freshwater,NY,,Great Lakes,54191,7830,1
+Coho salmon,Oncorhynchus kisutch,freshwater,NY,,Great Lakes,53692,6477,1
+Largemouth bass,Micropterus salmoides,freshwater,MA;NY;ME,,,49587,5426,1
+Smallmouth bass,Micropterus dolomieu,freshwater,MA;NY;ME,,,49590,20628,1
+Walleye,Sander vitreus,freshwater,MA;NY,,,48154,4750,1
+Sauger,Sander canadensis,freshwater,NY,,,48155,653,1
+Northern pike,Esox lucius,freshwater,MA;NY;ME,,,55387,15715,1
+Chain pickerel,Esox niger,freshwater,MA;NY;ME,,,51367,3533,1
+Muskellunge,Esox masquinongy,freshwater,NY,,incl. tiger musky,100429,1081,1
+Yellow perch,Perca flavescens,freshwater,MA;NY;ME,,,58627,12092,1
+Black crappie,Pomoxis nigromaculatus,freshwater,MA;NY;ME,,,49594,10063,1
+Bluegill,Lepomis macrochirus,freshwater,MA;NY,,,49591,67364,1
+Pumpkinseed,Lepomis gibbosus,freshwater,MA;NY;ME,,,49614,21217,1
+Rock bass,Ambloplites rupestris,freshwater,MA;NY,,,58637,10816,1
+Brown bullhead,Ameiurus nebulosus,freshwater,MA;NY;ME,,,58654,6013,1
+Channel catfish,Ictalurus punctatus,freshwater,MA;NY,,,81554,12805,1
+Common carp,Cyprinus carpio,freshwater,MA;NY,,,53911,37096,1
+Burbot,Lota lota,freshwater,NY;ME,,called cusk in Maine,104813,1264,1
+Bowfin,Amia calva,freshwater,NY,,,58611,1066,1
+Lake whitefish,Coregonus clupeaformis,freshwater,NY;ME,,,98445,430,2
