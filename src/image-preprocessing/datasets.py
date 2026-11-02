@@ -530,6 +530,10 @@ def _inat_fetch_metadata(species_rows):
 def _inat_select(records):
     """Fix splits by observation and cap each class at INAT_MAX_PER_CLASS."""
     rng = random.Random(INAT_SEED)
+    # The same photo can hang off several observations (users re-attach images);
+    # keep its first occurrence so crop ids stay unique
+    seen = set()
+    records = [r for r in records if not (r["photo_id"] in seen or seen.add(r["photo_id"]))]
     by_label = defaultdict(lambda: defaultdict(dict))    # label -> species -> obs_id -> [photos]
     for r in records:
         by_label[r["label"]][r["scientific_name"]].setdefault(r["obs_id"], []).append(r)
@@ -626,7 +630,8 @@ def download_inaturalist(raw_folder):
 
 
 def discover_inaturalist(raw_root, source):
-    df = pd.read_csv(os.path.join(raw_root, "selected_photos.csv"))
+    # drop_duplicates guards selections made before photo ids were deduped
+    df = pd.read_csv(os.path.join(raw_root, "selected_photos.csv")).drop_duplicates("photo_id")
     image_dir = os.path.join(raw_root, "images")
     return [
         {
