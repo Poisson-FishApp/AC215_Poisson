@@ -29,6 +29,7 @@ __pycache__
 /src/image-preprocessing/data/processed/combined/
 /src/image-preprocessing/data/processed/fishnet/
 /src/image-preprocessing/data/processed/large-scale-fish/
+/src/image-preprocessing/data/processed/inaturalist/
 /src/cnn-deploy/experiments
 
 # Line-ending rules are local-only (.git/info/attributes)
