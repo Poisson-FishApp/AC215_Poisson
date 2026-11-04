@@ -1,0 +1,17 @@
+[project]
+name = "fish-detection"
+version = "0.1.0"
+description = "Train a single-class fish detector so cnn-deploy can auto-crop user photos"
+readme = "README.md"
+authors = [
+    { name = "tweng", email = "tweng@hsph.harvard.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "google-cloud-storage>=3.17.0",
+    "onnx>=1.17.0",            # ultralytics ONNX export
+    "onnxruntime>=1.20.0",     # sanity-check the exported model locally
+    "pandas>=2.2.0",
+    "pillow>=12.3.0",
+    "ultralytics>=8.3.0",
+]

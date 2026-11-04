@@ -4,8 +4,9 @@ Serve the fish-species CNN trained by cnn-training.
 
   1. Pull the model + labels from gs://<BUCKET>/<MODEL_OUTPUT_PREFIX>/<experiment>/
   2. Take an input image (CLI path or HTTP upload)
-  3. Preprocess it exactly like training: RGB, resize_with_pad to 224x224, /255
-  4. Return the predicted species + confidence
+  3. If DETECTOR_MODEL is set: find the fish and crop to it (auto-crop, off by default)
+  4. Preprocess it exactly like training: RGB, resize_with_pad to 224x224, /255
+  5. Return the predicted species + confidence
 
 Usage:
   python cnn_deploy.py predict path/to/fish.jpg [--top-k 3]
@@ -43,6 +44,14 @@ PORT = int(os.environ.get("PORT", "8001"))
 # Must match cnn-training (IMAGE_SIZE, NUM_CHANNELS, PREPROCESSING)
 IMAGE_SIZE = 224
 NUM_CHANNELS = 3
+
+# Optional auto-crop: an ONNX fish detector from fish-detection (a local path, or
+# a blob name in BUCKET like models/fish-detector/run_123/best.onnx). When empty
+# (the default) nothing below runs and /predict behaves exactly as before.
+DETECTOR_MODEL = os.environ.get("DETECTOR_MODEL", "")
+DETECTOR_CONF = float(os.environ.get("DETECTOR_CONF", "0.30"))      # below this, classify the whole image
+DETECTOR_MARGIN = float(os.environ.get("DETECTOR_MARGIN", "0.15"))  # grow the box; FishNet boxes are loose
+DETECTOR_SIZE = 640                                                 # must match the ONNX export imgsz
 
 
 # -- MODEL ------------------------------------------------
@@ -91,6 +100,58 @@ def load_labels(labels_path):
    class_to_idx = labels.get("class_to_idx", labels)  # cnn-training saves the bare class_to_idx dict
    return [name for name, _ in sorted(class_to_idx.items(), key=lambda kv: kv[1])]
 
+class Detector:
+   """
+   Single-class fish detector (the ONNX export from fish-detection). predict()
+   crops to the most confident fish so the classifier sees the kind of close-up
+   it was trained on. Only built when DETECTOR_MODEL is set.
+   """
+
+   def __init__(self):
+      import onnxruntime  # only required when the detector is enabled
+
+      path = DETECTOR_MODEL
+      if not os.path.exists(path):  # not a local file: a blob name in BUCKET
+         local = os.path.join(MODEL_DIR, "fish-detector", path.replace("/", "_"))
+         if not os.path.exists(local):
+            os.makedirs(os.path.dirname(local), exist_ok=True)
+            print(f"Downloading gs://{BUCKET}/{path}")
+            storage.Client(project=PROJECT_ID).bucket(BUCKET).blob(path).download_to_filename(local)
+         path = local
+      self.session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+      self.input_name = self.session.get_inputs()[0].name
+      print(f"Loaded fish detector {DETECTOR_MODEL}")
+
+   def best_box(self, image):
+      """
+      uint8 RGB array (H, W, 3) -> (x1, y1, x2, y2, confidence) of the most
+      confident fish in original-image pixels, or None if none clears DETECTOR_CONF.
+      """
+      height, width = image.shape[:2]
+      scale = min(DETECTOR_SIZE / height, DETECTOR_SIZE / width)
+      new_w, new_h = round(width * scale), round(height * scale)
+      resized = np.asarray(Image.fromarray(image).resize((new_w, new_h)), dtype=np.float32)
+      canvas = np.full((DETECTOR_SIZE, DETECTOR_SIZE, 3), 114, dtype=np.float32)
+      pad_x, pad_y = (DETECTOR_SIZE - new_w) // 2, (DETECTOR_SIZE - new_h) // 2
+      canvas[pad_y:pad_y + new_h, pad_x:pad_x + new_w] = resized
+      batch = (canvas / 255).transpose(2, 0, 1)[None]
+
+      # (1, 4 + classes, anchors): xywh in detector-input pixels, then class scores
+      pred = self.session.run(None, {self.input_name: batch})[0][0]
+      scores = pred[4:].max(axis=0)
+      i = int(scores.argmax())
+      if scores[i] < DETECTOR_CONF:
+         return None
+      xc, yc, w, h = pred[:4, i]
+      x1, y1 = (xc - w / 2 - pad_x) / scale, (yc - h / 2 - pad_y) / scale
+      x2, y2 = (xc + w / 2 - pad_x) / scale, (yc + h / 2 - pad_y) / scale
+      x1, x2 = (min(max(x, 0), width) for x in (x1, x2))
+      y1, y2 = (min(max(y, 0), height) for y in (y1, y2))
+      if x2 - x1 < 8 or y2 - y1 < 8:  # degenerate or off-frame box: treat as no fish
+         return None
+      return x1, y1, x2, y2, float(scores[i])
+
+
 class Classifier:
    def __init__(self):
       model_path, labels_path, self.experiment = download_model()
@@ -99,17 +160,36 @@ class Classifier:
       n_outputs = self.model.output_shape[-1]
       if n_outputs != len(self.class_names):
          raise ValueError(f"Model has {n_outputs} outputs but labels.json has {len(self.class_names)} classes")
+      self.detector = Detector() if DETECTOR_MODEL else None
       print(f"Loaded {MODEL_NAME} from {self.experiment} ({len(self.class_names)} classes)")
 
    def predict(self, image_bytes, top_k=3):
-      probs = self.model.predict(preprocess(image_bytes), verbose=0)[0]
+      image = _decode(image_bytes)
+      detection = None
+      if self.detector:
+         detection = {"cropped": False}
+         box = self.detector.best_box(image.numpy())
+         if box:
+            x1, y1, x2, y2, conf = box
+            # Expand the box: FishNet's boxes are loose, so training crops have
+            # context around the fish; a margin also forgives a slightly-off box
+            dx, dy = (x2 - x1) * DETECTOR_MARGIN, (y2 - y1) * DETECTOR_MARGIN
+            height, width = int(image.shape[0]), int(image.shape[1])
+            x1, y1 = int(max(x1 - dx, 0)), int(max(y1 - dy, 0))
+            x2, y2 = int(min(x2 + dx, width)), int(min(y2 + dy, height))
+            image = image[y1:y2, x1:x2]
+            detection = {"cropped": True, "box": [x1, y1, x2, y2], "confidence": conf}
+      probs = self.model.predict(_to_batch(image), verbose=0)[0]
       top = np.argsort(probs)[::-1][:top_k]
-      return {
+      result = {
          "species": self.class_names[top[0]],
          "confidence": float(probs[top[0]]),
          "top_k": [{"species": self.class_names[i], "confidence": float(probs[i])} for i in top],
          "model": f"{self.experiment}/{MODEL_NAME}",
       }
+      if detection is not None:
+         result["detection"] = detection
+      return result
 
 
 # -- PREPROCESSING ----------------------------------------
@@ -128,16 +208,18 @@ def _decode(image_bytes):
          raise ValueError(f"Could not decode image: {e}") from e
       return tf.convert_to_tensor(np.asarray(image), dtype=tf.uint8)
 
-def preprocess(image_bytes):
+def _to_batch(image):
    """
    Same steps as cnn-training's load_image + normalize; returns a (1, 224, 224, 3) float batch
    in [0, 1]. The model's own first layer rescales that to MobileNetV2's [-1, 1], so nothing
    else is needed here.
    """
-   image = _decode(image_bytes)
    image = tf.image.resize_with_pad(image, IMAGE_SIZE, IMAGE_SIZE)  # pad, don't distort
    image = image / 255
    return tf.expand_dims(image, 0)
+
+def preprocess(image_bytes):
+   return _to_batch(_decode(image_bytes))
 
 
 # -- SERVER -----------------------------------------------
@@ -148,7 +230,11 @@ def create_app(classifier):
 
    @app.get("/health")
    def health():
-      return {"status": "ok", "model": f"{classifier.experiment}/{MODEL_NAME}"}
+      return {
+         "status": "ok",
+         "model": f"{classifier.experiment}/{MODEL_NAME}",
+         "detector": DETECTOR_MODEL or None,
+      }
 
    @app.post("/predict")
    async def predict(file: UploadFile = File(...), top_k: int = 3):
