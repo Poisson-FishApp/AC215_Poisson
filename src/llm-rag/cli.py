@@ -1,5 +1,6 @@
 import os
 import re
+import base64
 import argparse
 import pandas as pd
 import json
@@ -41,6 +42,12 @@ REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
 # Optional regional_regulations.csv columns, saved with every chunk (empty for Title 50)
 EXTRA_METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 DISCOVER_TRACES_FOLDER = os.path.join(OUTPUT_FOLDER, "discover")
+# --extract-species: Gemini's answers per document (a cache, not versioned)
+SPECIES_MENTIONS_FOLDER = os.path.join(OUTPUT_FOLDER, "species")
+# Species lists, versioned with DVC (species.dvc); --upload-species copies them to gs://<bucket>/species/
+SPECIES_FOLDER = "species"
+SPECIES_PREFIX = "species"
+SPECIES_MENTIONS_CSV = os.path.join(SPECIES_FOLDER, "species_mentions.csv")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
 US_STATES = [
@@ -265,6 +272,43 @@ def discover(states=None):
     print()
     discover_review.print_summary(rows)
     print(f"\nWrote {path}; set approve to \"yes\" on the changes to make, then run --apply")
+
+
+def extract_species(states=None):
+    """List the species each regional chunk names and write species_mentions.csv for review."""
+    print("extract_species()")
+    import species_extract
+    species_extract.extract(llm_client, GENERATIVE_MODEL, OUTPUT_FOLDER,
+                            SPECIES_MENTIONS_FOLDER, SPECIES_MENTIONS_CSV, states)
+
+
+def upload_species():
+    """Copy species/*.csv to gs://$GCS_BUCKET_NAME/species/, the latest copy that --load and the classifier read."""
+    print("upload_species()")
+    bucket_name = os.environ.get("GCS_BUCKET_NAME")
+    if not bucket_name:
+        print("GCS_BUCKET_NAME not set, skipping upload")
+        return
+    from google.cloud import storage
+
+    files = sorted(glob.glob(os.path.join(SPECIES_FOLDER, "*.csv")))
+    if not files:
+        raise SystemExit(f"No CSV files in {SPECIES_FOLDER}/; run --extract-species first")
+
+    bucket = storage.Client(project=GCP_PROJECT).bucket(bucket_name)
+    for path in files:
+        blob_name = f"{SPECIES_PREFIX}/{os.path.basename(path)}"
+        with open(path, "rb") as f:
+            local_md5 = base64.b64encode(hashlib.md5(f.read()).digest()).decode()
+        # Skip files the bucket already has with identical content
+        remote = bucket.get_blob(blob_name)
+        if remote and remote.md5_hash == local_md5:
+            print(f"Unchanged, skipping: gs://{bucket_name}/{blob_name}")
+            continue
+        bucket.blob(blob_name).upload_from_filename(path)
+        print(f"Uploaded {path} -> gs://{bucket_name}/{blob_name}")
+    # Files only in the bucket (e.g. a reviewed species.csv not on this machine) are left alone;
+    # past versions are kept by DVC in dvc_store/
 
 
 def apply_candidates():
@@ -614,6 +658,12 @@ def main(args=None):
     if args.chunk:
         chunk()
 
+    if args.extract_species:
+        extract_species(args.states)
+
+    if args.upload_species:
+        upload_species()
+
     if args.embed:
         embed()
 
@@ -648,7 +698,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--states",
         nargs="+",
-        help='States for --discover, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
+        help='States for --discover or --extract-species, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
     )
     parser.add_argument(
         "--apply",
@@ -664,6 +714,16 @@ if __name__ == "__main__":
         "--chunk",
         action="store_true",
         help="Chunk text",
+    )
+    parser.add_argument(
+        "--extract-species",
+        action="store_true",
+        help="List the species named in the regional chunks (run --chunk first) and write species/species_mentions.csv",
+    )
+    parser.add_argument(
+        "--upload-species",
+        action="store_true",
+        help="Copy species/*.csv to gs://<bucket>/species/ (version them with DVC: see the README)",
     )
     parser.add_argument(
         "--embed",

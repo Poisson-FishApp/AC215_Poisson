@@ -15,7 +15,8 @@ dependencies = [
     "pymupdf>=1.28.2",
     "pymupdf4llm>=1.28.2",
     "requests>=2.34.2",
-    "trafilatura>=2.2.0"
+    "trafilatura>=2.2.0",
+    "google-cloud-storage>=3.17.1",
 ]
 
 [tool.pytest.ini_options]

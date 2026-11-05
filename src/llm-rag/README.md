@@ -126,6 +126,36 @@ This will:
 
 Sizes and limits are constants at the top of `chunking.py`.
 
+### Extract Species Names
+
+*Optional, after chunking: list the fish species the regulations name, for the zero-shot classifier's class list (`src/zero-shot`). It doesn't change the RAG index.*
+
+```bash
+python cli.py --extract-species --states Georgia Florida   # omit --states for every regional document
+```
+
+This will:
+
+- Read the regional chunk files in `outputs/` (Title 50 is skipped: most of it is about birds, marine mammals and endangered-species procedures)
+- Send each document's chunks to Gemini (`GENERATIVE_MODEL`) in batches of 20, numbered, and get back every species or species group they name (`species_extract.py`):
+  - the name as written (`Dolphin`, `black bass`), with the chunk it appears in
+  - a scientific name only if the text prints one; Gemini is told never to add its own, because names are resolved to species later, against ITIS
+  - whether the name is a group, and the members the text lists for it. Table rows like "Pickerel | Chain, Grass and/or Redfin" give the group with its members' full names ("Chain Pickerel"); when combining, each member also counts as a mention with the group's context, since Gemini doesn't reliably list them on their own
+  - the context: `regulated` (a limit, season, gear rule or release requirement for it in that state), `invasive` (named as a banned or invasive species, as Alaska does with largemouth bass) or `other` (definitions, bait lists, records)
+- Retry a batch whose answer is cut off or malformed as two smaller batches
+- Save each document's answers to `outputs/species/mentions-<doc>.json`, and skip documents whose chunks and prompt haven't changed since
+- Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" turned into "brook trout", plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
+
+Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step, in `src/zero-shot`.
+
+`species/` is a normal folder (not a bucket mount), so the CSVs are visible on your machine. To publish them:
+
+```bash
+python cli.py --upload-species    # copy species/*.csv to gs://rag-regulation-docs/species/, skipping unchanged files
+```
+
+The bucket copy is the latest version, which `--load` and the classifier read. To keep a version you can get back, also version the folder with DVC (see [Create a new species version](#create-a-new-species-version)).
+
 ### Generate Embeddings
 
 ***Step 2 of 5**: turn every chunk into a vector so chunks can be compared by similarity.*
@@ -243,6 +273,27 @@ git checkout main           # outside, when done
 > **`dvc pull` writes into `docs/`, which is the bucket.** Retrieving an old version overwrites the latest documents in `gs://rag-regulation-docs/docs/`. To copy an old version somewhere else instead, use `dvc get . docs --rev rag_docs_v2 -o /tmp/docs_v2`.
 
 Tags made before the move into `src/` (`rag_docs_v2`) have `docs.dvc` at `llm-rag/docs.dvc`; later tags use `src/llm-rag/docs.dvc`.
+
+### Create a new species version
+
+The species lists in `species/` (`species_mentions.csv` from `--extract-species`, and later the reviewed `species.csv`) are versioned the same way, in the same `dvc_store`, with their own tags. After `--extract-species` (or a new reviewed `species.csv`), inside the container:
+
+```bash
+python cli.py --upload-species   # latest copy in gs://rag-regulation-docs/species/
+dvc add species                  # hash the folder and write species.dvc
+dvc push                         # upload the new version to gs://rag-regulation-docs/dvc_store
+```
+
+Outside the container, from the repo root (use the next version number, and name the documents version it was extracted from):
+
+```bash
+git add src/llm-rag/species.dvc src/llm-rag/.gitignore
+git commit -m "Track species list v1 with DVC"
+git tag -a species_v1 -m "Species list v1: <states>, extracted from rag_docs_v3.0"
+git push --atomic origin main species_v1
+```
+
+To get an old version without touching the current one: `dvc get . species --rev species_v1 -o /tmp/species_v1`.
 
 ## 3. Tests
 

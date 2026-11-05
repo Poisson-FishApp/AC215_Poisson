@@ -2,6 +2,7 @@
 docs
 docker-volumes
 outputs
+species
 regs_data_input/title50
 regs_data_input/regional_regulations
 .dvc/cache
