@@ -17,6 +17,8 @@
 /src/llm-rag/docker-volumes
 /src/llm-rag/outputs
 /src/llm-rag/docs
+# Species lists from --extract-species, versioned with DVC (src/llm-rag/species.dvc)
+/src/llm-rag/species
 # RAG documents live in gs://rag-regulation-docs/docs and are versioned with DVC (src/llm-rag/docs.dvc)
 /src/llm-rag/regs_data_input/title50/
 /src/llm-rag/regs_data_input/regional_regulations/

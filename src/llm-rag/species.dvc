@@ -1,0 +1,6 @@
+outs:
+- md5: 4f11f307f5a5ad6bbcccabff22d5a643.dir
+  size: 91181
+  nfiles: 1
+  hash: md5
+  path: species
