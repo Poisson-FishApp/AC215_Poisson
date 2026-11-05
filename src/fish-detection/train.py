@@ -13,6 +13,7 @@ that env var is set, so uploading is safe.
 """
 
 import argparse
+import glob
 import json
 import os
 import time
@@ -25,19 +26,26 @@ GCS_PREFIX = "models/fish-detector"
 def main(args):
     from ultralytics import YOLO
 
-    model = YOLO(args.model)
-    model.train(
-        data=args.data,
-        epochs=args.epochs,
-        imgsz=args.imgsz,
-        batch=args.batch,
-        fraction=args.fraction,
-        device=args.device or None,
-        # Absolute path: ultralytics otherwise nests this under its global runs_dir
-        project=os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs"),
-        name=f"fish_{int(time.time())}",
-        single_cls=True,
-    )
+    # Absolute path: ultralytics otherwise nests this under its global runs_dir
+    runs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
+    last = sorted(glob.glob(os.path.join(runs, "*", "weights", "last.pt")), key=os.path.getmtime)
+    if args.resume and last:
+        # Continue an interrupted run (e.g. spot VM preemption) with its saved args
+        model = YOLO(last[-1])
+        model.train(resume=True)
+    else:
+        model = YOLO(args.model)
+        model.train(
+            data=args.data,
+            epochs=args.epochs,
+            imgsz=args.imgsz,
+            batch=args.batch,
+            fraction=args.fraction,
+            device=args.device or None,
+            project=runs,
+            name=f"fish_{int(time.time())}",
+            single_cls=True,
+        )
     best = model.trainer.best  # runs/<name>/weights/best.pt
 
     metrics = YOLO(best).val(data=args.data, imgsz=args.imgsz)
@@ -81,5 +89,6 @@ if __name__ == "__main__":
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--fraction", type=float, default=1.0, help="share of train data to use (smoke tests)")
     p.add_argument("--device", default="", help="e.g. 0 (CUDA), mps, cpu; default: auto")
+    p.add_argument("--resume", action="store_true", help="continue the newest interrupted run if one exists")
     p.add_argument("--upload", action="store_true", help="push weights + metrics to GCS")
     main(p.parse_args())
