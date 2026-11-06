@@ -167,6 +167,7 @@ This will (`species_resolve.py`):
 - Keep fish (including sharks and lampreys) and shellfish (decapods: crabs, shrimp, lobster, crayfish; molluscs: clams, scallops, mussels, snails, squid, octopus)
 - Choose between same-named species on different continents by keeping the one ITIS records in the U.S. (the American spotted bass, not a European one). Group names don't get this: Alaska's "rockfish" are not Maryland's
 - Write `species/species.csv`, one row per species regulated somewhere, or banned somewhere as an invasive fish: `class_key`, common and scientific name, ITIS TSN, `kind` (fish or shellfish), the states regulating it or banning it, every name the regulations use for it, the groups it belongs to (for the RAG's group rules, e.g. "black bass") and how it was resolved
+- Write `species/species_names.csv`: the species each state's names resolved to (Alaska's "king" is king salmon), which `--load` uses to tag the chunks
 - Write `species/species_review.csv`: the names that need a decision, in this order: several species share the name (with the candidates), no ITIS match, only a genus or family matches, invasive invertebrates (a zebra mussel is only kept if you add it as an alias), aliases suggested by the regulations ("SABLEFISH (BLACK COD)" suggests "black cod"), and last, names dropped as not fish or shellfish (deer, ducks: check them only if something looks wrong)
 - Cache every ITIS answer in `outputs/species/itis_cache.json`. A first run makes about 1,200 calls (a few minutes); later runs take seconds
 
@@ -224,6 +225,7 @@ This will:
 
 - Create the collection `chunks-collection` (cosine distance), clearing it if it exists
 - Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into it
+- Tag each regional chunk with the species it names, one key per species (`sp_largemouth_bass: true`; the keys are `species.csv`'s `class_key`, the classifier's classes). The tags come from `--extract-species`'s answers in `outputs/species/` and `species/species_names.csv` from `--resolve-species` (or `dvc pull species`). Without them the chunks load untagged, with a warning; a document whose chunks changed after `--extract-species` gets no tags until it's rerun
 - Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data`. The index survives restarting or rebuilding the container, so you don't have to re-run chunk → embed → load every time.
 
 ### Query the Vector Database
@@ -238,9 +240,12 @@ This will:
 
 - Ask for a question (press Enter for the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?")
 - Search ChromaDB, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
+- **Prefer chunks about the species**, if the question names one from `species/species.csv` ("largemouth bass") or you give its `class_key` with `--species largemouth_bass`, as the classifier will: up to half the results are chunks tagged with it by `--load`, and the rest come from the same search without the tags, so rules that never name the species (licenses, gear, closed waters) still come through. States without tags (outside the `--extract-species` run) and federal documents just get the usual search.
 - Print the 5 closest chunks with their state, title, section, link and distance
 
 State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
+
+Species detection matches a species' common name and the regulations' other names for it of two words or more ("hybrid striped bass"). One-word names the regulations use ("king") only count in a question about a state that uses them, and group names ("bass", "trout") don't select a species.
 
 ### Chat with LLM
 
@@ -253,7 +258,7 @@ python cli.py --chat
 This will:
 
 - Ask for a question (same default as `--query`)
-- Retrieve the 10 most relevant chunks, with the same state filter as `--query`
+- Retrieve the 10 most relevant chunks, with the same state and species filters as `--query`. With `--species`, the prompt also tells the LLM which fish the angler's photo shows
 - Send the question and the chunks to `gemini-3.1-flash-lite` (temperature 0.2), each numbered and labeled with its state, title, section and link:
   ```
   [3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.

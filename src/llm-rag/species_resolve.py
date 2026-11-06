@@ -3,6 +3,7 @@
 Reads species/species_mentions.csv (from --extract-species) and writes:
 - species/species.csv: one row per fish or shellfish species that at least one state regulates, or
   bans as an invasive fish. It is the classifier's class list and the source of the RAG's species tags.
+- species/species_names.csv: the species each state's names resolved to, for the RAG's species tags.
 - species/species_review.csv: names that need a decision, most important first.
 
 Only names a state regulates or bans as invasive are resolved; names that only appear in record
@@ -50,6 +51,8 @@ US_JURISDICTIONS = ("Continental US", "Alaska", "Hawaii", "Puerto Rico", "Virgin
 
 SPECIES_COLUMNS = ["class_key", "common_name", "scientific_name", "tsn", "rank", "kind", "states_regulated",
                    "states_invasive", "common_names", "groups", "source", "n_chunks"]
+# Which species each state's names resolved to, for the RAG's species tags: Alaska's "king" is king salmon
+NAMES_COLUMNS = ["state", "name", "class_key"]
 REVIEW_COLUMNS = ["name", "reason", "candidates", "suggested_scientific_name", "states_regulated",
                   "states_invasive", "n_chunks", "names_as_written"]
 # Order of the review file: decisions that add species first, names dropped as not fish last
@@ -247,7 +250,7 @@ def snake(name):
     return re.sub(r"[^a-z0-9]+", "_", match_key(name)).strip("_")
 
 
-def resolve(mentions_csv, aliases_csv, cache_path, species_csv, review_csv):
+def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, review_csv):
     mentions = pd.read_csv(mentions_csv, dtype=str, keep_default_na=False)
     # Groups' members, for each species' groups column: "pickerel" lists "chain pickerel"
     groups_of = {}
@@ -270,7 +273,7 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, review_csv):
         itis.save()
     print(f"ITIS calls: {itis.calls} new, {len(itis.cache) - itis.calls} from the cache")
 
-    species, review, resolved_names = {}, {}, {}
+    species, review, resolved_names, state_names = {}, {}, {}, []
     for row in rows:
         key = match_key(row["name"])
         regulated, invasive = set(split(row["states_regulated"])), set(split(row["states_invasive"]))
@@ -293,6 +296,7 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, review_csv):
             if result.get("full_name"):
                 entry["full_names"].add(result["full_name"])  # "sandbar shark" for "sandbar"
             resolved_names[row["name"]] = taxon
+            state_names.append((state, row["name"], taxon["tsn"]))
         # A group that isn't one species (e.g. "pickerel") needs no decision: its members are rows too
         if unresolved and not (row["is_group"] == "True" and unresolved["status"] != "not fish or shellfish"):
             review[key] = {**row, "reason": unresolved["status"], "candidates": describe(unresolved["candidates"]),
@@ -358,6 +362,10 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, review_csv):
             "source": "|".join(sorted(entry["sources"])), "n_chunks": sum(names.values())})
     itis.save()
     pd.DataFrame(species_rows, columns=SPECIES_COLUMNS).to_csv(species_csv, index=False)
+    class_keys = {row["tsn"]: row["class_key"] for row in species_rows}
+    names_rows = [{"state": state, "name": name, "class_key": class_keys[tsn]}
+                  for state, name, tsn in sorted(state_names) if tsn in class_keys]
+    pd.DataFrame(names_rows, columns=NAMES_COLUMNS).to_csv(names_csv, index=False)
 
     review_df = pd.DataFrame(list(review.values()))
     if review_df.empty:
