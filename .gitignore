@@ -34,5 +34,9 @@ __pycache__
 /src/image-preprocessing/data/processed/inaturalist/
 /src/cnn-deploy/experiments
 
+# ZERO-SHOT
+# Test splits fetched for evaluate.py (dvc get from image-preprocessing's dataset tags)
+/src/zero-shot/data
+
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes
