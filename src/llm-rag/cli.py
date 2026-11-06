@@ -48,6 +48,11 @@ SPECIES_MENTIONS_FOLDER = os.path.join(OUTPUT_FOLDER, "species")
 SPECIES_FOLDER = "species"
 SPECIES_PREFIX = "species"
 SPECIES_MENTIONS_CSV = os.path.join(SPECIES_FOLDER, "species_mentions.csv")
+# --resolve-species: the class list, the names that need a decision, and the hand-checked aliases
+SPECIES_CSV = os.path.join(SPECIES_FOLDER, "species.csv")
+SPECIES_REVIEW_CSV = os.path.join(SPECIES_FOLDER, "species_review.csv")
+SPECIES_ALIASES_CSV = os.path.join("regs_data_input", "species_aliases.csv")
+ITIS_CACHE = os.path.join(SPECIES_MENTIONS_FOLDER, "itis_cache.json")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
 US_STATES = [
@@ -280,6 +285,16 @@ def extract_species(states=None):
     import species_extract
     species_extract.extract(llm_client, GENERATIVE_MODEL, OUTPUT_FOLDER,
                             SPECIES_MENTIONS_FOLDER, SPECIES_MENTIONS_CSV, states)
+
+
+def resolve_species():
+    """Resolve the extracted names to species with ITIS and the aliases; write species.csv and species_review.csv."""
+    print("resolve_species()")
+    import species_resolve
+    if not os.path.exists(SPECIES_MENTIONS_CSV):
+        raise SystemExit(f"No {SPECIES_MENTIONS_CSV}; run --extract-species first")
+    os.makedirs(SPECIES_MENTIONS_FOLDER, exist_ok=True)
+    species_resolve.resolve(SPECIES_MENTIONS_CSV, SPECIES_ALIASES_CSV, ITIS_CACHE, SPECIES_CSV, SPECIES_REVIEW_CSV)
 
 
 def upload_species():
@@ -661,6 +676,9 @@ def main(args=None):
     if args.extract_species:
         extract_species(args.states)
 
+    if args.resolve_species:
+        resolve_species()
+
     if args.upload_species:
         upload_species()
 
@@ -719,6 +737,11 @@ if __name__ == "__main__":
         "--extract-species",
         action="store_true",
         help="List the species named in the regional chunks (run --chunk first) and write species/species_mentions.csv",
+    )
+    parser.add_argument(
+        "--resolve-species",
+        action="store_true",
+        help="Resolve species/species_mentions.csv to species with ITIS and regs_data_input/species_aliases.csv; write species.csv and species_review.csv",
     )
     parser.add_argument(
         "--upload-species",

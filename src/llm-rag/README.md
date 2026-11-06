@@ -146,7 +146,45 @@ This will:
 - Save each document's answers to `outputs/species/mentions-<doc>.json`, and skip documents whose chunks and prompt haven't changed since
 - Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" turned into "brook trout", plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
 
-Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step, in `src/zero-shot`.
+Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step.
+
+### Resolve Species Names
+
+*After extracting: turn the names into a list of species, the classifier's classes and the RAG's species tags.*
+
+```bash
+python cli.py --resolve-species
+```
+
+This will (`species_resolve.py`):
+
+- Take the names some state regulates or bans as invasive (names only in record tables, definitions and the like are left out)
+- Resolve each (state, name) with the first of:
+  1. `regs_data_input/species_aliases.csv` for that state, then for every state (empty `state`)
+  2. a scientific name the regulations print, looked up in [ITIS](https://www.itis.gov/)
+  3. an exact match among ITIS's English common names. ITIS's search also matches parts of names ("mahi" finds a lizard), so only exact matches count. A one-word name from a group is tried with the group's name first ("sandbar" in a list of sharks is the sandbar shark)
+- Map ITIS's outdated names to the accepted one ("walleye" has four) and subspecies to their species
+- Keep fish (including sharks and lampreys) and shellfish (decapods: crabs, shrimp, lobster, crayfish; molluscs: clams, scallops, mussels, snails, squid, octopus)
+- Choose between same-named species on different continents by keeping the one ITIS records in the U.S. (the American spotted bass, not a European one). Group names don't get this: Alaska's "rockfish" are not Maryland's
+- Write `species/species.csv`, one row per species regulated somewhere, or banned somewhere as an invasive fish: `class_key`, common and scientific name, ITIS TSN, `kind` (fish or shellfish), the states regulating it or banning it, every name the regulations use for it, the groups it belongs to (for the RAG's group rules, e.g. "black bass") and how it was resolved
+- Write `species/species_review.csv`: the names that need a decision, in this order: several species share the name (with the candidates), no ITIS match, only a genus or family matches, invasive invertebrates (a zebra mussel is only kept if you add it as an alias), aliases suggested by the regulations ("SABLEFISH (BLACK COD)" suggests "black cod"), and last, names dropped as not fish or shellfish (deer, ducks: check them only if something looks wrong)
+- Cache every ITIS answer in `outputs/species/itis_cache.json`. A first run makes about 1,200 calls (a few minutes); later runs take seconds
+
+**Reviewing.** Don't edit `species.csv`: every run rewrites it. Add rows to `regs_data_input/species_aliases.csv` instead and rerun:
+
+```
+state,name,scientific_name,note
+,mahi mahi,Coryphaena hippurus,Common name for dolphinfish
+Texas,redfish,Sciaenops ocellatus,Texas Parks & Wildlife: red drum
+,virginia,none,Fragment of a table row, not a species
+```
+
+- An empty `state` applies the alias in every state; a state makes it apply there only, for names that mean different fish in different places.
+- `scientific_name` is usually a species, but can be any rank ITIS knows (a genus, or an order like `Teuthida` for Alaska's "squid", which its rules treat as one group), or `none` to drop the name for good. Only use a genus or higher when the regulations treat the whole group alike: Alaska's rockfish limits differ by species, so they need separate classes.
+- An alias is a reviewed decision, so its species is kept even where it would otherwise be left out (an invasive mussel).
+- Write where the answer came from in `note` (a state agency page, FishBase), so it can be checked later.
+
+Repeat until the review list has nothing left that matters, then publish.
 
 `species/` is a normal folder (not a bucket mount), so the CSVs are visible on your machine. To publish them:
 
