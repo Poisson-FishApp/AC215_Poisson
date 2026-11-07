@@ -1,0 +1,90 @@
+{
+  "model": "hf-hub:imageomics/bioclip-2",
+  "prompt": "a photo of {}.",
+  "data_dir": "data/dataset_v2",
+  "split": "test",
+  "images": 8435,
+  "classes": 25,
+  "accuracy": 0.2795494961470065,
+  "top_3_accuracy": 0.45394190871369294,
+  "macro_accuracy": 0.3850371599467229,
+  "thresholds": [
+    {
+      "threshold": 0.0,
+      "coverage": 1.0,
+      "accuracy": 0.2795494961470065
+    },
+    {
+      "threshold": 0.3,
+      "coverage": 0.7504445761707172,
+      "accuracy": 0.3434439178515008
+    },
+    {
+      "threshold": 0.5,
+      "coverage": 0.395257854179016,
+      "accuracy": 0.5035992801439712
+    },
+    {
+      "threshold": 0.7,
+      "coverage": 0.2151748666271488,
+      "accuracy": 0.6986225895316804
+    },
+    {
+      "threshold": 0.9,
+      "coverage": 0.11345583876704209,
+      "accuracy": 0.8944618599791013
+    }
+  ],
+  "top_confusions": [
+    {
+      "label": "bigeye_tuna",
+      "predicted": "swordfish",
+      "images": 175
+    },
+    {
+      "label": "albacore",
+      "predicted": "mahi_mahi",
+      "images": 172
+    },
+    {
+      "label": "non_fish",
+      "predicted": "escolar",
+      "images": 167
+    },
+    {
+      "label": "yellowfin_tuna",
+      "predicted": "mahi_mahi",
+      "images": 166
+    },
+    {
+      "label": "skipjack_tuna",
+      "predicted": "mahi_mahi",
+      "images": 154
+    },
+    {
+      "label": "bigeye_tuna",
+      "predicted": "albacore",
+      "images": 153
+    },
+    {
+      "label": "skipjack_tuna",
+      "predicted": "shark",
+      "images": 144
+    },
+    {
+      "label": "non_fish",
+      "predicted": "shark",
+      "images": 143
+    },
+    {
+      "label": "bigeye_tuna",
+      "predicted": "mahi_mahi",
+      "images": 134
+    },
+    {
+      "label": "yellowfin_tuna",
+      "predicted": "albacore",
+      "images": 129
+    }
+  ]
+}
