@@ -181,6 +181,7 @@ Texas,redfish,Sciaenops ocellatus,Texas Parks & Wildlife: red drum
 ```
 
 - An empty `state` applies the alias in every state; a state makes it apply there only, for names that mean different fish in different places.
+- Names are compared ignoring case, hyphens, apostrophes, the Hawaiian ʻokina and macrons, so an alias can be written in plain letters: `opelu` also matches `‘ōpelu`, and `pakuikui` matches `pāku‘iku‘i`.
 - `scientific_name` is usually a species, but can be any rank ITIS knows (a genus, or an order like `Teuthida` for Alaska's "squid", which its rules treat as one group), or `none` to drop the name for good. Only use a genus or higher when the regulations treat the whole group alike: Alaska's rockfish limits differ by species, so they need separate classes.
 - An alias is a reviewed decision, so its species is kept even where it would otherwise be left out (an invasive mussel).
 - Write where the answer came from in `note` (a state agency page, FishBase), so it can be checked later.

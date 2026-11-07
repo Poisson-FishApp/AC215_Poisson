@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -61,8 +62,11 @@ REVIEW_ORDER = ["several species", "no ITIS match", "alias not found in ITIS", "
 
 
 def match_key(name):
-    """Names compared ignoring case, hyphens and apostrophes: "Bartram's" == "bartrams"."""
-    return re.sub(r"\s+", " ", re.sub(r"['’]", "", name.lower()).replace("-", " ")).strip()
+    """Names compared ignoring case, hyphens, apostrophes and accents: "Bartram's" == "bartrams".
+    Hawaiian names are written with and without the ʻokina (as ‘ or ʻ) and macrons, so
+    "‘ōpelu" == "opelu", and an alias can be written in plain letters."""
+    name = "".join(c for c in unicodedata.normalize("NFKD", name.lower()) if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", re.sub(r"['’‘ʻ]", "", name).replace("-", " ")).strip()
 
 
 def split(value):
