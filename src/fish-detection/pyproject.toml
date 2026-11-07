@@ -14,4 +14,6 @@ dependencies = [
     "pandas>=2.2.0",
     "pillow>=12.3.0",
     "ultralytics>=8.3.0",
+    # pseudo_label.py also needs CLIP for YOLO-World text prompts; ultralytics
+    # auto-installs its own build (github.com/ultralytics/CLIP) on first use
 ]
