@@ -16,18 +16,37 @@ const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Find the fish in a photo without classifying it (the auto-crop preview).
+ * `box` is [x1, y1, x2, y2] in pixels of the `width` x `height` original image.
+ * @param {File} imageFile
+ * @returns {Promise<{enabled: boolean, found: boolean, width: number, height: number, box?: number[], confidence?: number}>}
+ */
+async function detectFish(imageFile) {
+    if (USE_PLACEHOLDERS) {
+        await delay(600);
+        return { enabled: false, found: false, width: 0, height: 0 };
+    }
+    const form = new FormData();
+    form.append('file', imageFile);
+    const response = await fetch(`${API_BASE_URL}/detect`, { method: 'POST', body: form });
+    if (!response.ok) throw new Error(`Detect failed: ${response.status}`);
+    return response.json();
+}
+
+/**
  * Identify the fish in a photo (future: CNN species classifier).
  * @param {File} imageFile
+ * @param {boolean} crop  false: classify the full photo even if a fish was detected
  * @returns {Promise<{species: string, confidence: number}>}
  */
-async function identifyFish(imageFile) {
+async function identifyFish(imageFile, crop = true) {
     if (USE_PLACEHOLDERS) {
         await delay(1200);
         return { species: 'Largemouth bass', confidence: 0.92 };
     }
     const form = new FormData();
     form.append('file', imageFile);
-    const response = await fetch(`${API_BASE_URL}/predict`, { method: 'POST', body: form });
+    const response = await fetch(`${API_BASE_URL}/predict?crop=${crop}`, { method: 'POST', body: form });
     if (!response.ok) throw new Error(`Identify failed: ${response.status}`);
     return response.json();
 }

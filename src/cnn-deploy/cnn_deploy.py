@@ -10,7 +10,7 @@ Serve the fish-species CNN trained by cnn-training.
 
 Usage:
   python cnn_deploy.py predict path/to/fish.jpg [--top-k 3]
-  python cnn_deploy.py serve [--port 8001]     # POST /predict (form field "file"), GET /health
+  python cnn_deploy.py serve [--port 8001]     # POST /predict + /detect (form field "file"), GET /health
 """
 
 # -- IMPORTS ----------------------------------------------
@@ -163,20 +163,52 @@ class Classifier:
       self.detector = Detector() if DETECTOR_MODEL else None
       print(f"Loaded {MODEL_NAME} from {self.experiment} ({len(self.class_names)} classes)")
 
-   def predict(self, image_bytes, top_k=3):
+   def crop_box(self, image):
+      """
+      Margin-expanded detector box on a decoded image: ([x1, y1, x2, y2], conf)
+      in int original-image pixels — the exact crop predict() makes — or None
+      when no fish clears DETECTOR_CONF.
+      """
+      box = self.detector.best_box(image.numpy())
+      if not box:
+         return None
+      x1, y1, x2, y2, conf = box
+      # Expand the box: FishNet's boxes are loose, so training crops have
+      # context around the fish; a margin also forgives a slightly-off box
+      dx, dy = (x2 - x1) * DETECTOR_MARGIN, (y2 - y1) * DETECTOR_MARGIN
+      height, width = int(image.shape[0]), int(image.shape[1])
+      x1, y1 = int(max(x1 - dx, 0)), int(max(y1 - dy, 0))
+      x2, y2 = int(min(x2 + dx, width)), int(min(y2 + dy, height))
+      return [x1, y1, x2, y2], conf
+
+   def detect(self, image_bytes):
+      """
+      The detection step alone: the crop predict() would make, without
+      classifying. Lets the frontend preview the crop and ask the user to
+      confirm it before identifying.
+      """
+      image = _decode(image_bytes)
+      result = {
+         "enabled": self.detector is not None,
+         "found": False,
+         "width": int(image.shape[1]),
+         "height": int(image.shape[0]),
+      }
+      if self.detector:
+         found = self.crop_box(image)
+         if found:
+            result["found"] = True
+            result["box"], result["confidence"] = found
+      return result
+
+   def predict(self, image_bytes, top_k=3, crop=True):
       image = _decode(image_bytes)
       detection = None
       if self.detector:
          detection = {"cropped": False}
-         box = self.detector.best_box(image.numpy())
-         if box:
-            x1, y1, x2, y2, conf = box
-            # Expand the box: FishNet's boxes are loose, so training crops have
-            # context around the fish; a margin also forgives a slightly-off box
-            dx, dy = (x2 - x1) * DETECTOR_MARGIN, (y2 - y1) * DETECTOR_MARGIN
-            height, width = int(image.shape[0]), int(image.shape[1])
-            x1, y1 = int(max(x1 - dx, 0)), int(max(y1 - dy, 0))
-            x2, y2 = int(min(x2 + dx, width)), int(min(y2 + dy, height))
+         found = self.crop_box(image) if crop else None
+         if found:
+            (x1, y1, x2, y2), conf = found
             image = image[y1:y2, x1:x2]
             detection = {"cropped": True, "box": [x1, y1, x2, y2], "confidence": conf}
       probs = self.model.predict(_to_batch(image), verbose=0)[0]
@@ -237,12 +269,22 @@ def create_app(classifier):
       }
 
    @app.post("/predict")
-   async def predict(file: UploadFile = File(...), top_k: int = 3):
+   async def predict(file: UploadFile = File(...), top_k: int = 3, crop: bool = True):
       image = await file.read()
       if not image:
          raise HTTPException(status_code=400, detail="The uploaded file is empty")
       try:
-         return classifier.predict(image, top_k=top_k)
+         return classifier.predict(image, top_k=top_k, crop=crop)
+      except ValueError as e:
+         raise HTTPException(status_code=400, detail=str(e))
+
+   @app.post("/detect")
+   async def detect(file: UploadFile = File(...)):
+      image = await file.read()
+      if not image:
+         raise HTTPException(status_code=400, detail="The uploaded file is empty")
+      try:
+         return classifier.detect(image)
       except ValueError as e:
          raise HTTPException(status_code=400, detail=str(e))
 

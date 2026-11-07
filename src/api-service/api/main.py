@@ -3,6 +3,7 @@
 Endpoints:
 - GET  /health   liveness check
 - POST /predict  identify the fish in a photo (forwards to the cnn-deploy service)
+- POST /detect   find the fish in a photo without classifying (the auto-crop preview)
 - POST /chat     answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
 
 /chat still returns placeholder answers, in the shape the frontend expects
@@ -40,6 +41,15 @@ class Prediction(BaseModel):
     confidence: float
 
 
+class Detection(BaseModel):
+    enabled: bool                   # detector configured on cnn-deploy (DETECTOR_MODEL)
+    found: bool
+    width: int                      # original image size the box coordinates refer to
+    height: int
+    box: list[int] | None = None    # [x1, y1, x2, y2], margin-expanded, in image pixels
+    confidence: float | None = None
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "bot"]
     text: str
@@ -68,19 +78,19 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/predict", response_model=Prediction)
-async def predict(file: UploadFile = File(...)):
+async def _forward_photo(path, file, params=None):
+    """Forward an uploaded photo to cnn-deploy and return its JSON response."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")
     image = await file.read()
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
 
-    # Forward the photo to cnn-deploy, which runs the trained CNN
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
-                f"{CNN_DEPLOY_URL}/predict",
+                f"{CNN_DEPLOY_URL}{path}",
+                params=params,
                 files={"file": (file.filename, image, file.content_type)},
             )
     except httpx.HTTPError:
@@ -90,9 +100,20 @@ async def predict(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="The fish identifier returned an error")
-
-    # cnn-deploy also returns top_k and model; response_model keeps species + confidence
     return response.json()
+
+
+@app.post("/predict", response_model=Prediction)
+async def predict(file: UploadFile = File(...), crop: bool = True):
+    # crop=false skips the auto-crop when the user asked for the full photo
+    # cnn-deploy also returns top_k and model; response_model keeps species + confidence
+    return await _forward_photo("/predict", file, params={"crop": "true" if crop else "false"})
+
+
+@app.post("/detect", response_model=Detection)
+async def detect(file: UploadFile = File(...)):
+    # The auto-crop preview: where /predict would crop, without classifying
+    return await _forward_photo("/detect", file)
 
 
 @app.post("/chat", response_model=ChatResponse)

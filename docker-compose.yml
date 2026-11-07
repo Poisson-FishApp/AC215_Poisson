@@ -63,6 +63,8 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             # MODEL_EXPERIMENT: experiment_<timestamp>  # pin a run; default "latest"
             # MODEL_NAME: MobileNetV2_head_only         # default MobileNetV2_finetuning
+            # Fish auto-crop, off unless set, e.g. models/fish-detector/run_1794008496/best.onnx
+            DETECTOR_MODEL: ${DETECTOR_MODEL:-}
         depends_on:
             # In the end-to-end pipeline, wait for training so the newest model is served.
             # Ignored by a plain `docker compose up` (that service isn't active there).

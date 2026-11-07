@@ -39,3 +39,4 @@ __pycache__
 
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes
+/weights/
