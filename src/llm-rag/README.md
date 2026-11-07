@@ -144,7 +144,7 @@ This will:
   - the context: `regulated` (a limit, season, gear rule or release requirement for it in that state), `invasive` (named as a banned or invasive species, as Alaska does with largemouth bass) or `other` (definitions, bait lists, records)
 - Retry a batch whose answer is cut off or malformed as two smaller batches
 - Save each document's answers to `outputs/species/mentions-<doc>.json`, and skip documents whose chunks and prompt haven't changed since
-- Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" turned into "brook trout", plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
+- Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" or "sole - dover" turned into "brook trout", footnote marks like "Sandbar+" and brackets dropped, plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
 
 Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step.
 
@@ -162,7 +162,7 @@ This will (`species_resolve.py`):
 - Resolve each (state, name) with the first of:
   1. `regs_data_input/species_aliases.csv` for that state, then for every state (empty `state`)
   2. a scientific name the regulations print, looked up in [ITIS](https://www.itis.gov/)
-  3. an exact match among ITIS's English common names. ITIS's search also matches parts of names ("mahi" finds a lizard), so only exact matches count. A one-word name from a group is tried with the group's name first ("sandbar" in a list of sharks is the sandbar shark)
+  3. an exact match among ITIS's English common names. ITIS's search also matches parts of names ("mahi" finds a lizard), so only exact matches count. A one-word name from a group is tried with the group's name first ("sandbar" in a list of sharks is the sandbar shark), and a plural with no match is tried in the singular ("blue crabs" -> "blue crab")
 - Map ITIS's outdated names to the accepted one ("walleye" has four) and subspecies to their species
 - Keep fish (including sharks and lampreys) and shellfish (decapods: crabs, shrimp, lobster, crayfish; molluscs: clams, scallops, mussels, snails, squid, octopus)
 - Choose between same-named species on different continents by keeping the one ITIS records in the U.S. (the American spotted bass, not a European one). Group names don't get this: Alaska's "rockfish" are not Maryland's

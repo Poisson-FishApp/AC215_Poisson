@@ -92,13 +92,15 @@ def is_title50(doc_name):
 def normalize_name(name):
     """Lowercase, single spaces, no asides in parentheses or surrounding punctuation, and table
     order turned around ("trout, brook" -> "brook trout"). Plurals are left alone ("bass")."""
-    name = re.sub(r"\s+", " ", name.replace("’", "'")).lower()
+    # Brackets are dropped, not treated as asides: "broadbill [swordfish]" -> "broadbill swordfish"
+    name = re.sub(r"\s+", " ", re.sub(r"[\[\]]", " ", name.replace("’", "'"))).lower()
     # "weakfish (summer trout)" -> "weakfish"; the aside stays in names_as_written. Also cuts
     # a "(" the text never closes, as in "walleye pollock (alaska pollock"
     name = re.sub(r"\s*\(.*?(\)|$)", "", name)
-    name = name.strip(" \t*.,;:[]\"'")
-    # Tables list species as "trout, brook" or "tuna, blackfin"
-    parts = [part.strip() for part in name.split(",")]
+    # A trailing "+" is a footnote mark in the federal shark lists ("Sandbar+")
+    name = name.strip(" \t*.,;:+\"'")
+    # Tables list species as "trout, brook", "tuna, blackfin" or "sole - dover"
+    parts = [part.strip() for part in re.split(r",| - ", name)]
     if len(parts) == 2 and all(1 <= len(part.split()) <= 2 for part in parts):
         name = f"{parts[1]} {parts[0]}"
     return name

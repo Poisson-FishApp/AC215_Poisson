@@ -187,6 +187,16 @@ def classify(itis, taxa, source, group=False):
     return {"status": "no ITIS match", "candidates": []}
 
 
+def singulars(name):
+    """The name with its last word made singular, both ways for "-ies" ("porgies" -> "porgy",
+    "crappies" -> "crappie"). Empty if it doesn't end in a plural ("bass", "octopus")."""
+    if name.endswith("ies"):
+        return [name[:-3] + "y", name[:-1]]
+    if name.endswith("s") and not name.endswith(("ss", "us")):
+        return [name[:-1]]
+    return []
+
+
 def with_group_names(name, groups):
     """A one-word group member with its group's name: "rainbow" in "trout" -> "rainbow trout"."""
     if " " in name:
@@ -219,8 +229,14 @@ def resolve_name(itis, row, groups):
         return next(iter(found.values()))
     if found:
         return {"status": "several species", "candidates": [r["taxon"] for r in found.values()]}
-    return classify(itis, [itis.taxon(t) for t in itis.common_name_tsns(row["name"])], "itis",
-                    group=row["is_group"] == "True")
+    group = row["is_group"] == "True"
+    result = classify(itis, [itis.taxon(t) for t in itis.common_name_tsns(row["name"])], "itis", group=group)
+    # ITIS lists names in the singular: "blue crabs" is under "blue crab"
+    for name in singulars(row["name"]) if result["status"] == "no ITIS match" else []:
+        retry = classify(itis, [itis.taxon(t) for t in itis.common_name_tsns(name)], "itis", group=group)
+        if retry["status"] != "no ITIS match":
+            return {**retry, "full_name": name} if retry["status"] == "species" else retry
+    return result
 
 
 def resolve_alias(itis, scientific_name):
@@ -340,8 +356,12 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
     for entry in sorted(kept.values(), key=lambda e: -sum(e["names"].values())):
         taxon, names = entry["taxon"], entry["names"]
         common_name = names.most_common(1)[0][0]
-        # A half-name found with its group's name: "white" in a list of sharks is the white shark
-        if " " not in common_name and entry["full_names"]:
+        # A half-name found with its group's name: "white" in a list of sharks is the white shark.
+        # A plural found as its singular: "blue crabs" is the blue crab
+        found_singular = next((s for s in singulars(common_name) if s in entry["full_names"]), None)
+        if found_singular:
+            common_name = found_singular
+        elif " " not in common_name and entry["full_names"]:
             common_name = sorted(entry["full_names"])[0]
         # The regulations' most-used name is sometimes the scientific one ("chionoecetes opilio")
         # or, for a species found only through aliases, a misspelling or short form ("redporgy", "hooligan")

@@ -65,7 +65,6 @@ Georgia,amberjack,Seriola,Genus for amberjack; all amberjack are regulated the s
 ,sharpnose sevengill,Heptranchias perlo,Short for sharpnose sevengill shark in Georgia handbook
 ,shortfin mako shark,Isurus oxyrinchus,Name for shortfin mako in Georgia handbook
 ,smooth hammerhead shark,Sphyrna zygaena,Name for smooth hammerhead in Georgia handbook
-,spinydogfish,Squalus acanthias,Misspelling of spiny dogfish in Georgia handbook
 ,tiger shrimp,Penaeus monodon,Short for Asian tiger shrimp in Georgia handbook; Invasive in Georgia
 ,whelk,none,"mollusc, not typically caught when fishing (not a fish)"
 ,bobwhite quail,none,Georgia hunting rules (not a fish)
@@ -122,10 +121,10 @@ Texas,tilapia,Oreochromis,Tilapia family; Invasive to Texas; guidelines state th
 ,shrimping,none,Artifact from handbook regulations
 ,slope,none,Artifact from handbook regulations
 ,spotted,none,Artifact from handbook regulations
-,spiny dogfish,Squalus suckleyi,Common name for spiny dogfish in Alaska's booklet
+Alaska,spiny dogfish,Squalus suckleyi,Common name for Pacific spiny dogfish in Alaska's booklet
 ,hickory shad,Alosa mediocris,Common name for hickory shad in Georgia handbook
 ,spanish mackerel,Scomberomorus maculatus,Common name for spanish mackerel
-,redfish,Sciaenops ocellatus,Common name for redfish in Georgia handbook
+Georgia,redfish,Sciaenops ocellatus,Common name for redfish in Georgia handbook
 Alaska,golden shiners,Notemigonus crysoleucas,Invasive to Alaska; guidelines state possession is banned
 Alaska,redside shiners,Richardsonius balteatus,Invasive to Alaska; guidelines state possession is banned
 Alaska,abalone,Haliotis kamtschatkana,Short for for pinto abalone in Alaska's booklet
@@ -142,3 +141,80 @@ Texas,shellcracker,Lepomis microlophus,Refers to redear (shellcracker) sunfish i
 ,alaska pollock,Gadus chalcogrammus,Common name for walleye pollock in Alaska's booklet
 Georgia,jackfish,Esox niger,Short for chain pickerel in Georgia handbook
 Georgia,crabs,Callinectes sapidus,Refers to blue crabs in Georgia handbook
+,choupique,Amia calva,"Refers to bowfin; regulated in FL, TX, LA, PA"
+Federal - Northeast and Mid-Atlantic,porgy,Stenotomus chrysops,Name for scup; regulated at state and federal levels
+,gaspergou,Aplodinotus grunniens,"Refers to freshwater drum; regulated in NY, PA, LA"
+,arrowtooth turbot,Atheresthes stomias,Name for arrowtooth flounder in California handbook 
+,beeliner,Rhomboplites aurorubens,Common name for vermilion snapper
+,nenue,Kyphosus cinerascens,"Name for Hawaiian Chub, Rudderfish in HI handbook"
+,white trout,Cynoscion arenarius,Name for sand seatrout in MS handbook
+Hawaii,silversides,Atherinomorus insularum,Name for silversides in HI handbook
+,anchovy,Engraulidae,Family for anchovies; all anchovies are regulated together in California
+,anchovies,Engraulidae,Family for anchovies; all anchovies are regulated together in California
+,longjaw mudsuckers,Gillichthys mirabilis,Refers to langjaw mudsucker in ITIS
+Alabama,porgies,Sparidae,Gulf porgies; scup is not in the Gulf
+,sponge crabs,Dromiidae,Famiy for sponge crabs; all sponge crabs are regulated together in CT
+,sand eels,Ammodytidae,Family for sand eels; all sand eels are regulated the together in CT
+,rock crabs,Cancridae,Common name for family cancridae; all rock crabs are regulated together in CA
+,fiddler crabs,Ocypodidae,Common name for family ocypodidae; all fiddler crabs are regulated together in CT
+,spiny lobsters,Palinuridae,Common name for family palinuridae; all spiny lobsters are regulated together in CA
+,smelts,Osmeridae,Common name for family osmeridae; grouped together in the ME handbook
+California,white sharks,Carcharodon carcharias,Refers to great white sharks in CA handbook
+California,sand sole,Psettichthys melanostictus,Refers to Pacific sand sole in CA handbook
+,seven eleven crab,Carpilius maculatus,Common name for seven-eleven crab in HI handbook
+Mississippi,kingfish,Menticirrhus americanus,"Listed as Kingfish (Ground Mullet) / roundhead, i.e. southern kingfish; none of ITIS's matches"
+California,rock sole,Lepidopsetta bilineata,Pacific rock sole; the other ITIS match is an Asian tonguesole
+Federal - Atlantic,bigeye,Priacanthus arenatus,Atlantic bigeye
+North Carolina,bigeye,Priacanthus arenatus,Atlantic bigeye
+California,skipjack,Katsuwonus pelamis,Skipjack tuna
+Federal - Atlantic,skipjack,Katsuwonus pelamis,Skipjack tuna (HMS rules)
+California,dover sole,Microstomus pacificus,Pacific Dover sole; Solea solea is European
+California,english sole,Parophrys vetulus,Pacific English sole; Solea solea is European
+California,queenfish,Seriphus politus,Pacific queenfish
+Mississippi,yellowtail snapper,Ocyurus chrysurus,Atlantic and Gulf yellowtail snapper
+California,big skate,Raja binoculata,Pacific big skate
+Connecticut,bay anchovy,Anchoa mitchilli,Atlantic bay anchovy; Engraulis mordax is the Pacific northern anchovy
+Federal - Northeast and Mid-Atlantic,butterfish,Peprilus triacanthus,Atlantic butterfish
+Hawaii,coral rock oyster,Crassostrea amasa,Scientific name given in the Hawaii booklet
+Louisiana,garfish,none,Generic name for gars in Louisiana's 'other freshwater fish' group; no single species
+Georgia,harlequin,none,Harlequin duck (hunting)
+Hawaii,spotted eagle ray,Aetobatus narinari,ITIS's spotted eagle ray
+Connecticut,tidewater silverside,Menidia beryllina,Inland silverside; Menidia peninsulae is the Gulf species
+,togue,Salvelinus namaycush,Common name for lake troute in ME handbook
+Federal - Northeast and Mid-Atlantic,halibut,Hippoglossus hippoglossus,Refers to Atlantic halibut in Federal Northeast/Atlantic guidelines
+North Carolina,spiny lobster,Panulirus argus,Short for Atlantic spiny lobster in NC handbook
+California,spiny lobster,Panulirus interruptus,"Short for Pacific spiny lobster in CA, HI handbook"
+Hawaii,spiny lobster,Panulirus,Hawaii's spiny lobsters (P. marginatus and P. penicillatus) share one rule
+,choctaw bass,Micropterus punctulatus,Refers to black bass species in FL handbook
+Maine,splake,Salvelinus fontinalis ,Refers to hybrid lake trout x brook trout species; regulated with brook trout in Maine
+,saltwater striped bass,Morone saxatilis,Name for striped bass in AL handbook
+,albacore tuna,Thunnus alalunga,Name for albacore in CA and federal regulations
+,broadbill swordfish,Xiphias gladius,"Name for broadbill swordfish in CA, TX guidelines"
+Hawaii,ehu,Etelis carbunculus,Name for ruby snapper in HI handbook
+,bigeye thresher shark,Alopias superciliosus,"Name for bigeye thresher shark in MS, NC, VA guidelines"
+,bonnethead shark,Sphyrna tiburo,"Name for bonnethead shark in federal, MS, VA, guidelines"
+California,ghost shrimp,Neotrypaea californiensis,Short for bay ghost shrimp in CA guidelines
+,onaga,Etelis coruscans,Name for deepwater longtail red snapper in HI guidelines
+,tucunare,Cichla ocellaris,Name for butterfly peacock bass in HI guidelines
+Hawaii,ula,Panulirus marginatus,Name for banded spiny lobster in HI guidelines
+,golden tilefish,Lopholatilus chamaeleonticeps,Golden tilefish not in ITIS
+,bluegill sunfish,Lepomis macrochirus,Refers to bluegill in HI guidelines
+California,greenling,Hexagrammos decagrammus,Refers to kelp greenling in CA guidelines
+,pacific butterfish,Peprilus simillimus,Common name for Pacific pompano in CA guidelines
+Hawaii,uku,Aprion virescens,Common name for green jobfish in HI guidelines
+,california barracuda,Sphyraena argentea,Common name for Pacific barracude in CA guidelines
+,oval butterflyfish,Chaetodon lunulatus,Common name not in IT IS
+,samoan crabs,Scylla serrata,Common name for giant mud crab in HI guidelines
+,speckled perch,Pomoxis nigromaculatus,Common name for black crappie in FL guidelines
+,steelhead rainbow trout,Oncorhynchus mykiss,Refers to steelhead/rainbow trout (same species) in CA guidelines
+,sunset rockfish,Sebastes miniatus,Grouped with vermilion rockfish in ITIS; species is Sebastes crocotulus
+Hawaii,tabai,Limia vittata,Common name for Cuban limia in HI guidelines
+Connecticut,tiger trout,Salmo trutta,Brown trout x brook trout hybrid; all trout are regulated together in CT
+,western pirate perch,Aphredoderus gibbosus,Common name not in ITIS
+,white crab,Portunus sanguinolentus,Refers to three spot swimming crab in HI guidelines
+New York,splake,none,Lake x brook trout hybrid; grouped with brown and rainbow trout in NY
+,splake trout,none,Lake x brook trout hybrid
+California,spiny dogfish,Squalus suckleyi,Common name for spiny Pacific spiny dogfish
+Louisiana,redfish,Sciaenops ocellatus,Common name for redfish in NC handbook
+Virginia,redfish,Sciaenops ocellatus,Common name for redfish in VA handbook
+Federal - Northeast and Mid-Atlantic,redfish,Sebastes fasciatus,Acadian redfish in federal groundfish rules
