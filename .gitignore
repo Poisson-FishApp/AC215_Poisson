@@ -37,6 +37,8 @@ __pycache__
 # ZERO-SHOT
 # Test splits fetched for evaluate.py (dvc get from image-preprocessing's dataset tags)
 /src/zero-shot/data
+# The pinned species list (dvc get from llm-rag's species_vN tags) and build_classes.py's ITIS cache
+/src/zero-shot/species
 
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes

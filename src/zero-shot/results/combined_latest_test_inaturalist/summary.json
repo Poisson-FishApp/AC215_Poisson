@@ -6,6 +6,7 @@
   "source": "inaturalist",
   "images": 21785,
   "classes": 77,
+  "classes_offered": "dataset",
   "descriptions": {
     "albacore": "Thunnus alalunga (albacore)",
     "alewife": "Alosa pseudoharengus (alewife)",
