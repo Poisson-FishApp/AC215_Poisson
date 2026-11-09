@@ -1,0 +1,55 @@
+# syntax=docker/dockerfile:1
+
+# Small image: no ML frameworks, only FastAPI, Pillow, numpy and onnxruntime (CPU).
+ARG PYTHON_VERSION=3.12.11
+FROM python:${PYTHON_VERSION}-slim-bookworm AS base
+
+# Prevents Python from writing pyc files.
+ENV PYTHONDONTWRITEBYTECODE=1
+
+# Keeps Python from buffering stdout and stderr to avoid situations where
+# the application crashes without emitting any logs due to buffering.
+ENV PYTHONUNBUFFERED=1
+
+# UV_PYTHON_DOWNLOADS=never: use the image's Python, fail loudly instead of downloading another.
+ENV UV_LINK_MODE=copy
+ENV UV_PYTHON_DOWNLOADS=never
+ENV PATH="/app/.venv/bin:$PATH"
+
+WORKDIR /app
+
+# Create a non-privileged user that the app will run under; it must own /app (venv) and the cache.
+ARG UID=10001
+RUN adduser \
+        --disabled-password \
+        --gecos "" \
+        --home /home/appuser \
+        --shell /sbin/nologin \
+        --uid "${UID}" \
+        appuser \
+    && mkdir -p /tmp/poisson-detector \
+    && chown -R appuser:appuser /app /tmp/poisson-detector
+
+# Install uv
+RUN pip install --no-cache-dir uv
+
+# Switch to the non-privileged user to run the application.
+USER appuser
+
+# (1) Dependencies only (not the test tools). Cached until pyproject.toml or uv.lock change
+COPY --chown=appuser:appuser pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project --no-dev
+
+# (2) Source code. Copied after deps so code edits don't invalidate the uv sync layer.
+COPY --chown=appuser:appuser detector_service.py ./
+
+# Download cache: the ONNX detector (~10 MB)
+ENV MODEL_DIR=/tmp/poisson-detector
+
+# Expose the port that the server listens on
+# (8000 ChromaDB, 8001 cnn-deploy, 8002 zero-shot-deploy, 8003 location-service).
+EXPOSE 8004
+
+# Default: pull the detector and serve.
+# One-off instead:  docker run ... <image> python detector_service.py detect path/to/fish.jpg
+CMD ["python", "detector_service.py", "serve"]

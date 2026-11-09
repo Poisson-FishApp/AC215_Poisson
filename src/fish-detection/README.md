@@ -65,11 +65,17 @@ uv run python train.py --epochs 35 --upload
 `DETECTOR_MODEL` value. The upload is inert: nothing loads these weights until
 the serving container is started with that env var.
 
-## Enabling the feature
+## Serving
+
+The trained detector is served by [`detector-service`](../detector-service/),
+a small onnxruntime container in the default compose stack (it powers the
+app's confirm-crop step; `DETECTOR_ENABLED=false docker compose up` turns it
+off). `cnn-deploy` also has a built-in copy for server-side cropping on its
+own `/predict` (off unless its `DETECTOR_MODEL` env is set). Both read:
 
 ```sh
 DETECTOR_MODEL=models/fish-detector/run_<ts>/best.onnx  # blob in the bucket (or a local path)
-DETECTOR_CONF=0.30     # below this, fall back to classifying the whole image
+DETECTOR_CONF=0.30     # below this, report no fish / classify the whole image
 DETECTOR_MARGIN=0.15   # box expansion on each side
 ```
 

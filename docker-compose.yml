@@ -1,8 +1,9 @@
 # All Poisson containers. Run from the repo root.
 #
 #   docker compose up --build             app: ChromaDB, fish identifier (zero-shot BioCLIP 2, http://localhost:8002),
-#                                         location service (http://localhost:8003), API (http://localhost:9000),
-#                                         frontend (http://localhost:8080)
+#                                         location service (http://localhost:8003), fish detector for the
+#                                         confirm-crop step (http://localhost:8004; DETECTOR_ENABLED=false turns
+#                                         it off), API (http://localhost:9000), frontend (http://localhost:8080)
 #   CLASSIFIER=cnn docker compose --profile cnn up --build
 #                                         the app with the CNN instead (cnn-deploy, http://localhost:8001)
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
@@ -52,6 +53,8 @@ services:
             CLASSIFIER: ${CLASSIFIER:-zero-shot}
             ZERO_SHOT_DEPLOY_URL: http://zero-shot-deploy:8002
             CNN_DEPLOY_URL: http://cnn-deploy:8001
+            # Where /detect forwards to (the detector-service below, the auto-crop preview)
+            DETECTOR_URL: http://detector-service:8004
             # Where /locate, /locate/photo and /jurisdictions forward to (the location-service below)
             LOCATION_SERVICE_URL: http://location-service:8003
         depends_on:
@@ -61,10 +64,34 @@ services:
                 condition: service_started
             location-service:
                 condition: service_started
+            detector-service:
+                condition: service_started
             # Only with `--profile cnn` (or the CNN pipeline)
             cnn-deploy:
                 condition: service_started
                 required: false
+
+    detector-service:
+        image: poisson-detector-service
+        build: ./src/detector-service
+        container_name: poisson-detector-service
+        # The auto-crop preview: api-service's /detect forwards here. The frontend shows the
+        # detected fish box and asks the angler to confirm before cropping (client-side) for
+        # the classifier. DETECTOR_ENABLED=false docker compose up turns the feature off:
+        # /detect then answers enabled=false and the app skips the crop step.
+        # Downloads the ONNX detector (~10 MB, fish-detection's train.py --upload) from
+        # gs://poisson-app at startup. Needs the key in ../secrets
+        ports:
+            - 8004:8004
+        volumes:
+            - ../secrets:/secrets
+            - detector-cache:/tmp/poisson-detector
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            DETECTOR_ENABLED: ${DETECTOR_ENABLED:-true}
+            DETECTOR_MODEL: ${DETECTOR_MODEL:-models/fish-detector/run_1794104166/best.onnx}
 
     cnn-deploy:
         image: poisson-cnn-deploy
@@ -86,9 +113,10 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             # MODEL_EXPERIMENT: experiment_<timestamp>  # pin a run; default "latest"
             # MODEL_NAME: MobileNetV2_head_only         # default MobileNetV2_finetuning
-            # Fish auto-crop (the /detect confirm-crop flow), off unless set,
-            # e.g. models/fish-detector/run_1794104166/best.onnx
-            DETECTOR_MODEL: ${DETECTOR_MODEL:-}
+            # cnn-deploy's own server-side auto-crop on /predict (off unless set, e.g.
+            # models/fish-detector/run_1794104166/best.onnx). The app's confirm-crop
+            # preview uses the detector-service above instead.
+            DETECTOR_MODEL: ${CNN_DETECTOR_MODEL:-}
         depends_on:
             # In the end-to-end pipeline, wait for training so the newest model is served.
             # Ignored by a plain `docker compose up` (that service isn't active there).
@@ -289,3 +317,5 @@ volumes:
     zero-shot-cache:
     # location-service's download cache (the release's jurisdictions.geojson)
     location-cache:
+    # detector-service's download cache (the ONNX fish detector)
+    detector-cache:

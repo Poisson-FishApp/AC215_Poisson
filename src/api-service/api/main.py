@@ -4,8 +4,8 @@ Endpoints:
 - GET  /health         liveness check
 - POST /predict        identify the fish in a photo (forwards to zero-shot-deploy, BioCLIP 2, with the
                        confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
-- POST /detect         find the fish in a photo without classifying (the auto-crop preview; the
-                       detector lives in cnn-deploy and needs DETECTOR_MODEL — enabled is false otherwise)
+- POST /detect         find the fish in a photo without classifying (the auto-crop preview,
+                       forwarded to the detector-service; enabled is false when it's off or down)
 - POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
@@ -34,6 +34,9 @@ ALLOWED_ORIGINS = os.environ.get(
 CLASSIFIER = os.environ.get("CLASSIFIER", "zero-shot")
 ZERO_SHOT_DEPLOY_URL = os.environ.get("ZERO_SHOT_DEPLOY_URL", "http://zero-shot-deploy:8002")
 CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
+
+# The fish detector behind /detect (src/detector-service), set in the root docker-compose.yml
+DETECTOR_URL = os.environ.get("DETECTOR_URL", "http://detector-service:8004")
 
 # The location-service (src/location-service), set in the root docker-compose.yml
 LOCATION_SERVICE_URL = os.environ.get("LOCATION_SERVICE_URL", "http://location-service:8003")
@@ -73,7 +76,7 @@ class Prediction(BaseModel):
 
 
 class Detection(BaseModel):
-    enabled: bool                   # detector configured on cnn-deploy (DETECTOR_MODEL)
+    enabled: bool                   # detector-service running with DETECTOR_ENABLED (not false)
     found: bool
     width: int                      # original image size the box coordinates refer to
     height: int
@@ -164,11 +167,11 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
 
 @app.post("/detect", response_model=Detection)
 async def detect(file: UploadFile = File(...)):
-    """The auto-crop preview: where the detector would crop, without classifying. The detector lives
-    in cnn-deploy; when that service isn't running (the default zero-shot stack), the feature is
+    """The auto-crop preview: where the detector would crop, without classifying. When the
+    detector-service is disabled (DETECTOR_ENABLED=false) or not reachable, the feature is
     reported as disabled instead of failing the photo flow."""
     try:
-        return await _forward_photo(f"{CNN_DEPLOY_URL}/detect", file, timeout=30.0)
+        return await _forward_photo(f"{DETECTOR_URL}/detect", file, timeout=30.0)
     except HTTPException as error:
         if error.status_code == 503:
             return {"enabled": False, "found": False, "width": 0, "height": 0}
