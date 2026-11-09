@@ -50,7 +50,39 @@ uv run python gbif_pools.py                    # after build_classes.py, or afte
 - A new species is keyed by its FishBase common name (`pinfish`) or else its scientific name. Its `rag_keys` are the RAG groups it belongs to (pinfish → `porgies`), or none, in which case the app answers "cannot confirm": there is no regulation for it.
 - Bivalves and snails are left out.
 
-Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_families.csv` and `gbif_synonyms.csv`; `species/`, `geo/`, `fishbase/` and `gbif/` are not in git.
+Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_families.csv` and `gbif_synonyms.csv`; `species/`, `geo/`, `fishbase/` and `gbif/` are versioned with DVC instead (below).
+
+### Data versioning with DVC
+
+`geo/`, `fishbase/` and `gbif/` are tracked by `geo.dvc`, `fishbase.dvc` and `gbif.dvc`. This folder is its own DVC project (`dvc init --subdir`), sharing image-preprocessing's remote, `gs://poisson-app/dvc_store`. DVC stores files under their content hash, so the two projects can't overwrite each other.
+
+- **Never run `dvc gc --cloud`** here or in image-preprocessing. Each project would delete the other's files as unused.
+- `.dvcignore` leaves out the map previews, `gbif/run.log` (it has local paths) and `.DS_Store`.
+- The local cache copies files instead of hardlinking them, so the scripts can keep rewriting `pools.json`, `downloads.json` and `state_waters.json`.
+
+Tags name a matching set of the three folders, like llm-rag's `species_vN`. A version records which GBIF downloads (`gbif/downloads.json` has each one's DOI, to cite), FishBase release and maps built `classes.csv`.
+
+**Get a version**, from `src/zero-shot`, with the data service account key:
+
+```bash
+export GOOGLE_APPLICATION_CREDENTIALS=../../../secrets/data-service-account.json
+git checkout zero_shot_data_v1 -- geo.dvc fishbase.dvc gbif.dvc
+dvc pull
+```
+
+**Save a new version** after new downloads or rule changes (`gbif_pools.py` rewrites `gbif/pools.json`):
+
+```bash
+dvc add geo fishbase gbif        # rehash; only changed files are new
+dvc push                         # upload them to gs://poisson-app/dvc_store
+cd ../..
+git add src/zero-shot/*.dvc src/zero-shot/classes.csv
+git commit -m "Zero-shot data v2: <what changed>"
+git tag -a zero_shot_data_v2 -m "Zero-shot data v2: <what changed>"
+git push --atomic origin <branch> zero_shot_data_v2
+```
+
+Licences: FishBase is CC BY-NC (fine for this non-commercial project, credit FishBase); GBIF downloads are cited by their DOIs; Census and Natural Earth maps are public domain.
 
 ## Classify one photo
 

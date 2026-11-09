@@ -1,0 +1,8 @@
+# Add patterns of files dvc should ignore, which could improve
+# the performance. Learn more at
+# https://dvc.org/doc/user-guide/dvcignore
+
+# Not data: map previews (coastal_regions.py --preview), the GBIF run log (has local paths), macOS files
+geo/preview_*.svg
+gbif/run.log
+.DS_Store
