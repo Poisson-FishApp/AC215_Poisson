@@ -14,7 +14,10 @@ A species is in a state's pool if any rule lets it in:
     D   a crab, shrimp, lobster, crayfish, squid or octopus family (gbif_families.csv), common in the state
 "Common" is at least COMMON_RECORDS records, or the state's 90th percentile if that is lower.
 Hybrids (tiger trout, Salmo trutta × Salvelinus fontinalis) are left out of B to D: they aren't
-species, and they take answers from both parents.
+species, and they take answers from both parents. So are open-ocean deep-sea fish (FishBase
+"bathypelagic": viperfish, lanternfish, dragonfish), recorded by research trawls and never caught on a
+line. Deep bottom fish ("bathydemersal") stay: anglers deep-drop for blackbelly rosefish and catch
+spotted ratfish off piers. Neither changed accuracy on the test photos.
 B to D are checked against habitat in states with no sea coast (no waters, the Great Lakes states and
 Pennsylvania, which is freshwater only): fish must live in fresh water by FishBase (no FishBase entry
 passes; striped bass, shad and eels do), shellfish must be in an inland family (crayfish, river
@@ -22,11 +25,16 @@ shrimp). Brackish isn't enough: tuna and cobia are listed as brackish too, and P
 reach down the Delaware estuary. This also drops museum specimens stored inland (Kansas has 72 blue
 crab records).
 
-Each state's classes then get a tier (regions.py weighs them):
-    home      the state's pool, plus the classes on its federal lists (regions.csv)
-    nearby    the pools of its neighbours: states sharing a border (Census outlines) or listed as
-              nearby in regions.csv (the Gulf states), through the state's own habitat check, so
-              Nevada doesn't get California's rockfish
+The federal waters (jurisdictions.py's council regions: FED-GULF, ...) get pools the same way, from
+their own GBIF downloads, keeping only salt- or brackish-water fish (FishBase) and no crayfish.
+
+Each state's or federal region's classes then get a tier (regions.py weighs them):
+    home      its pool, plus the classes on its federal lists (regions.csv)
+    nearby    the pools of its neighbours, through its own habitat check (Nevada doesn't get
+              California's rockfish, federal waters don't get Florida's largemouth bass). A state's
+              neighbours share a border (Census outlines), are listed as nearby in regions.csv (the
+              Gulf states), or are the federal waters off its coast; a federal region's are the coastal
+              states and federal regions it touches
     elsewhere the rest
 DC is a city inside Maryland and Virginia, so their pools are home there (through the same check)
 and their neighbours are nearby.
@@ -72,12 +80,17 @@ CLASSES_CSV = os.path.join(HERE, "classes.csv")
 FAMILIES_CSV = os.path.join(HERE, "gbif_families.csv")
 SYNONYMS_CSV = os.path.join(HERE, "gbif_synonyms.csv")
 STATE_WATERS_JSON = os.path.join(HERE, "geo", "state_waters.json")
+FEDERAL_WATERS_JSON = os.path.join(HERE, "geo", "federal_waters.json")
 FISHBASE = os.path.join(HERE, "fishbase", "species.parquet")
 GBIF_DIR = os.path.join(HERE, "gbif")
 POOLS_JSON = os.path.join(GBIF_DIR, "pools.json")
 
 MIN_LENGTH_CM = 20
 MIN_FAMILY_RECORDS = 5
+# FishBase depth zones (DemersPelag) left out of B to D
+DROPPED_ZONES = {"bathypelagic"}
+# Shellfish families that never live in salt water (kept out of federal waters' pools and tiers)
+FRESHWATER_ONLY_SHELLFISH = {"Cambaridae"}
 COMMON_RECORDS = 50
 COMMON_PERCENTILE = 90
 FISH = {"Teleostei", "Elasmobranchii", "Holocephali", "Petromyzonti", "Myxini", "Holostei", "Chondrostei",
@@ -230,18 +243,26 @@ def main():
     classes = rag[rag.class_key != "non_fish"]
     with open(STATE_WATERS_JSON, encoding="utf-8") as f:
         regions = json.load(f)
+    if not os.path.exists(FEDERAL_WATERS_JSON):
+        raise SystemExit(f"No {FEDERAL_WATERS_JSON}: run jurisdictions.py first")
+    with open(FEDERAL_WATERS_JSON, encoding="utf-8") as f:
+        federal_regions = json.load(f)
+    regions = {**regions, **federal_regions}
     families = read_csv(FAMILIES_CSV)
     bait_families = set(families.family[families.rule.isin(["bait", "any_size"])])
     shellfish = families[families.rule == "shellfish"].set_index("family")
     genera_only = {f: set(g.split("|")) for f, g in shellfish.genera.items() if g}
     inland_shellfish = set(shellfish.index[shellfish.inland == "yes"])
 
-    fb = pd.read_parquet(FISHBASE, columns=["Genus", "Species", "FBname", "Length", "UsedasBait", "Fresh"])
+    fb = pd.read_parquet(FISHBASE, columns=["Genus", "Species", "FBname", "Length", "UsedasBait", "Fresh",
+                                            "Brack", "Saltwater", "DemersPelag"])
     fb["name"] = fb.Genus + " " + fb.Species
+    deep_sea = set(fb.name[fb.DemersPelag.isin(DROPPED_ZONES)])
     common_names = {name: common for name, common in zip(fb.name, fb.FBname) if isinstance(common, str)}
     length = dict(zip(fb.name, fb.Length))
     bait = set(fb.name[fb.UsedasBait.isin(["usually", "occasionally"])])
     inland_fish = set(fb.name[fb.Fresh == 1])
+    marine_fish = set(fb.name[(fb.Saltwater == 1) | (fb.Brack == 1)])
     in_fishbase = set(fb.name)
 
     lists, rows = load_downloads(regions)
@@ -269,13 +290,22 @@ def main():
                 return value
         return None if isinstance(table, dict) else False
 
-    def fits(entry, sea):
-        """Whether a species from another state's pool can live in this one (the habitat check)."""
-        if sea:
+    def habitat_ok(name, kind, family, code):
+        """The habitat check: fresh water only in states with no sea coast, salt or brackish water only
+        in federal waters, anything in coastal states. No FishBase entry passes."""
+        if code in federal_regions:
+            if kind == "fish":
+                return bool(lookup(marine_fish, name)) or not lookup(in_fishbase, name)
+            return family not in FRESHWATER_ONLY_SHELLFISH
+        if seas[code]:
             return True
-        if entry["kind"] == "fish":
-            return bool(lookup(inland_fish, entry["name"])) or not lookup(in_fishbase, entry["name"])
-        return entry["family"] in inland_shellfish
+        if kind == "fish":
+            return bool(lookup(inland_fish, name)) or not lookup(in_fishbase, name)
+        return family in inland_shellfish
+
+    def fits(entry, code):
+        """Whether a species from another pool can live in this jurisdiction (the habitat check)."""
+        return habitat_ok(entry["name"], entry["kind"], entry["family"], code)
 
     family_of_species = rows[rows.species != ""].groupby("species").family.first().to_dict()
     family_of_genus = rows[rows.genus != ""].groupby("genus").family.first().to_dict()
@@ -298,12 +328,12 @@ def main():
             "D": shell & common,
         }
         hybrid = sp.index.str.contains("×")
-        rules = {rule: passed & ~hybrid for rule, passed in rules.items()}
+        deep = np.array([bool(lookup(deep_sea, s)) for s in sp.index])
+        rules = {rule: passed & ~hybrid & ~deep for rule, passed in rules.items()}
         sea = seas[code] = bool(region["waters"]) and code not in NO_SEA
-        if not sea:
-            habitat = pd.Series(np.where(fish, [lookup(inland_fish, s) or not lookup(in_fishbase, s)
-                                                for s in sp.index], sp.family.isin(inland_shellfish)),
-                                index=sp.index)
+        if not sea or code in federal_regions:
+            habitat = pd.Series([habitat_ok(s, "fish" if fish[s] else "shellfish", sp.family[s], code)
+                                 for s in sp.index], index=sp.index, dtype=bool)
             passed = np.logical_or.reduce([v.to_numpy() for v in rules.values()])
             strays = sorted(sp.index[passed & ~habitat.to_numpy()], key=lambda s: -sp.n[s])
             rules = {k: v & habitat for k, v in rules.items()}
@@ -349,6 +379,12 @@ def main():
         mine = listed.get(region["name"], {"home": [region["name"]], "nearby": []})
         federal = set(mine["home"][1:])
         neighbours = borders.get(code, set()) | {code_of[name] for name in mine["nearby"]}
+        if code in federal_regions:
+            # The coastal states and the federal regions it touches (jurisdictions.py)
+            neighbours = set(region["states"]) | set(region["federal_neighbours"])
+        else:
+            # The federal waters off its coast
+            neighbours |= {fed for fed, r in federal_regions.items() if code in r["states"]}
         if code in HOME_WITH:
             # Its neighbours are home, so nearby is their neighbours (DC: Delaware, Pennsylvania ...)
             neighbours = set().union(*(borders[other] for other in HOME_WITH[code])) - {code, *HOME_WITH[code]}
@@ -356,8 +392,8 @@ def main():
         home = {key(e) for e in pools[code]}
         home |= {r.class_key for r in classes.itertuples() if r.class_key not in dropped and set(split(r.states)) & federal}
         for other in HOME_WITH.get(code, []):
-            home |= {key(e) for e in pools[other] if fits(e, seas[code])}
-        nearby = {key(e) for other in neighbours for e in pools[other] if fits(e, seas[code])} - home
+            home |= {key(e) for e in pools[other] if fits(e, code)}
+        nearby = {key(e) for other in neighbours for e in pools[other] if fits(e, code)} - home
         tiers[code] = {"neighbours": neighbours, "home": sorted(home), "nearby": sorted(nearby)}
         row.update({"home": len(home), "nearby": len(nearby), "neighbours": " ".join(neighbours)})
 

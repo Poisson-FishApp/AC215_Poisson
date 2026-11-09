@@ -6,6 +6,8 @@
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
 #   docker compose run --rm zero-shot-cli zero-shot (BioCLIP 2) pipeline shell (or: sh src/zero-shot/docker-shell.sh)
+#   docker compose --profile zero-shot up --build zero-shot-deploy
+#                                         zero-shot server on its own (http://localhost:8002); not wired into the app
 #   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
 #                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
 #
@@ -70,6 +72,28 @@ services:
             pipeline-cnn-training:
                 condition: service_completed_successfully
                 required: false
+
+    zero-shot-deploy:
+        image: poisson-zero-shot-deploy
+        build: ./src/zero-shot-deploy
+        container_name: poisson-zero-shot-deploy
+        # Not part of the app yet: started on its own with
+        #   docker compose --profile zero-shot up --build zero-shot-deploy
+        profiles: ["zero-shot"]
+        # Downloads the newest release from gs://poisson-app/models/zero-shot/ (zero-shot's
+        # cli.py --publish) and the BioCLIP 2 weights it names, then serves POST /predict
+        ports:
+            - 8002:8002
+        volumes:
+            - ../secrets:/secrets
+            # The release and weights (1.7 GB), kept between container restarts
+            - zero-shot-cache:/tmp/poisson-zero-shot
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # MODEL_RELEASE: release_<timestamp>   # pin a release; default "latest"
+            # CONFIDENCE_THRESHOLD: "0.7"          # default: the release's
 
     chromadb:
         # Same version as the chromadb client in src/llm-rag/uv.lock; the client
@@ -197,3 +221,7 @@ services:
             - ./pipeline:/pipeline
         depends_on:
             - api-service
+
+volumes:
+    # zero-shot-deploy's download cache (docker volume rm poisson_zero-shot-cache to clear it)
+    zero-shot-cache:

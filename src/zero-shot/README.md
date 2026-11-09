@@ -33,12 +33,23 @@ sh src/zero-shot/docker-shell.sh --pipeline   # --fetch-model, --pull-data, --po
 | `--gbif` | `gbif_species.py run`: new GBIF downloads (hours; only after changing the request) |
 | `--pools` | `gbif_pools.py`: `classes.csv` |
 | `--evaluate [--data DIR]` | `evaluate.py` with all classes and the state simulation (skipped by `--pipeline` if there are no test photos) |
-| `--pipeline` | `--fetch-model --pull-data --pools --evaluate`: rebuilds `classes.csv` and its scores from versioned data, with no GBIF requests |
+| `--publish` | `release.py`: uploads a release for [`zero-shot-deploy`](../zero-shot-deploy/README.md) (below) |
+| `--pipeline` | `--fetch-model --pull-data --pools --evaluate`: rebuilds `classes.csv` and its scores from versioned data, with no GBIF requests. Publishing stays a separate decision |
 
 - **Where things come from.** The container mounts the repo (`/poisson`, for DVC and so outputs land in `src/zero-shot`) and `../secrets`. It uses `data-service-account.json` for the bucket and `gbif.txt` only for `--gbif`.
 - **GPU.** The image has PyTorch with CUDA 13, and `bioclip2.py` uses an NVIDIA GPU when the container can see one (CUDA, then the Mac's GPU, then the CPU). `docker-compose.gcp.yml` gives the container the VM's GPUs; the VM needs the NVIDIA driver (>= 580) and the NVIDIA Container Toolkit, which GCP's Deep Learning VM images include.
 - **On a Mac,** Docker has no GPU, so the container runs on CPU. That's fine for everything but encoding many new photos; for that, run `uv run python evaluate.py ...` outside Docker.
 - **Image size.** The image is large (~6 GB, mostly CUDA libraries). Data, weights and caches are kept out of it by `.dockerignore`.
+
+### Publishing a release for `zero-shot-deploy`
+
+`cli.py --publish` builds `releases/release_<timestamp>/` and uploads it to `gs://poisson-app/models/zero-shot/release_<timestamp>/`. The release contains:
+- `classes.csv`;
+- `text_features.pt`, the class embeddings, computed once so the server never encodes text;
+- `release.json`, recording the BioCLIP revision, prompt, tier weights, the 0.7 confidence cutoff (`CONFIDENCE_THRESHOLD` in `release.py`), git commit, the `zero_shot_data` tag and DVC hashes, and the test scores. Scores are only included if `results/` was computed with these classes and this model.
+
+- **Commit first.** It refuses to publish while `classes.csv`, `regions.py` or the `.dvc` files have uncommitted changes, so the commit in `release.json` says exactly how the release was made.
+- **Upload order.** `release.json` is uploaded last, and `zero-shot-deploy` only counts a release with a `release.json`, so a half-finished upload is never served.
 
 ## Classes: the RAG's species and the species anglers catch
 
@@ -70,7 +81,7 @@ uv run python build_classes.py                 # or: build_classes.py species/sp
 |---|---|---|
 | `geo/` | Census state outlines (`cb_2018_us_state_500k.zip`), Natural Earth 10m land and lakes | Downloaded by hand; `coastal_regions.py` then writes `geo/state_waters.json`, each state's sea, sounds and Great Lakes (`--preview all` draws them) |
 | `fishbase/` | FishBase `species.parquet` (v25.04, Hugging Face `cboettig/fishbase`) | Downloaded by hand: lengths, bait use, fresh water, common names |
-| `gbif/` | One species list per state, with record counts | `gbif_species.py run` (requests, waits and saves; can be left overnight) |
+| `gbif/` | One species list per state and per federal region (`FED-GULF`, ...), with record counts | `gbif_species.py run` (requests, waits and saves; can be left overnight). Federal regions need `jurisdictions.py` first (`geo/federal_waters.json`) |
 
 ```bash
 uv run python coastal_regions.py               # once
@@ -81,12 +92,43 @@ uv run python gbif_pools.py                    # after build_classes.py, or afte
 `gbif_pools.py`'s docstring has the rules. In short:
 - A species is in a state's **pool** if it is regulated there, is a sizeable fish in a regulated family (at least 5 records), is common there, is a baitfish or sunfish, or is a harvested crab, shrimp, lobster, crayfish, squid or octopus.
 - States without a sea coast (Pennsylvania included) keep only freshwater species.
-- **home** is the state's pool and its federal lists. **nearby** is the pools of bordering states and of the nearby states in `regions.csv`. DC takes Maryland and Virginia as home.
+- **Federal waters** (the 7 council regions from `jurisdictions.py`) get pools the same way from their own downloads. They keep only salt- or brackish-water fish, and no crayfish.
+- **home** is the pool plus its federal lists (`regions.csv`, which has rows for the federal regions too).
+- **nearby:**
+  - for a state: the pools of bordering states, of the nearby states in `regions.csv`, and of the federal regions off its coast;
+  - for a federal region: the pools of the coastal states and federal regions it touches.
+
+  Borrowed species go through the receiving jurisdiction's habitat check. DC takes Maryland and Virginia as home.
 - The editable lists are `gbif_families.csv` (bait and shellfish families) and `gbif_synonyms.csv`. The latter holds GBIF names that are really one of our classes (*Micropterus nigricans* is largemouth bass); renames GBIF itself lists as synonyms are merged automatically.
 - A new species is keyed by its FishBase common name (`pinfish`) or else its scientific name. Its `rag_keys` are the RAG groups it belongs to (pinfish → `porgies`), or none, in which case the app answers "cannot confirm": there is no regulation for it.
 - Bivalves and snails are left out.
 
 Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_families.csv` and `gbif_synonyms.csv`; `species/`, `geo/`, `fishbase/` and `gbif/` are versioned with DVC instead (below).
+
+### Jurisdictions: which state or federal waters a point is in
+
+`jurisdictions.py` builds `geo/jurisdictions.geojson`, and `locate.py` looks a point up in it. `location-service` can copy `locate.py` (it only needs shapely) and load the `jurisdictions.geojson` that comes with each release, so the angler's jurisdiction always matches the pools the classes were built from.
+
+```bash
+uv run python jurisdictions.py      # ~40 s; checks 22 known points at the end
+```
+
+```python
+from locate import Locator
+Locator("geo/jurisdictions.geojson").locate(27.98, -83.60)
+# {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida"}
+```
+
+| `kind` | Where | From |
+|---|---|---|
+| `state` | A state's land, its legal state waters (3 nautical miles; 9 off Texas and Gulf Florida), or its part of the Great Lakes | Census outlines; MarineCadastre's [Federal and State Waters](https://www.fisheries.noaa.gov/inport/item/54383) (`geo/FederalStateWaters.zip`, public domain); Natural Earth lakes |
+| `federal` | The rest of the 200 nm Exclusive Economic Zone, in the fishery management council regions of [50 CFR 600.105](https://www.law.cornell.edu/cfr/text/50/600.105): `Federal - New England`, `- Mid-Atlantic`, `- South Atlantic`, `- Gulf`, `- Pacific`, `- North Pacific`, `- Western Pacific`. `nearest_state` is where the angler likely lands (whose rules usually also apply) | The same file; the Atlantic and Gulf council lines are coded from the regulation |
+| `none` | Outside US waters, or a US territory | No location prior: every class counts equally |
+
+- **Great Lakes points** go to the nearest lake state's shore, or to `none` when Canada's shore is nearer (the international boundary runs roughly down the middle).
+- **Where a point falls between two states** (Long Island Sound, Chesapeake Bay), it goes to the state it's deepest inside.
+- **Accuracy.** MarineCadastre calls its boundaries approximate ("for visual purposes", 2018, from the 2013 limits). That's fine for picking classes, and for a jurisdiction the angler then confirms.
+- **On the 20,238 test photos with coordinates:** 12,894 are in a state (98.6% the same state as `inat_locations.py assign`), 274 in federal waters and 7,070 outside the US.
 
 ### Data versioning with DVC
 
@@ -187,3 +229,18 @@ uv run python evaluate.py data/combined_latest_test --source inaturalist --class
 **Location weights.** `--simulate-states` (with `--classes all`) scores the tier weights of `bioclip2.py --state` for a grid of nearby/elsewhere weights, written to `location_simulation.csv`. The photos have no location, so each photo is placed in turn in every state and the results are split by its species' tier there: **home** (the normal case), **nearby** (a fish from the next state over) and **elsewhere** (a rare visitor, or a species GBIF rarely records there). A stronger penalty helps the first and costs the last; the `right` column at the 70% cutoff shows how many of the app's confident answers would be wrong. Rerun it after rebuilding `classes.csv` (seconds, from the feature cache).
 
 The test photos only cover species that were classes before GBIF's were added, so this can't show what the new species gain (being named at all); it only shows what their look-alikes cost.
+
+**At the photos' real locations.** image-preprocessing kept each iNaturalist photo's observation ID (`group_id` in `manifest.csv`) but not where it was taken. `inat_locations.py` gets that, in two steps:
+
+```bash
+uv run python inat_locations.py fetch      # ~100 iNaturalist API requests, one a second, no login; resumable
+uv run python inat_locations.py assign     # no requests: each photo's jurisdiction with locate.py (state, federal region or none)
+uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all --locations
+```
+
+- **`fetch`** keeps only coordinates and their accuracy (no observers or place names) in `data/combined_latest_test/inat_observations.jsonl`.
+- **`assign`** writes `observation_locations.csv` there: each photo's jurisdiction from `locate.py` (a state, a federal region, or none), and the nearest state.
+- **`--locations`** scores every photo taken in a US state or federal region with its tier weights there, against no prior, by its species' tier there. It writes `located_predictions.csv` and `located_summary.csv`, and adds the summary to `summary.json`. Photos outside the US or with hidden coordinates are left out (the app gives them no prior).
+- **Accuracy of the locations.** Obscured coordinates (threatened species, or the observer's choice) are moved up to ~20 km, which rarely changes the state.
+
+The test photos have **no iNaturalist mahi-mahi** (its 651 test photos are Fishnet boat-camera crops, left out by `--source inaturalist`); a set of located test photos covering more species, mahi-mahi included, is planned.

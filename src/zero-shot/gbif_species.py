@@ -5,7 +5,8 @@ One download per state lists every fish and shellfish species recorded there sin
 taxon keys, names, family and genus, number of records), so no per-species lookups are needed.
 A state's area is its GADM boundary or its waters from coastal_regions.py (geo/state_waters.json):
 offshore records have no state (Florida: 47 mahi-mahi records inside the boundary, 1,772 just off it).
-Inland states use the boundary alone.
+Inland states use the boundary alone. A federal region (FED-GULF, ...; geo/federal_waters.json from
+jurisdictions.py) is its federal waters alone.
 
 Downloads need a GBIF account: ../secrets/gbif.txt holds the username on the first line and the
 password on the second (or set GBIF_CREDENTIALS_FILE). Searches need nothing. Every answer is kept
@@ -49,6 +50,8 @@ SHELLFISH = {"Callinectes sapidus": "order", "Crassostrea virginica": "class", "
 
 # Each state's GADM ID and waters (WKT, or null inland), from coastal_regions.py
 STATE_WATERS_JSON = os.path.join(HERE, "geo", "state_waters.json")
+# Each federal region's waters (no GADM ID), from jurisdictions.py
+FEDERAL_WATERS_JSON = os.path.join(HERE, "geo", "federal_waters.json")
 # Fossils (ammonites in Colorado, extinct sharks in Florida) and aquarium animals (sharks in Las
 # Vegas) are recorded where they are kept, not where they live. Museum specimens stay: state fish
 # surveys are mostly preserved specimens (gbif_pools.py drops the few stored far inland)
@@ -98,15 +101,21 @@ def taxon_keys():
 
 
 def regions():
+    """The states (state_waters.json) and the federal regions (federal_waters.json, from jurisdictions.py)."""
     if not os.path.exists(STATE_WATERS_JSON):
         raise SystemExit(f"No {STATE_WATERS_JSON}: run coastal_regions.py first")
-    return load_json(STATE_WATERS_JSON, {})
+    if not os.path.exists(FEDERAL_WATERS_JSON):
+        raise SystemExit(f"No {FEDERAL_WATERS_JSON}: run jurisdictions.py first")
+    return {**load_json(STATE_WATERS_JSON, {}), **load_json(FEDERAL_WATERS_JSON, {})}
 
 
 def predicate(region, taxa):
-    place = {"type": "equals", "key": "GADM_GID", "value": region["gadm"]}
-    if region["waters"]:
-        place = {"type": "or", "predicates": [place, {"type": "within", "geometry": region["waters"]}]}
+    if region["gadm"]:
+        place = {"type": "equals", "key": "GADM_GID", "value": region["gadm"]}
+        if region["waters"]:
+            place = {"type": "or", "predicates": [place, {"type": "within", "geometry": region["waters"]}]}
+    else:                                       # a federal region: its waters only
+        place = {"type": "within", "geometry": region["waters"]}
     return {"type": "and", "predicates": [
         {"type": "in", "key": "TAXON_KEY", "values": [str(t["key"]) for t in taxa]},
         place,
@@ -161,8 +170,9 @@ def request(codes, submit, max_running, quiet=False):
             if not quiet:
                 print(f"{code}: already requested ({downloads[code]['key']}); nothing sent")
             continue
-        area = "its boundary or its waters" if region["waters"] else "its boundary (no waters)"
-        print(f"{code} ({region['name']}): {len(taxa)} groups, GADM {region['gadm']}: {area}, "
+        area = ("its federal waters" if not region["gadm"] else
+                "its boundary or its waters" if region["waters"] else "its boundary (no waters)")
+        print(f"{code} ({region['name']}): {len(taxa)} groups, GADM {region['gadm'] or '-'}: {area}, "
               f"records with checked coordinates from 2000 on, no fossils or aquarium animals")
         if not submit:
             continue

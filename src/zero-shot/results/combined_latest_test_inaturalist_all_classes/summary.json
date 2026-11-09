@@ -5,7 +5,7 @@
   "split": "test",
   "source": "inaturalist",
   "images": 20825,
-  "classes": 1960,
+  "classes": 1974,
   "classes_offered": "all",
   "descriptions": {
     "acadian_redfish": "Sebastes fasciatus",
@@ -104,7 +104,6 @@
     "blackfin_tuna": "Thunnus atlanticus",
     "blackstripe_topminnow": "Fundulus notatus",
     "blacktail_reef_shark": "Carcharhinus amblyrhynchos",
-    "blacktail_snailfish": "Careproctus melanurus",
     "blacktip_jumprock": "Moxostoma cervinum",
     "blacktip_shark": "Carcharhinus limbatus",
     "blackwing_searobin": "Prionotus rubio",
@@ -132,7 +131,6 @@
     "bonneville_cisco": "Prosopium gemmifer",
     "bonneville_whitefish": "Prosopium spilonotus",
     "bonytail": "Gila elegans",
-    "bothrocara_nyx": "Bothrocara nyx",
     "bothrocara_zestum": "Bothrocara zestum",
     "bowfin": "Amia calva",
     "bridgelip_sucker": "Catostomus columbianus",
@@ -166,6 +164,7 @@
     "california_sheephead": "Semicossyphus pulcher",
     "canary_rockfish": "Sebastes pinniger",
     "capelin": "Mallotus villosus",
+    "careproctus_furcellus": "Careproctus furcellus",
     "carolina_hammerhead": "Sphyrna gilberti",
     "central_mudminnow": "Umbra limi",
     "cero": "Scomberomorus regalis",
@@ -173,6 +172,7 @@
     "chainback_darter": "Percina nevisense",
     "channel_catfish": "Ictalurus punctatus",
     "checkered_puffer": "Sphoeroides testudineus",
+    "cherryfin_shiner": "Lythrurus roseipinnis",
     "chestnut_lamprey": "Ichthyomyzon castaneus",
     "chihuahua_chub": "Gila nigrescens",
     "china_rockfish": "Sebastes nebulosus",
@@ -190,6 +190,7 @@
     "common_carp": "Cyprinus carpio",
     "copper_rockfish": "Sebastes caurinus",
     "cortez_bonefish": "Albula gilberti",
+    "coryphaenoides_alateralis": "Coryphaenoides alateralis",
     "creek_chub": "Semotilus atromaculatus",
     "crevalle_jack": "Caranx hippos",
     "crucian_carp": "Carassius carassius",
@@ -209,7 +210,6 @@
     "diamond_turbot": "Pleuronichthys guttulatus",
     "dixie_chub": "Semotilus thoreauianus",
     "dog_snapper": "Lutjanus jocu",
-    "dogface_witch_eel": "Facciolella equatorialis",
     "dollar_sunfish": "Lepomis marginatus",
     "dolly_varden": "Salvelinus malma",
     "dolphin": "Coryphaena hippurus",
@@ -263,6 +263,7 @@
     "gag_grouper": "Mycteroperca microlepis",
     "galapagos_shark": "Carcharhinus galapagensis",
     "gelatinous_snailfish": "Liparis fabricii",
+    "giant_lampfish": "Parvilux ingens",
     "giant_sea_bass": "Stereolepis gigas",
     "giant_trevally": "Caranx ignobilis",
     "giant_wrymouth": "Cryptacanthodes giganteus",
@@ -363,7 +364,6 @@
     "lobsters": "Homarus americanus",
     "logperch": "Percina caprodes",
     "lolliguncula_brevis": "Lolliguncula brevis",
-    "long_snouted_lancetfish": "Alepisaurus ferox",
     "longear_sunfish": "Lepomis megalotis",
     "longfin_dace": "Agosia chrysogaster",
     "longfin_sanddab": "Citharichthys xanthostigma",
@@ -392,7 +392,6 @@
     "mexican_tetra": "Astyanax mexicanus",
     "micropterus_calliurus": "Micropterus calliurus",
     "micropterus_floridanus": "Micropterus floridanus",
-    "midwater_eelpout": "Melanostigma pammelas",
     "milkfish": "Chanos chanos",
     "minnow": "Phoxinus phoxinus",
     "mobile_logperch": "Percina kathae",
@@ -464,7 +463,6 @@
     "pacific_sleeper_shark": "Somniosus pacificus",
     "pacific_staghorn_sculpin": "Leptocottus armatus",
     "pacific_tomcod": "Microgadus proximus",
-    "pacific_viperfish": "Chauliodus macouni",
     "pacific_whiting": "Merluccius productus",
     "paddlefish": "Polyodon spathula",
     "paintspotted_moray": "Gymnothorax pictus",
@@ -501,7 +499,6 @@
     "pollock": "Pollachius virens",
     "pond_loach": "Misgurnus anguillicaudatus",
     "pond_smelt": "Hypomesus olidus",
-    "popeye_grenadier": "Coryphaenoides cinereus",
     "porbeagle_shark": "Lamna nasus",
     "prairie_chub": "Macrhybopsis australis",
     "prickly_sculpin": "Cottus asper",
@@ -552,6 +549,7 @@
     "rockweed_gunnel": "Apodichthys fucorum",
     "rosette_skate": "Leucoraja garmani",
     "roughear_scad": "Decapterus tabl",
+    "roughhead_grenadier": "Macrourus berglax",
     "roughtail_stingray": "Bathytoshia centroura",
     "round_goby": "Neogobius melanostomus",
     "round_herring": "Etrumeus teres",
@@ -614,9 +612,7 @@
     "silver_seatrout": "Cynoscion nothus",
     "silvery_john_dory": "Zenopsis conchifer",
     "skipjack_tuna": "Katsuwonus pelamis",
-    "slender_barracudina": "Lestidiops ringens",
     "slender_eelblenny": "Lumpenus fabricii",
-    "smalleye_squaretail": "Tetragonurus cuvieri",
     "smallfin_redhorse": "Moxostoma robustum",
     "smallmouth_bass": "Micropterus dolomieu",
     "smallmouth_buffalo": "Ictiobus bubalus",
@@ -663,7 +659,6 @@
     "starry_skate": "Caliraja stellulata",
     "stenodus_nelma": "Stenodus nelma",
     "stonecat": "Noturus flavus",
-    "streaklight_tubeshoulder": "Holtbyrnia latifrons",
     "striped_cusk_eel": "Ophidion marginatum",
     "striped_marlin": "Kajikia audax",
     "striped_mojarra": "Eugerres plumieri",
@@ -747,34 +742,34 @@
     "yellowtail_jack": "Seriola dorsalis",
     "yellowtail_rockfish": "Sebastes flavidus"
   },
-  "accuracy": 0.6893157262905162,
-  "top_3_accuracy": 0.8525330132052821,
-  "macro_accuracy": 0.5597439015899542,
+  "accuracy": 0.6893637454981992,
+  "top_3_accuracy": 0.8525810324129652,
+  "macro_accuracy": 0.5598175826981181,
   "thresholds": [
     {
       "threshold": 0.0,
       "coverage": 1.0,
-      "accuracy": 0.6893157262905162
+      "accuracy": 0.6893637454981992
     },
     {
       "threshold": 0.3,
-      "coverage": 0.8307322929171669,
-      "accuracy": 0.784393063583815
+      "coverage": 0.8304921968787515,
+      "accuracy": 0.7846198323214802
     },
     {
       "threshold": 0.5,
-      "coverage": 0.6243937575030012,
-      "accuracy": 0.8867184495885565
+      "coverage": 0.6245858343337335,
+      "accuracy": 0.8865226416544937
     },
     {
       "threshold": 0.7,
-      "coverage": 0.44643457382953183,
-      "accuracy": 0.9577282994514359
+      "coverage": 0.446530612244898,
+      "accuracy": 0.9576298526723304
     },
     {
       "threshold": 0.9,
-      "coverage": 0.24148859543817527,
-      "accuracy": 0.9926426724995029
+      "coverage": 0.24139255702280912,
+      "accuracy": 0.9926397453749751
     }
   ],
   "top_confusions": [
@@ -827,6 +822,52 @@
       "label": "summer_flounder",
       "predicted": "southern_flounder",
       "images": 65
+    }
+  ],
+  "located": [
+    {
+      "tier": "all",
+      "photos": 13439,
+      "species": 57,
+      "no prior accuracy": 0.7067490140635464,
+      "no prior answered": 0.47451447280303594,
+      "no prior right": 0.9578171554022268,
+      "state prior accuracy": 0.7745367958925515,
+      "state prior answered": 0.5753404271151127,
+      "state prior right": 0.964692188308329
+    },
+    {
+      "tier": "home",
+      "photos": 13412,
+      "species": 57,
+      "no prior accuracy": 0.7070533850283328,
+      "no prior answered": 0.4747986877423203,
+      "no prior right": 0.958071608040201,
+      "state prior accuracy": 0.7749776319713689,
+      "state prior answered": 0.5759021771547868,
+      "state prior right": 0.9647850854479544
+    },
+    {
+      "tier": "nearby",
+      "photos": 19,
+      "species": 13,
+      "no prior accuracy": 0.6842105263157895,
+      "no prior answered": 0.42105263157894735,
+      "no prior right": 0.875,
+      "state prior accuracy": 0.6842105263157895,
+      "state prior answered": 0.42105263157894735,
+      "state prior right": 0.875
+    },
+    {
+      "tier": "elsewhere",
+      "photos": 8,
+      "species": 3,
+      "no prior accuracy": 0.25,
+      "no prior answered": 0.125,
+      "no prior right": 0.0,
+      "state prior accuracy": 0.25,
+      "state prior answered": 0.0,
+      "state prior right": NaN
     }
   ]
 }

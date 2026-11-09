@@ -20,6 +20,10 @@ Usage:
     uv run python evaluate.py data/dataset_v2 [--split test] [--batch-size 64]
     uv run python evaluate.py data/combined_latest_test --source inaturalist [--classes all]
     uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all --simulate-states
+    uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all --locations
+
+--locations scores each photo with the state it was really taken in (inat_locations.py), against
+no location prior, by its species' tier there.
 
 Writes results/<data folder name>[_<source>][_all_classes]/: summary.json, per_class.csv and predictions.csv
 (and location_simulation.csv with --simulate-states).
@@ -28,6 +32,7 @@ Writes results/<data folder name>[_<source>][_all_classes]/: summary.json, per_c
 # -- IMPORTS ----------------------------------------------
 import argparse
 import json
+import math
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -212,6 +217,51 @@ def print_simulation(simulation, states):
         print(f"  {row['nearby_weight']:6.2f} {row['elsewhere_weight']:10.2f} |{cells}")
 
 
+def located_results(logits, images, labels, names, data_dir, locations_csv):
+    """Each photo taken in a US state, scored with that state's tier weights (bioclip2.py --state) and
+    with no location prior. One row per located photo."""
+    manifest = pd.read_csv(os.path.join(data_dir, "manifest.csv"), dtype=str)
+    obs_of = dict(zip(manifest.image_path.map(os.path.basename), manifest.group_id.str.replace("obs", "", regex=False)))
+    locations = pd.read_csv(locations_csv, dtype=str, keep_default_na=False)
+    state_of = dict(zip(locations.obs_id, locations.state))
+    photo_states = [state_of.get(obs_of.get(os.path.basename(path), ""), "") for path in images]
+
+    table = CLASS_TABLE.loc[names].reset_index()
+    label_idx = torch.tensor([names.index(label) for label in labels])
+    none_conf, none_pred = logits.softmax(dim=-1).max(dim=-1)
+    rows = []
+    for state in sorted({s for s in photo_states if s}):
+        class_tiers = tiers(table, state)
+        if class_tiers is None:
+            continue
+        rows_here = [i for i, s in enumerate(photo_states) if s == state]
+        log_w = torch.tensor([math.log(WEIGHTS[t]) for t in class_tiers])
+        conf, pred = (logits[rows_here] + log_w).softmax(dim=-1).max(dim=-1)
+        for j, i in enumerate(rows_here):
+            rows.append({"image": images[i], "label": labels[i], "state": state, "tier": class_tiers[label_idx[i]],
+                         "predicted": names[pred[j]], "confidence": float(conf[j]),
+                         "correct": bool(pred[j] == label_idx[i]),
+                         "predicted_no_prior": names[none_pred[i]], "confidence_no_prior": float(none_conf[i]),
+                         "correct_no_prior": bool(none_pred[i] == label_idx[i])})
+    return pd.DataFrame(rows), sum(1 for s in photo_states if not s)
+
+
+def located_summary(located):
+    """Accuracy and confident (>= SIMULATION_THRESHOLD) answers, with and without the prior, by tier."""
+    out = []
+    for tier, group in [("all", located)] + [(t, located[located.tier == t]) for t in TIERS]:
+        if group.empty:
+            continue
+        row = {"tier": tier, "photos": len(group), "species": group.label.nunique()}
+        for suffix, name in (("_no_prior", "no prior"), ("", "state prior")):
+            answered = group[f"confidence{suffix}"] >= SIMULATION_THRESHOLD
+            row[f"{name} accuracy"] = group[f"correct{suffix}"].mean()
+            row[f"{name} answered"] = answered.mean()
+            row[f"{name} right"] = group.loc[answered, f"correct{suffix}"].mean()
+        out.append(row)
+    return pd.DataFrame(out)
+
+
 @torch.no_grad()
 def predict(features, text_features):
     """Softmax probabilities over the classes, one row per image."""
@@ -231,9 +281,16 @@ def main():
                              "classes.csv (the app's classes)")
     parser.add_argument("--simulate-states", action="store_true",
                         help="With --classes all: score bioclip2.py --state's tier weights (see above)")
+    parser.add_argument("--locations", nargs="?", const="", metavar="CSV",
+                        help="With --classes all: score each photo with its real state's tier weights, from "
+                             "inat_locations.py (default <data_dir>/observation_locations.csv)")
     args = parser.parse_args()
-    if args.simulate_states and args.classes != "all":
-        parser.error("--simulate-states needs --classes all")
+    if (args.simulate_states or args.locations is not None) and args.classes != "all":
+        parser.error("--simulate-states and --locations need --classes all")
+    if args.locations == "":
+        args.locations = os.path.join(args.data_dir, "observation_locations.csv")
+    if args.locations and not os.path.exists(args.locations):
+        parser.error(f"No {args.locations}: run inat_locations.py fetch, then assign")
 
     with open(os.path.join(args.data_dir, "labels.json")) as f:
         class_to_idx = json.load(f)["class_to_idx"]
@@ -318,6 +375,20 @@ def main():
         simulation, states = simulate_states(logits, [label for _, label in images], names)
         simulation.to_csv(os.path.join(out_dir, "location_simulation.csv"), index=False)
         print_simulation(simulation, states)
+    if args.locations:
+        located, unlocated = located_results(logits, list(df["image"]), list(df["label"]), names,
+                                             args.data_dir, args.locations)
+        located.to_csv(os.path.join(out_dir, "located_predictions.csv"), index=False)
+        table = located_summary(located)
+        table.to_csv(os.path.join(out_dir, "located_summary.csv"), index=False)
+        summary["located"] = table.to_dict("records")
+        with open(os.path.join(out_dir, "summary.json"), "w") as f:
+            json.dump(summary, f, indent=2)
+        print(f"\nPhotos at their real location ({len(located)} in {located.state.nunique()} states; {unlocated} "
+              f"outside the US or without coordinates left out), by the true species' tier there. "
+              f"answered/right at >= {SIMULATION_THRESHOLD:.0%}:")
+        print(table.to_string(index=False, float_format=lambda x: f"{x:.1%}"))
+        print("\nPhotos per state: " + ", ".join(f"{s} {n}" for s, n in located.state.value_counts().head(15).items()))
     print(f"\nWrote {out_dir}/")
 
 

@@ -49,6 +49,10 @@ __pycache__
 /src/zero-shot/geo
 # BioCLIP 2 weights, from gs://poisson-app/models/bioclip-2/ (cli.py --fetch-model)
 /src/zero-shot/models
+# Releases built by cli.py --publish (uploaded to gs://poisson-app/models/zero-shot/)
+/src/zero-shot/releases
+# zero-shot-deploy's download cache when run outside Docker
+/src/zero-shot-deploy/cache
 
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes

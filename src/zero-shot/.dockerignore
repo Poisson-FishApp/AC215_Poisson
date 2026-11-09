@@ -12,3 +12,4 @@ results
 .dvc/tmp
 __pycache__
 .DS_Store
+releases

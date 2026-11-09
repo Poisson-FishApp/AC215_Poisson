@@ -23,3 +23,10 @@ New Jersey,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,New York|Dela
 Maryland,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Delaware|Virginia|Pennsylvania,No documents: everything comes from federal lists and neighbours
 Oregon,,California,No documents: everything comes from neighbours
 Washington,,,No documents and no neighbours with documents: no location prior
+Federal - New England,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,,Federal waters: gbif_pools.py adds the states and federal regions it touches as nearby
+Federal - Mid-Atlantic,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,,Federal waters
+Federal - South Atlantic,Federal - Atlantic,,Federal waters
+Federal - Gulf,Federal - Atlantic,,Federal waters (highly migratory species list covers the Gulf)
+Federal - Pacific,,,Federal waters: no federal documents yet
+Federal - North Pacific,,,Federal waters: no federal documents yet
+Federal - Western Pacific,,,Federal waters: no federal documents yet
