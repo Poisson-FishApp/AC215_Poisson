@@ -35,7 +35,7 @@ Without Docker, any static file server works, e.g. `python -m http.server 8080` 
      - **Changing the location afterwards** identifies the fish again and gives a new first answer (the classifier favours the species found there).
      - **Old photos:** the date comes from the photo if it has one, and a photo older than a month gets a note that today's rules are shown.
    - Then "Identifying your fish..." (sending the confirmed location, so the identifier favours the species found there), and then:
-     - **Confident** (at least 70%): a first answer with the species, shown by common and scientific name (e.g. "Dolphin (Coryphaena hippurus)": "dolphin" is mahi-mahi's name in the regulations), and its regulations for that location.
+     - **Confident** (at least 70%): a first answer with the species, shown by its common name (e.g. "Largemouth bass"; the scientific name only for the few species without one), and its regulations for that location.
      - **Not confident** (`confirmed` false): "I can't confirm the species from this photo. It might be:" with the top guesses and their percentages, and no regulations. You can ask about one of them, or try a closer photo of the fish.
      - **No fish found:** it says so.
    - **If something is down:** if identification fails (e.g. the identifier is still loading), it says so and you can still ask questions. If the location service is down, the app goes straight to the list or carries on without a location.

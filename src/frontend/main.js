@@ -133,11 +133,12 @@ async function ask(message) {
     }
 }
 
-// "mahi_mahi" or {common_name: "dolphin", scientific_name: "Coryphaena hippurus"} -> "Dolphin (Coryphaena hippurus)"
+// The name anglers use: the common name ("largemouth bass" -> "Largemouth bass"); the scientific
+// name only for species without one (some GBIF-added crayfish); the class key from the CNN ("mahi_mahi")
 function speciesName(guess) {
+    if (!guess.common_name && guess.scientific_name) return guess.scientific_name;
     const common = (guess.common_name || guess.species || '').replace(/_/g, ' ');
-    const name = common.charAt(0).toUpperCase() + common.slice(1);
-    return guess.scientific_name ? `${name} (${guess.scientific_name})` : name;
+    return common.charAt(0).toUpperCase() + common.slice(1);
 }
 
 // Not sure enough to name the species: say so, with the classifier's top guesses
