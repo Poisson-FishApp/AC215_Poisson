@@ -1,0 +1,15 @@
+# Data, weights and caches: mounted or downloaded at run time, never baked into the image
+.venv
+data
+models
+geo
+gbif
+fishbase
+species
+fishdatabase
+results
+.dvc/cache
+.dvc/tmp
+__pycache__
+.DS_Store
+releases

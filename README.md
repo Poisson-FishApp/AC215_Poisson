@@ -26,49 +26,51 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 | Component | Folder | Status |
 |---|---|---|
-| Web app | `src/frontend` | Working UI: photo upload or skip → chat. Calls the API service. |
-| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat` and `/health`. `/predict` forwards the photo to `cnn-deploy`. **`/chat` returns placeholder answers**: not yet connected to the RAG pipeline. |
+| Web app | `src/frontend` | Working UI: photo upload or skip → where and when it was caught (from the photo, the device, or a list) → species → chat. Calls the API service. |
+| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions` and `/health`. `/predict` forwards the photo and its location to `zero-shot-deploy` (or `cnn-deploy` with `CLASSIFIER=cnn`). **`/chat` returns placeholder answers**: not yet connected to the RAG pipeline. |
+| Zero-shot classifier pipeline | `src/zero-shot` | Working: BioCLIP 2 choosing between ~1,970 species, built from the regulations' species and the species GBIF records near anglers in each state and federal-waters region, with location tiers. Data versioned with DVC (`zero_shot_data_v*`); publishes releases to `gs://poisson-app/models/zero-shot/`. **77.5% on iNaturalist test photos at their real location** (68.9% without). |
+| Fish identifier | `src/zero-shot-deploy` | Working container: serves the newest zero-shot release (`POST /predict` with an optional jurisdiction); the app's default identifier. Uses an NVIDIA GPU on the VM. |
+| Location service | `src/location-service` | Working container: the regulatory jurisdiction (state, federal waters, or outside US waters) and catch date, from the photo's GPS, the device's GPS or the angler's choice. |
 | Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions from the command line with state filtering and citations. |
 | Image data pipeline | `src/image-preprocessing` | Working: builds the training dataset (25 classes, 57,627 crops), uploaded to GCS and versioned with DVC (`dataset_v2`). |
 | CNN training | `src/cnn-training` | Working container: MobileNetV2 transfer learning (head, then fine-tuning) on the dataset in `gs://poisson-app/combined`, tracked with Weights & Biases. Uploads each run to `gs://poisson-app/models/`. First full run: **60.5% test accuracy**, overfitting; next steps in its README. |
-| Model deployment | `src/cnn-deploy` | Working container: loads the newest trained model from the bucket and serves `POST /predict` for the API service. |
-| End-to-end pipeline | `pipeline/` | Working: one `docker compose` command rebuilds the RAG index, trains a quick CNN, starts the app and sends a sample photo and question through it. |
+| CNN deployment | `src/cnn-deploy` | Working container, **kept but no longer the default**: loads the newest trained CNN from the bucket and serves `POST /predict` when the app runs with `CLASSIFIER=cnn --profile cnn`. |
+| End-to-end pipeline | `pipeline/` | Working: one `docker compose` command rebuilds the RAG index, runs the zero-shot pipeline (or trains a quick CNN, in the CNN version), starts the app and sends a sample photo, its location and a question through it. |
 | Cloud deployment | `docker-compose.gcp.yml` | The app runs on a GCP VM with the same compose files (see [Running on a GCP VM](#running-on-a-gcp-vm)). Screenshots in `screenshots/`. |
 
-**Known gap:** the CNN's classes come from the training datasets (Kaggle market fish and Fishnet longline-vessel species such as tunas, marlins and mahi-mahi). They don't yet include common recreational species such as largemouth bass, which the regulation documents cover.
+**Why the switch from the CNN:** the CNN's 25 classes come from its training datasets (Kaggle market fish and Fishnet longline-vessel species) and miss common recreational species such as largemouth bass. The zero-shot model needs no training data, so its classes can follow where anglers fish. **Known gaps:**
+- photos of a person holding a fish can mislead it: cropping to the fish helps and is to be tested;
+- species no regulation covers get "cannot confirm" answers.
 
 ## How it fits together
 
 ```
-                      ┌────────────────────┐
-  browser  ─────────► │ frontend  :8080    │  static HTML/CSS/JS
-                      └─────────┬──────────┘
-                                │ POST /predict (photo)   POST /chat (question)
-                      ┌─────────▼──────────┐
-                      │ api-service :9000  │  FastAPI (/chat placeholder answers for now)
-                      └───┬────────────┬───┘
-                /predict  │            │  (to connect)
-           ┌──────────────▼───────┐  ┌─▼─────────────────────────────────┐
-           │ cnn-deploy :8001     │  │ ChromaDB :8000 + Gemini (llm-rag) │
-           │ MobileNetV2 server   │  └─▲─────────────────────────────────┘
-           └──────────▲───────────┘    │ loaded by
-                      │ model from     │
-                      │ gs://poisson-  │
-                      │ app/models/    │
-           ┌──────────┴───────────┐    │
-           │ cnn-training         │    │
-           │ MobileNetV2 + W&B    │    │
-           └──────────▲───────────┘    │
-                      │ trained on     │
-       ┌──────────────┴───────┐  ┌─────┴──────────────────────────────┐
-       │ image-preprocessing  │  │ llm-rag pipeline                   │
-       │ Kaggle + Fishnet →   │  │ eCFR + state docs → chunks →       │
-       │ gs://poisson-app     │  │ embeddings (docs in                │
-       │ (DVC: dataset_v*)    │  │ gs://rag-regulation-docs, DVC)     │
-       └──────────────────────┘  └────────────────────────────────────┘
+                          ┌────────────────────┐
+  browser  ─────────────► │ frontend  :8080    │  static HTML/CSS/JS
+                          └─────────┬──────────┘
+                                    │ /locate* (photo, GPS or choice)  /predict (photo + location)  /chat
+                          ┌─────────▼──────────┐
+                          │ api-service :9000  │  FastAPI (/chat placeholder answers for now)
+                          └─┬──────────┬─────┬─┘
+                   /locate* │ /predict │     │ (to connect: question, species keys, location, date)
+  ┌─────────────────────────▼┐ ┌───────▼─────────────────┐ ┌─▼─────────────────────────────────┐
+  │ location-service :8003   │ │ zero-shot-deploy :8002  │ │ ChromaDB :8000 + Gemini (llm-rag) │
+  │ jurisdiction + catch date│ │ BioCLIP 2, ~1,970 classes│ └─▲─────────────────────────────────┘
+  └─────────────▲────────────┘ └───────▲─────────────────┘   │ loaded by
+                │ jurisdictions.geojson │ classes, text features, weights
+                └──── gs://poisson-app/models/zero-shot/<release>/, models/bioclip-2/
+                                        │ published by
+                          ┌─────────────┴────────────────┐  ┌─────┴──────────────────────────────┐
+                          │ zero-shot pipeline           │  │ llm-rag pipeline                   │
+                          │ regulations' species + GBIF  │  │ eCFR + state docs → chunks →       │
+                          │ records → classes, location  │  │ embeddings (docs in                │
+                          │ tiers (DVC: zero_shot_data_v*)│  │ gs://rag-regulation-docs, DVC)     │
+                          └──────────────────────────────┘  └────────────────────────────────────┘
+
+  Kept for now (CLASSIFIER=cnn --profile cnn): image-preprocessing → cnn-training → cnn-deploy :8001
 ```
 
-The data pipelines and CNN training run on demand. The frontend, API service, CNN server (`cnn-deploy`) and ChromaDB are the long-running app.
+The data pipelines run on demand. The frontend, API service, fish identifier (`zero-shot-deploy`), location service and ChromaDB are the long-running app.
 
 ## Repository structure
 
@@ -86,9 +88,13 @@ Poisson/
     │                           #   docs.dvc (versioned documents), logs/ (example runs)
     ├── image-preprocessing/    # image dataset pipeline: cli.py, datasets.py,
     │                           #   data/processed/combined.dvc (versioned dataset)
+    ├── zero-shot/              # zero-shot classifier pipeline: cli.py, gbif_pools.py, jurisdictions.py,
+    │                           #   evaluate.py, release.py; geo/fishbase/gbif .dvc (versioned data)
+    ├── zero-shot-deploy/       # fish identifier server (the app's default): zero_shot_deploy.py
+    ├── location-service/       # jurisdiction + catch date: location_service.py, locate.py, tests/
     ├── cnn-training/           # training container: cnn_training.py, logs/ (training run logs),
     │                           #   poisson_cnn.ipynb (original notebook)
-    └── cnn-deploy/             # CNN prediction server: cnn_deploy.py
+    └── cnn-deploy/             # CNN prediction server (kept, not the default): cnn_deploy.py
 ```
 
 Each service folder has its own `Dockerfile`, dependencies (`pyproject.toml` + `uv.lock` for the Python services) and `README.md`. The frontend, API and the two data pipelines also have a `docker-shell.sh` shortcut.
@@ -131,12 +137,13 @@ This builds and starts:
 |---|---|---|
 | `frontend` | http://localhost:8080 | Open this in a browser |
 | `api-service` | http://localhost:9000 | Interactive docs at http://localhost:9000/docs, health check at `/health` |
-| `cnn-deploy` | http://localhost:8001 | CNN prediction server that `api-service`'s `/predict` forwards to. Needs `data-service-account.json` and a trained model in `gs://poisson-app/models/` |
+| `zero-shot-deploy` | http://localhost:8002 | The fish identifier `api-service`'s `/predict` forwards to: BioCLIP 2 with the newest zero-shot release. Needs `data-service-account.json` and a published release in `gs://poisson-app/models/zero-shot/` |
+| `location-service` | http://localhost:8003 | Where and when the fish was caught, for `/locate*`. Uses the same release's `jurisdictions.geojson` |
 | `chromadb` | http://localhost:8000 | Vector database (`chromadb/chroma:1.1.0`), data in `src/llm-rag/docker-volumes/chromadb` |
 
-The frontend and API folders are mounted into their containers. Frontend edits show up on page reload, and API code edits restart the server automatically. `cnn-deploy` isn't mounted: rebuild it (`docker compose up --build`) after changing its code.
-
-`cnn-deploy` downloads and loads the model after it starts, which takes a little while. Until `curl localhost:8001/health` answers, photo uploads return "The fish identifier is not available right now" (`503`).
+- **Mounted folders:** the frontend and API folders are mounted into their containers, so frontend edits show up on page reload and API code edits restart the server automatically. The model servers aren't mounted: rebuild them (`docker compose up --build`) after changing their code.
+- **Startup:** `zero-shot-deploy` downloads the BioCLIP 2 weights (1.7 GB) the first time it starts, into a Docker volume, and loads them on every start. Until `curl localhost:8002/health` answers, photo uploads return "The fish identifier is not available right now" (`503`). On a Mac it runs on CPU (about a second per photo); on the GCP VM it uses the GPU.
+- **With the CNN instead** (kept for now): `CLASSIFIER=cnn docker compose --profile cnn up --build` also starts `cnn-deploy` (http://localhost:8001, needs a trained model in `gs://poisson-app/models/`), and `/predict` forwards to it. The CNN ignores the location.
 
 Stop with Ctrl+C, or from another terminal:
 
@@ -224,13 +231,16 @@ Settings live in `docker-compose.yml`. The project and bucket names can be overr
 | `RAG_BUCKET_NAME` | `rag-regulation-docs` | llm-rag (mounted with gcsfuse) |
 | `IMAGE_BUCKET_NAME` | `poisson-app` | image-preprocessing (upload target), cnn-training (dataset mounted with gcsfuse, models uploaded), cnn-deploy (models downloaded) |
 | `ALLOWED_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080` | api-service, only with `docker-compose.gcp.yml`: browser origins allowed to call the API (CORS) |
+| `CLASSIFIER` | `zero-shot` | api-service: the fish identifier `/predict` uses, `zero-shot` or `cnn` (then also `--profile cnn`) |
+| `ZERO_SHOT_RELEASE` | `latest` | zero-shot-deploy and location-service: the zero-shot release to serve (`release_<timestamp>`); pin it for anything users see |
 
 Set directly in `docker-compose.yml`:
 
 | Setting | Value |
 |---|---|
-| `GOOGLE_APPLICATION_CREDENTIALS` | `/secrets/llm-service-account.json` (llm-rag), `/secrets/data-service-account.json` (image-preprocessing, cnn-training, cnn-deploy) |
-| `CNN_DEPLOY_URL` (api-service) | `http://cnn-deploy:8001`: where `/predict` forwards the photo |
+| `GOOGLE_APPLICATION_CREDENTIALS` | `/secrets/llm-service-account.json` (llm-rag), `/secrets/data-service-account.json` (image-preprocessing, cnn-training, cnn-deploy, zero-shot, zero-shot-deploy, location-service) |
+| `ZERO_SHOT_DEPLOY_URL`, `CNN_DEPLOY_URL` (api-service) | `http://zero-shot-deploy:8002`, `http://cnn-deploy:8001`: where `/predict` forwards the photo, by `CLASSIFIER` |
+| `LOCATION_SERVICE_URL` (api-service) | `http://location-service:8003`: where `/locate`, `/locate/photo` and `/jurisdictions` forward |
 | `MODEL_EXPERIMENT`, `MODEL_NAME` (cnn-deploy) | Commented out, so the newest `experiment_*` and `MobileNetV2_finetuning` are served. Uncomment to pin a model. |
 
 Model settings (Gemini models, embedding size, chunk sizes, which Title 50 Parts to download) are constants at the top of the relevant files in `src/llm-rag`; see its README.
@@ -272,15 +282,19 @@ The ChromaDB index (`src/llm-rag/docker-volumes/`) and the chunk/embedding files
 
 ## Components
 
-**`src/frontend`**: [README](src/frontend/README.md). Static HTML/CSS/JS served by `http-server`. Start screen with **Upload a fish photo** or **Skip, just ask a question**; the chat shows the species, answers, and a numbered, linked sources list. All backend calls are in `api.js` (`USE_PLACEHOLDERS = true` lets you click through without the API).
+**`src/frontend`**: [README](src/frontend/README.md). Static HTML/CSS/JS served by `http-server`.
+- **Start screen:** **Upload a fish photo** or **Skip, just ask a question**.
+- **After a photo:** it settles where and when the fish was caught (the photo's GPS; or the device's location, confirmed; or a list), then identifies it. Below the confidence cutoff it shows the top guesses instead of naming a species.
+- **Chat:** answers, with a numbered, linked sources list. All backend calls are in `api.js` (`USE_PLACEHOLDERS = true` lets you click through without the API).
 
 **`src/api-service`**: [README](src/api-service/README.md). FastAPI:
 
 | Endpoint | Request | Response |
 |---|---|---|
 | `GET /health` | | `{"status": "ok"}` |
-| `POST /predict` | form data, field `file`: the photo | `{"species", "confidence"}`, from `cnn-deploy`. `400` for an unreadable image, `503` if `cnn-deploy` isn't available |
-| `POST /chat` | JSON `{"message", "species", "history"}` (`message: null` = first answer after a photo) | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `answer` cites sources as `[1]`, `[2]`, ... |
+| `POST /predict` | form data, field `file`: the photo; optional `jurisdiction` (the confirmed location) | from `zero-shot-deploy`: `species`, `common_name`, `scientific_name`, `confidence`, `confirmed` (false: show `top_k` as guesses), `rag_keys`, `tier`, `top_k`. With `CLASSIFIER=cnn`: `{"species", "confidence"}` from `cnn-deploy`. `400` for an unreadable image or unknown jurisdiction, `503` if the identifier isn't available |
+| `POST /chat` | JSON `{"message", "species", "history", "location", "rag_keys"}` (`message: null` = first answer after a photo) | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `answer` cites sources as `[1]`, `[2]`, ... |
+| `POST /locate/photo`, `POST /locate`, `GET /jurisdictions` | the photo; the device's GPS or a chosen jurisdiction; nothing | a `LocationContext` (jurisdiction, nearest state, catch date, ...) from `location-service`; the list of jurisdictions |
 
 Next step: back `/chat` with the llm-rag retrieval and prompt.
 
@@ -301,7 +315,23 @@ Next step: back `/chat` with the llm-rag retrieval and prompt.
 
 The first full run (`experiment_1792467904`, logs in `src/cnn-training/logs/`) reached 59.5% test accuracy after the head phase and 60.5% after fine-tuning. It overfits from the first epoch: training accuracy reached 99.9% while validation stayed around 59%. Kaggle classes score 94-100%, but tunas and rare Fishnet classes score poorly, and `non_fish` is over-predicted. The README explains the training setup and lists next steps (early stopping, augmentation, class weights). `poisson_cnn.ipynb` is the original notebook version.
 
-**`src/cnn-deploy`**: [README](src/cnn-deploy/README.md). FastAPI server on port 8001. At startup it downloads `<MODEL_NAME>.keras` and `labels.json` from the newest `experiment_*` folder in `gs://poisson-app/models/` (or the one pinned with `MODEL_EXPERIMENT`). It preprocesses each photo exactly like training (JPEG, PNG and iPhone HEIC accepted) and returns `{"species", "confidence", "top_k", "model"}`; `api-service` passes on `species` and `confidence`. It also runs as a one-off command-line prediction: `python cnn_deploy.py predict <image>`.
+**`src/zero-shot`**: [README](src/zero-shot/README.md). The zero-shot classifier pipeline (`cli.py`, container `zero-shot-cli`):
+- **Classes:** BioCLIP 2 (weights pinned and copied to `gs://poisson-app/models/bioclip-2/`) chooses between the RAG's species and the species GBIF records near anglers, filtered to what anglers photograph.
+- **Location tiers:** each class is home or nearby in each of the 51 states and DC and the 7 federal-waters regions, plus `jurisdictions.geojson`.
+- **Data:** versioned with DVC (`zero_shot_data_v*`).
+- **Evaluation:** on iNaturalist test photos, including at their real locations.
+- **Releases:** `--publish` uploads one for `zero-shot-deploy` and `location-service`.
+
+**`src/zero-shot-deploy`**: [README](src/zero-shot-deploy/README.md). FastAPI server on port 8002, the app's fish identifier.
+- **At startup** it downloads a release (`classes.csv`, `text_features.pt`, `release.json`) and the BioCLIP 2 weights it names.
+- **For each photo** it returns the top species with names, confidence, `confirmed` (at least 0.7 and a fish), the location tier, `rag_keys` and `top_k`. A jurisdiction weighs the classes toward the species found there.
+
+**`src/location-service`**: [README](src/location-service/README.md). FastAPI server on port 8003.
+- **Where:** it turns a photo's GPS, the device's GPS or the angler's choice into a jurisdiction (state, federal region, or outside US waters), with the nearest state for federal waters.
+- **When:** it picks a catch date (the photo's date, else the device's).
+- **Boundaries:** it uses the same release's boundaries as the classifier.
+
+**`src/cnn-deploy`** (kept, not the default; `CLASSIFIER=cnn --profile cnn`): [README](src/cnn-deploy/README.md). FastAPI server on port 8001. At startup it downloads `<MODEL_NAME>.keras` and `labels.json` from the newest `experiment_*` folder in `gs://poisson-app/models/` (or the one pinned with `MODEL_EXPERIMENT`). It preprocesses each photo exactly like training (JPEG, PNG and iPhone HEIC accepted) and returns `{"species", "confidence", "top_k", "model"}`; `api-service` passes on `species` and `confidence`. It also runs as a one-off command-line prediction: `python cnn_deploy.py predict <image>`.
 
 ## Testing
 

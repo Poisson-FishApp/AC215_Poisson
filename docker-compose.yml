@@ -1,12 +1,19 @@
 # All Poisson containers. Run from the repo root.
 #
-#   docker compose up --build             app: ChromaDB, CNN server (http://localhost:8001), API (http://localhost:9000),
+#   docker compose up --build             app: ChromaDB, fish identifier (zero-shot BioCLIP 2, http://localhost:8002),
+#                                         location service (http://localhost:8003), API (http://localhost:9000),
 #                                         frontend (http://localhost:8080)
+#   CLASSIFIER=cnn docker compose --profile cnn up --build
+#                                         the app with the CNN instead (cnn-deploy, http://localhost:8001)
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
+#   docker compose run --rm zero-shot-cli zero-shot (BioCLIP 2) pipeline shell (or: sh src/zero-shot/docker-shell.sh)
 #   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
 #                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
+#
+# ZERO_SHOT_RELEASE (default "latest") pins the zero-shot release; zero-shot-deploy and
+# location-service always use the same one (their classes and boundaries go together).
 #
 # The pipeline containers are in the "pipelines" profile, so `up` doesn't start them;
 # `run` starts them (and ChromaDB, for llm-rag) on demand.
@@ -40,16 +47,32 @@ services:
             - ./src/api-service:/app
         environment:
             ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
-            # Where /predict forwards the photo (the cnn-deploy service below)
+            # Which fish identifier /predict uses: zero-shot (zero-shot-deploy below) or cnn
+            # (cnn-deploy, which then needs `--profile cnn`)
+            CLASSIFIER: ${CLASSIFIER:-zero-shot}
+            ZERO_SHOT_DEPLOY_URL: http://zero-shot-deploy:8002
             CNN_DEPLOY_URL: http://cnn-deploy:8001
+            # Where /locate, /locate/photo and /jurisdictions forward to (the location-service below)
+            LOCATION_SERVICE_URL: http://location-service:8003
         depends_on:
-            - chromadb
-            - cnn-deploy
+            chromadb:
+                condition: service_started
+            zero-shot-deploy:
+                condition: service_started
+            location-service:
+                condition: service_started
+            # Only with `--profile cnn` (or the CNN pipeline)
+            cnn-deploy:
+                condition: service_started
+                required: false
 
     cnn-deploy:
         image: poisson-cnn-deploy
         build: ./src/cnn-deploy
         container_name: poisson-cnn-deploy
+        # Kept, but not the app's identifier any more: started with `--profile cnn` (and
+        # CLASSIFIER=cnn for api-service to use it), or in the CNN pipeline (`--profile cnn-pipeline`).
+        profiles: ["cnn", "cnn-pipeline"]
         # Downloads the newest trained model from gs://poisson-app/models/ at startup,
         # then serves POST /predict. Needs the key in ../secrets and a completed
         # cnn-training run in the bucket.
@@ -69,6 +92,53 @@ services:
             pipeline-cnn-training:
                 condition: service_completed_successfully
                 required: false
+
+    zero-shot-deploy:
+        image: poisson-zero-shot-deploy
+        build: ./src/zero-shot-deploy
+        container_name: poisson-zero-shot-deploy
+        # The app's fish identifier: api-service's /predict forwards here (unless CLASSIFIER=cnn).
+        # Downloads the newest release from gs://poisson-app/models/zero-shot/ (zero-shot's
+        # cli.py --publish) and the BioCLIP 2 weights it names (1.7 GB, first start only), then
+        # serves POST /predict. Needs the key in ../secrets
+        ports:
+            - 8002:8002
+        volumes:
+            - ../secrets:/secrets
+            # The release and weights (1.7 GB), kept between container restarts
+            - zero-shot-cache:/tmp/poisson-zero-shot
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # The same release as location-service's (release_<timestamp>, or "latest")
+            MODEL_RELEASE: ${ZERO_SHOT_RELEASE:-latest}
+            # CONFIDENCE_THRESHOLD: "0.7"          # default: the release's
+        depends_on:
+            # In the end-to-end pipeline, start after the zero-shot pipeline step.
+            # Ignored by a plain `docker compose up` (that service isn't active there).
+            pipeline-zero-shot:
+                condition: service_completed_successfully
+                required: false
+
+    location-service:
+        image: poisson-location-service
+        build: ./src/location-service
+        container_name: poisson-location-service
+        # Where and when a fish was caught, for api-service (which passes it on to the classifier and,
+        # later, llm-rag). Downloads jurisdictions.geojson from the same zero-shot release as
+        # zero-shot-deploy (needs the key in ../secrets and a published release in the bucket)
+        ports:
+            - 8003:8003
+        volumes:
+            - ../secrets:/secrets
+            - location-cache:/tmp/poisson-location
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # The same release as zero-shot-deploy's
+            MODEL_RELEASE: ${ZERO_SHOT_RELEASE:-latest}
 
     chromadb:
         # Same version as the chromadb client in src/llm-rag/uv.lock; the client
@@ -118,6 +188,24 @@ services:
             GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
             GCS_BUCKET_NAME: ${IMAGE_BUCKET_NAME:-poisson-app}
 
+    zero-shot-cli:
+        image: zero-shot-cli
+        build: ./src/zero-shot
+        container_name: zero-shot-cli
+        profiles: ["pipelines"]
+        volumes:
+            - ../secrets:/secrets
+            # Whole repo, so DVC inside the container can find .git; the BioCLIP weights
+            # (models/) and test photos (data/) stay in src/zero-shot between runs
+            - .:/poisson
+        working_dir: /poisson/src/zero-shot
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # Only read by `cli.py --gbif` (new GBIF downloads)
+            GBIF_CREDENTIALS_FILE: /secrets/gbif.txt
+
     cnn-training:
         image: poisson-cnn
         build: ./src/cnn-training
@@ -147,10 +235,14 @@ services:
     # One command runs everything start to finish:
     #   docker compose --profile pipeline up --build --exit-code-from pipeline-check
     # 1. pipeline-rag:          rebuild the RAG index (chunk -> embed -> load ChromaDB)
-    # 2. pipeline-cnn-training: quick CNN training on dataset_v2 (1 head + 1 fine-tune epoch),
-    #                           model uploaded to gs://poisson-app/models/
-    # 3. cnn-deploy + api-service start after training, serving the new model
+    # 2. pipeline-zero-shot:    the zero-shot pipeline from the versioned data (src/zero-shot cli.py
+    #                           --pipeline: BioCLIP weights, dvc pull, classes, evaluation; no GBIF requests)
+    # 3. zero-shot-deploy, location-service and api-service start, serving the newest zero-shot release
     # 4. pipeline-check:        sends pipeline/sample_input through the API, saves pipeline/output/
+    # With the CNN instead (kept for now):
+    #   CLASSIFIER=cnn docker compose --profile pipeline --profile cnn-pipeline up --build --exit-code-from pipeline-check
+    # adds 2b. pipeline-cnn-training: quick CNN training on dataset_v2 (1 head + 1 fine-tune epoch),
+    #          model uploaded to gs://poisson-app/models/; cnn-deploy starts after it and api-service uses it.
     # Each step writes its log to pipeline/logs/. See pipeline/README.md.
     pipeline-rag:
         extends: llm-rag-cli
@@ -158,13 +250,23 @@ services:
         profiles: ["pipeline"]
         command: ["bash", "-c", "set -o pipefail; mkdir -p /poisson/pipeline/logs; { echo \"[$$(date -u)] pipeline-rag: start\"; python cli.py --pipeline; echo \"[$$(date -u)] pipeline-rag: done\"; } 2>&1 | tee /poisson/pipeline/logs/01_rag.log"]
 
+    pipeline-zero-shot:
+        extends: zero-shot-cli
+        container_name: poisson-pipeline-zero-shot
+        profiles: ["pipeline"]
+        command: ["bash", "-c", "set -o pipefail; mkdir -p /poisson/pipeline/logs; { echo \"[$$(date -u)] pipeline-zero-shot: start\"; python cli.py --pipeline; echo \"[$$(date -u)] pipeline-zero-shot: done\"; } 2>&1 | tee /poisson/pipeline/logs/02_zero_shot.log"]
+        depends_on:
+            pipeline-rag:
+                condition: service_completed_successfully
+
     pipeline-cnn-training:
         extends: cnn-training
         container_name: poisson-pipeline-cnn-training
-        profiles: ["pipeline"]
+        # The CNN pipeline: with `--profile pipeline --profile cnn-pipeline` (and CLASSIFIER=cnn)
+        profiles: ["cnn-pipeline"]
         volumes:
             - ./pipeline/logs:/logs
-        command: ["bash", "-c", "set -o pipefail; { echo \"[$$(date -u)] pipeline-cnn-training: start\"; python cnn_training.py --phase both --head-epochs 1 --ft-epochs 1; echo \"[$$(date -u)] pipeline-cnn-training: done\"; } 2>&1 | tee /logs/02_cnn_training.log"]
+        command: ["bash", "-c", "set -o pipefail; { echo \"[$$(date -u)] pipeline-cnn-training: start\"; python cnn_training.py --phase both --head-epochs 1 --ft-epochs 1; echo \"[$$(date -u)] pipeline-cnn-training: done\"; } 2>&1 | tee /logs/02b_cnn_training.log"]
         depends_on:
             pipeline-rag:
                 condition: service_completed_successfully
@@ -178,3 +280,9 @@ services:
             - ./pipeline:/pipeline
         depends_on:
             - api-service
+
+volumes:
+    # zero-shot-deploy's download cache (docker volume rm poisson_zero-shot-cache to clear it)
+    zero-shot-cache:
+    # location-service's download cache (the release's jurisdictions.geojson)
+    location-cache:

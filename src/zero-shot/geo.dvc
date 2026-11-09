@@ -1,0 +1,6 @@
+outs:
+- md5: 25bb7518595a868fb05b4258d90f744d.dir
+  size: 46245094
+  nfiles: 7
+  hash: md5
+  path: geo

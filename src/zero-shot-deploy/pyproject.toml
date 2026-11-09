@@ -1,0 +1,22 @@
+[project]
+name = "zero-shot-deploy"
+version = "0.1.0"
+description = "Serve the Poisson zero-shot fish classifier (BioCLIP 2) built by zero-shot"
+readme = "README.md"
+authors = [
+    { name = "amanjon", email = "amanjon@hsph.harvard.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "google-cloud-storage>=2.19.0",
+    # Pinned to zero-shot's uv.lock: it computed the release's text features, and the image features
+    # here must come from the same code. Upgrade both together
+    "open-clip-torch==3.3.0",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.8.1",
+    "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
+    "torch==2.15.0",
+    "torchvision==0.29.2",
+    "uvicorn[standard]>=0.34.0",
+]

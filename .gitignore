@@ -39,6 +39,20 @@ __pycache__
 /src/zero-shot/data
 # The pinned species list (dvc get from llm-rag's species_vN tags) and build_classes.py's ITIS cache
 /src/zero-shot/species
+# FishDatabase.com API answers, cached so no request is sent twice (licensed data: not in git)
+/src/zero-shot/fishdatabase
+# GBIF species-list downloads and their bookkeeping (gbif_species.py)
+/src/zero-shot/gbif
+# FishBase tables (maximum lengths), downloaded by hand
+/src/zero-shot/fishbase
+# Map files (Census, Natural Earth) and the state waters built from them (coastal_regions.py)
+/src/zero-shot/geo
+# BioCLIP 2 weights, from gs://poisson-app/models/bioclip-2/ (cli.py --fetch-model)
+/src/zero-shot/models
+# Releases built by cli.py --publish (uploaded to gs://poisson-app/models/zero-shot/)
+/src/zero-shot/releases
+# zero-shot-deploy's download cache when run outside Docker
+/src/zero-shot-deploy/cache
 
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes

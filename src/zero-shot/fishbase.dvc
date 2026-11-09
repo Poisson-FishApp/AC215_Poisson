@@ -1,0 +1,6 @@
+outs:
+- md5: bf06b45cac97ec258b82c10f6e62d447.dir
+  size: 5272364
+  nfiles: 1
+  hash: md5
+  path: fishbase

@@ -1,0 +1,15 @@
+class_key,scientific_name,rank,states,is_class
+smelts,Osmeridae,Family,Maine,no
+sturgeon,Acipenser,Genus,Georgia,no
+spiny_lobster_97647,Panulirus,Genus,Hawaii,no
+squid,Teuthida,Order,Alaska,no
+octopus,Octopoda,Order,Alaska,yes
+tilapia,Oreochromis,Genus,Texas,yes
+amberjack,Seriola,Genus,Georgia,no
+spiny_lobsters,Palinuridae,Family,California,no
+anchovies,Engraulidae,Family,California,no
+fiddler_crabs,Ocypodidae,Family,Connecticut,yes
+porgies,Sparidae,Family,Alabama,no
+rock_crabs,Cancridae,Family,California,no
+sand_eels,Ammodytidae,Family,Connecticut,yes
+sponge_crabs,Dromiidae,Family,Georgia,yes

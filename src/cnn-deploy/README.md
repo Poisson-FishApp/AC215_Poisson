@@ -2,7 +2,13 @@
 
 Serves the fish-species model trained by [`cnn-training`](../cnn-training/README.md). It pulls the model from the bucket, takes an image, preprocesses it the same way as training, and returns the predicted species with a confidence score.
 
-It's the backend for the app's photo identification: the frontend sends a photo to [`api-service`](../api-service)'s `POST /predict`, which forwards it to this service. It can also run on its own, as an HTTP server or as a one-off command-line prediction.
+**It's kept, but no longer the app's default identifier.** The app now uses [`zero-shot-deploy`](../zero-shot-deploy/README.md) (BioCLIP 2). To run the app with this CNN instead, start it with its profile and tell `api-service` to use it:
+
+```bash
+CLASSIFIER=cnn docker compose --profile cnn up --build
+```
+
+Then the frontend sends a photo to [`api-service`](../api-service)'s `POST /predict`, which forwards it to this service. The end-to-end pipeline's CNN version (`--profile pipeline --profile cnn-pipeline`) still trains a quick CNN and serves it from here. It can also run on its own, as an HTTP server or as a one-off command-line prediction.
 
 ```
 frontend :8080  ──photo──▶  api-service :9000/predict  ──photo──▶  cnn-deploy :8001/predict
@@ -43,11 +49,13 @@ At startup it checks that the model's number of outputs matches the number of cl
 
 ## 2. Running With Docker Compose (the app)
 
-The root [`docker-compose.yml`](../../docker-compose.yml) runs this server as the `cnn-deploy` service, alongside ChromaDB, `api-service` and the frontend. From the repo root (`Poisson/`):
+The root [`docker-compose.yml`](../../docker-compose.yml) has this server as the `cnn-deploy` service, in the `cnn` profile. To run it with ChromaDB, `api-service` and the frontend, from the repo root (`Poisson/`):
 
 ```bash
-docker compose up --build
+CLASSIFIER=cnn docker compose --profile cnn up --build
 ```
+
+Without `--profile cnn` this server doesn't start; without `CLASSIFIER=cnn`, `api-service` uses `zero-shot-deploy` (which still starts, as a default service).
 
 | Service | URL |
 |---|---|
