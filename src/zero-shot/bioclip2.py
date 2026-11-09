@@ -22,16 +22,18 @@ import pandas as pd
 import torch
 from PIL import Image
 
+from model_store import MODEL_ID, model_name
 from regions import WEIGHTS, log_weights, split, states, tiers
 
 # -- CONFIG -----------------------------------------------
-DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
-MODEL_ID = 'hf-hub:imageomics/bioclip-2'
+# An NVIDIA GPU (the GCP VM), the Mac's GPU (uv run, not Docker), or the CPU
+DEVICE = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
 PROMPT = "a photo of {}."
 CLASSES_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "classes.csv")
 
-model, preprocess_train, preprocess_val = open_clip.create_model_and_transforms(MODEL_ID)
-tokenizer = open_clip.get_tokenizer(MODEL_ID)
+# The pinned weights from the bucket (model_store.py), not whatever Hugging Face has today
+model, preprocess_train, preprocess_val = open_clip.create_model_and_transforms(model_name())
+tokenizer = open_clip.get_tokenizer(model_name())
 model = model.to(DEVICE).eval()         # .eval() --> prediction mode
 
 # class_key -> what the model reads ("Sciaenops ocellatus"), and the rest of each row

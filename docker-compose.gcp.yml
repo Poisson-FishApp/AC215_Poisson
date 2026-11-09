@@ -40,6 +40,20 @@ services:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null
 
+    zero-shot-cli:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+        # BioCLIP 2 on the VM's NVIDIA GPUs (needs the NVIDIA driver, >= 580 for CUDA 13, and the
+        # NVIDIA Container Toolkit; GCP's Deep Learning VM images have both). Not in
+        # docker-compose.yml: Docker on a Mac has no GPU and would refuse to start the container
+        deploy:
+            resources:
+                reservations:
+                    devices:
+                        - driver: nvidia
+                          count: all
+                          capabilities: [gpu]
+
     # The pipeline services extend the ones above, but `extends` is resolved
     # within docker-compose.yml before this file is merged in, so they need
     # their own reset here.

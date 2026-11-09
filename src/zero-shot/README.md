@@ -2,7 +2,43 @@
 
 Classifies fish photos with [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) by comparing the image with a text description of each class ("a photo of Sciaenops ocellatus."). No training: the classes are the rows of `classes.csv`.
 
-Runs locally with uv (on the Mac's GPU if available). The first run downloads the model (~1.7 GB) from Hugging Face.
+Runs locally with uv (on the Mac's GPU if available), or in the `zero-shot-cli` container (below; on an NVIDIA GPU on the GCP VM).
+
+## The model: BioCLIP 2, pinned and kept in the bucket
+
+The weights (1.7 GB) are a pinned Hugging Face revision (`BIOCLIP_REVISION` in `model_store.py`), copied once into `gs://poisson-app/models/bioclip-2/<revision>/`. The pipeline and the app read them from there, so a new Hugging Face release changes nothing until it's copied in on purpose. Locally they live in `models/bioclip-2/<revision>/` (not in git):
+
+```bash
+uv run python cli.py --fetch-model      # bucket -> models/ (once per machine)
+uv run python cli.py --upload-model     # Hugging Face -> models/ -> bucket (once per new revision)
+```
+
+Both need `GOOGLE_APPLICATION_CREDENTIALS=../../../secrets/data-service-account.json` outside the container. Feature caches and results name the model with its revision (`hf-hub:imageomics/bioclip-2@<revision>`), so a new revision re-encodes the test photos instead of mixing models.
+
+## The pipeline container (`zero-shot-cli`)
+
+`cli.py` runs every step. In the container, from anywhere:
+
+```bash
+sh src/zero-shot/docker-shell.sh              # a shell in the container, at src/zero-shot
+sh src/zero-shot/docker-shell.sh --pipeline   # --fetch-model, --pull-data, --pools, --evaluate, then a shell
+```
+
+| `cli.py` | Does |
+|---|---|
+| `--upload-model` / `--fetch-model` | The BioCLIP 2 weights (above) |
+| `--pull-data` | `dvc pull` of `geo/`, `fishbase/`, `gbif/` at the versions the `.dvc` files name |
+| `--classes [CSV]` | `build_classes.py` (needs the species list in `species/`, see below) |
+| `--waters` | `coastal_regions.py` |
+| `--gbif` | `gbif_species.py run`: new GBIF downloads (hours; only after changing the request) |
+| `--pools` | `gbif_pools.py`: `classes.csv` |
+| `--evaluate [--data DIR]` | `evaluate.py` with all classes and the state simulation (skipped by `--pipeline` if there are no test photos) |
+| `--pipeline` | `--fetch-model --pull-data --pools --evaluate`: rebuilds `classes.csv` and its scores from versioned data, with no GBIF requests |
+
+- **Where things come from.** The container mounts the repo (`/poisson`, for DVC and so outputs land in `src/zero-shot`) and `../secrets`. It uses `data-service-account.json` for the bucket and `gbif.txt` only for `--gbif`.
+- **GPU.** The image has PyTorch with CUDA 13, and `bioclip2.py` uses an NVIDIA GPU when the container can see one (CUDA, then the Mac's GPU, then the CPU). `docker-compose.gcp.yml` gives the container the VM's GPUs; the VM needs the NVIDIA driver (>= 580) and the NVIDIA Container Toolkit, which GCP's Deep Learning VM images include.
+- **On a Mac,** Docker has no GPU, so the container runs on CPU. That's fine for everything but encoding many new photos; for that, run `uv run python evaluate.py ...` outside Docker.
+- **Image size.** The image is large (~6 GB, mostly CUDA libraries). Data, weights and caches are kept out of it by `.dockerignore`.
 
 ## Classes: the RAG's species and the species anglers catch
 

@@ -5,6 +5,7 @@
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
+#   docker compose run --rm zero-shot-cli zero-shot (BioCLIP 2) pipeline shell (or: sh src/zero-shot/docker-shell.sh)
 #   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
 #                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
 #
@@ -117,6 +118,24 @@ services:
             GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
             GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
             GCS_BUCKET_NAME: ${IMAGE_BUCKET_NAME:-poisson-app}
+
+    zero-shot-cli:
+        image: zero-shot-cli
+        build: ./src/zero-shot
+        container_name: zero-shot-cli
+        profiles: ["pipelines"]
+        volumes:
+            - ../secrets:/secrets
+            # Whole repo, so DVC inside the container can find .git; the BioCLIP weights
+            # (models/) and test photos (data/) stay in src/zero-shot between runs
+            - .:/poisson
+        working_dir: /poisson/src/zero-shot
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # Only read by `cli.py --gbif` (new GBIF downloads)
+            GBIF_CREDENTIALS_FILE: /secrets/gbif.txt
 
     cnn-training:
         image: poisson-cnn

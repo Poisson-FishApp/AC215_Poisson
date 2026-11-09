@@ -48,6 +48,9 @@ THRESHOLDS = [0.0, 0.3, 0.5, 0.7, 0.9]
 NEARBY_WEIGHTS = [1.0, 0.5, 0.2]
 ELSEWHERE_WEIGHTS = [1.0, 0.2, 0.1, 0.05, 0.02, 0.01]
 SIMULATION_THRESHOLD = 0.7
+# Feature caches saved before the revision was pinned name the model without it; they were
+# computed with this revision, so they still count
+SAME_MODEL_IDS = {"hf-hub:imageomics/bioclip-2@2957b322090f9cb17ae72c71981c7218a28d81e0": ["hf-hub:imageomics/bioclip-2"]}
 # The CNN's classes (cnn-training's labels.json), as bioclip2.py described them before classes.csv
 CNN_CLASSES = {
     "albacore": "Thunnus alalunga (albacore)",
@@ -131,7 +134,7 @@ def image_features(split_dir, paths, batch_size, cache_path):
     cache = {}
     if os.path.exists(cache_path):
         saved = torch.load(cache_path)
-        if saved["model"] == MODEL_ID:
+        if saved["model"] in (MODEL_ID, *SAME_MODEL_IDS.get(MODEL_ID, [])):
             cache = dict(zip(saved["paths"], saved["features"]))
     missing = [path for path in paths if path not in cache]
     if missing:

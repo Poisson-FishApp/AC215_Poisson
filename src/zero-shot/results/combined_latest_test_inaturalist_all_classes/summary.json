@@ -1,5 +1,5 @@
 {
-  "model": "hf-hub:imageomics/bioclip-2",
+  "model": "hf-hub:imageomics/bioclip-2@2957b322090f9cb17ae72c71981c7218a28d81e0",
   "prompt": "a photo of {}.",
   "data_dir": "data/combined_latest_test",
   "split": "test",

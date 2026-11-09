@@ -47,6 +47,8 @@ __pycache__
 /src/zero-shot/fishbase
 # Map files (Census, Natural Earth) and the state waters built from them (coastal_regions.py)
 /src/zero-shot/geo
+# BioCLIP 2 weights, from gs://poisson-app/models/bioclip-2/ (cli.py --fetch-model)
+/src/zero-shot/models
 
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes
