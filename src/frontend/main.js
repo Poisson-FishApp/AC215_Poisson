@@ -18,6 +18,8 @@ let history = [];          // [{role: 'user' | 'bot', text}], sent with each que
 let conversationId = 0;    // bumped on "back", so late replies from an old chat are dropped
 let place = null;          // confirmed location of the catch (a LocationContext), sent with each question
 let photo = null;          // the photo, to identify again if the location changes
+let croppedPhoto = null;   // the auto-crop the angler confirmed (a File), classified instead of the photo
+let cropAsked = false;     // the crop question was answered for this photo; don't ask again
 
 // Screens
 function showStart() {
@@ -27,6 +29,8 @@ function showStart() {
     history = [];
     place = null;
     photo = null;
+    croppedPhoto = null;
+    cropAsked = false;
     messages.innerHTML = '';
     photoInput.value = '';  // lets the same photo be picked again
     chatScreen.classList.add('hidden');
@@ -133,6 +137,63 @@ async function ask(message) {
     }
 }
 
+// Show the detector's crop and ask the user to confirm it. Resolves to the cropped
+// photo (a File, classified instead of the original), or null to use the full photo.
+function confirmCrop(file, detection) {
+    return new Promise((resolve) => {
+        const [x1, y1, x2, y2] = detection.box;
+        let canvas = null;
+
+        const bubble = document.createElement('div');
+        bubble.className = 'message bot';
+        bubble.textContent = 'I found a fish! Is this the one you want identified?';
+
+        const img = document.createElement('img');
+        img.className = 'crop-preview';
+        img.alt = 'Cropped fish photo';
+        bubble.appendChild(img);
+
+        // Crop client-side with the box the detector saw. imageOrientation 'none'
+        // keeps the pixels aligned with the server, which ignores EXIF rotation.
+        createImageBitmap(file, { imageOrientation: 'none' }).then((bitmap) => {
+            const sx = bitmap.width / detection.width;
+            const sy = bitmap.height / detection.height;
+            canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((x2 - x1) * sx));
+            canvas.height = Math.max(1, Math.round((y2 - y1) * sy));
+            canvas.getContext('2d')
+                .drawImage(bitmap, x1 * sx, y1 * sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+            img.src = canvas.toDataURL('image/jpeg', 0.9);
+            img.onload = scrollToBottom;
+        }).catch(() => img.remove());
+
+        const buttons = document.createElement('div');
+        buttons.className = 'crop-buttons';
+        const choose = (useCrop, label) => {
+            buttons.remove();
+            addUserMessage(label);
+            if (!useCrop || !canvas) {
+                resolve(null);
+                return;
+            }
+            canvas.toBlob((blob) => {
+                resolve(blob ? new File([blob], 'crop.jpg', { type: 'image/jpeg' }) : null);
+            }, 'image/jpeg', 0.92);
+        };
+        [[true, "Yes, that's my fish"], [false, 'No, use the full photo']].forEach(([useCrop, label]) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', () => choose(useCrop, label));
+            buttons.appendChild(button);
+        });
+        bubble.appendChild(buttons);
+
+        messages.appendChild(bubble);
+        scrollToBottom();
+    });
+}
+
 // The name anglers use: the common name ("largemouth bass" -> "Largemouth bass"); the scientific
 // name only for species without one (some GBIF-added crayfish); the class key from the CNN ("mahi_mahi")
 function speciesName(guess) {
@@ -158,11 +219,33 @@ function showGuesses(result) {
 async function identifyAndAnswer(file) {
     const id = conversationId;
     setBusy(true);
+
+    // Auto-crop: when the detector finds a fish, preview the crop and ask first. Asked once
+    // per photo; re-identifying after a location change reuses the angler's answer.
+    if (!cropAsked) {
+        const looking = showTyping('Looking for the fish...');
+        try {
+            const detection = await detectFish(file);
+            if (id !== conversationId) return;
+            if (detection.enabled && detection.found) {
+                looking.remove();
+                cropAsked = true;
+                croppedPhoto = await confirmCrop(file, detection);
+                if (id !== conversationId) return;
+            }
+        } catch (error) {
+            console.error(error);  // the preview is optional: fall back to the plain flow
+        } finally {
+            looking.remove();
+        }
+    }
+
     species = null;
     ragKeys = [];
     const typing = showTyping('Identifying your fish...');
     try {
-        const result = await identifyFish(file, place);
+        // crop=false once the angler has answered: the photo sent is already the one they chose
+        const result = await identifyFish(croppedPhoto || file, place, !cropAsked);
         if (id !== conversationId) return;
         if (result.confirmed === false) {
             showGuesses(result);
@@ -461,6 +544,8 @@ photoInput.addEventListener('change', async () => {
     showChat();
     addImageMessage(file);
     photo = file;
+    croppedPhoto = null;
+    cropAsked = false;
 
     const id = conversationId;
     setBusy(true);

@@ -4,6 +4,8 @@ Endpoints:
 - GET  /health         liveness check
 - POST /predict        identify the fish in a photo (forwards to zero-shot-deploy, BioCLIP 2, with the
                        confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
+- POST /detect         find the fish in a photo without classifying (the auto-crop preview; the
+                       detector lives in cnn-deploy and needs DETECTOR_MODEL — enabled is false otherwise)
 - POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
@@ -70,6 +72,15 @@ class Prediction(BaseModel):
     model: str | None = None
 
 
+class Detection(BaseModel):
+    enabled: bool                   # detector configured on cnn-deploy (DETECTOR_MODEL)
+    found: bool
+    width: int                      # original image size the box coordinates refer to
+    height: int
+    box: list[int] | None = None    # [x1, y1, x2, y2], margin-expanded, in image pixels
+    confidence: float | None = None
+
+
 class ChatTurn(BaseModel):
     role: Literal["user", "bot"]
     text: str
@@ -109,23 +120,16 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/predict", response_model=Prediction, response_model_exclude_none=True)
-async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(None)):
-    """jurisdiction: the confirmed location (a state or "Federal - <region>"; leave it out, or send
-    "none", when unknown or outside US waters). zero-shot-deploy favours the species found there."""
+async def _forward_photo(url, file, params=None, timeout=60.0):
+    """Validate an uploaded photo and forward it to a model service, returning its JSON response."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")
     image = await file.read()
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
 
-    if CLASSIFIER == "cnn":
-        url, params = f"{CNN_DEPLOY_URL}/predict", {}       # the CNN doesn't use the location
-    else:
-        url = f"{ZERO_SHOT_DEPLOY_URL}/predict"
-        params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, params=params,
                                          files={"file": (file.filename, image, file.content_type)})
     except httpx.HTTPError:
@@ -135,12 +139,40 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="The fish identifier returned an error")
+    return response.json()
+
+
+@app.post("/predict", response_model=Prediction, response_model_exclude_none=True)
+async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(None), crop: bool = True):
+    """jurisdiction: the confirmed location (a state or "Federal - <region>"; leave it out, or send
+    "none", when unknown or outside US waters). zero-shot-deploy favours the species found there.
+    crop=false: classify the photo exactly as sent (the frontend sends it after /detect, when it has
+    already cropped the photo itself, or the angler asked for the full one)."""
+    if CLASSIFIER == "cnn":
+        # The CNN doesn't use the location; crop only matters to it (cnn-deploy holds the detector)
+        url, params = f"{CNN_DEPLOY_URL}/predict", {"crop": "true" if crop else "false"}
+    else:
+        url = f"{ZERO_SHOT_DEPLOY_URL}/predict"
+        params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
+    result = await _forward_photo(url, file, params=params)
 
     # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
-    result = response.json()
     if CLASSIFIER == "cnn":
         return {"species": result["species"], "confidence": result["confidence"]}
     return result
+
+
+@app.post("/detect", response_model=Detection)
+async def detect(file: UploadFile = File(...)):
+    """The auto-crop preview: where the detector would crop, without classifying. The detector lives
+    in cnn-deploy; when that service isn't running (the default zero-shot stack), the feature is
+    reported as disabled instead of failing the photo flow."""
+    try:
+        return await _forward_photo(f"{CNN_DEPLOY_URL}/detect", file, timeout=30.0)
+    except HTTPException as error:
+        if error.status_code == 503:
+            return {"enabled": False, "found": False, "width": 0, "height": 0}
+        raise
 
 
 def describe(location: Location | None) -> str:

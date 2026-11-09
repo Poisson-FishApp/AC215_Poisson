@@ -16,16 +16,37 @@ const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Find the fish in a photo without classifying it (the auto-crop preview).
+ * `box` is [x1, y1, x2, y2] in pixels of the `width` x `height` original image.
+ * enabled is false when no detector is configured (DETECTOR_MODEL on cnn-deploy).
+ * @param {File} imageFile
+ * @returns {Promise<{enabled: boolean, found: boolean, width: number, height: number, box?: number[], confidence?: number}>}
+ */
+async function detectFish(imageFile) {
+    if (USE_PLACEHOLDERS) {
+        await delay(600);
+        return { enabled: false, found: false, width: 0, height: 0 };
+    }
+    const form = new FormData();
+    form.append('file', imageFile);
+    const response = await fetch(`${API_BASE_URL}/detect`, { method: 'POST', body: form });
+    if (!response.ok) throw new Error(`Detect failed: ${response.status}`);
+    return response.json();
+}
+
+/**
  * Identify the fish in a photo: BioCLIP 2 (zero-shot-deploy), favouring the species found where it
  * was caught; or the CNN (cnn-deploy), which only returns species and confidence.
  * @param {File} imageFile
  * @param {object|null} location  the confirmed LocationContext, if any
+ * @param {boolean} crop  false: classify the photo exactly as sent (the auto-crop already ran,
+ *   or the angler asked for the full photo)
  * @returns {Promise<{species: string, confidence: number, common_name?: string, scientific_name?: string,
  *   confirmed?: boolean, rag_keys?: string[], tier?: string,
  *   top_k?: Array<{species: string, common_name: string, scientific_name: string, confidence: number}>}>}
  *   confirmed false: not sure enough to name the species; show top_k as guesses instead.
  */
-async function identifyFish(imageFile, location = null) {
+async function identifyFish(imageFile, location = null, crop = true) {
     if (USE_PLACEHOLDERS) {
         await delay(1200);
         return { species: 'largemouth_bass', common_name: 'largemouth bass', scientific_name: 'Micropterus salmoides',
@@ -35,7 +56,7 @@ async function identifyFish(imageFile, location = null) {
     form.append('file', imageFile);
     // The classifier favours the species found there; none (outside US waters): no preference
     if (location && location.kind !== 'none') form.append('jurisdiction', location.jurisdiction);
-    const response = await fetch(`${API_BASE_URL}/predict`, { method: 'POST', body: form });
+    const response = await fetch(`${API_BASE_URL}/predict?crop=${crop}`, { method: 'POST', body: form });
     if (!response.ok) throw new Error(`Identify failed: ${response.status}`);
     return response.json();
 }

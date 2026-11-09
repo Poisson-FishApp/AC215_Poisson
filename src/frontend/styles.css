@@ -199,6 +199,38 @@ body {
     border-radius: 12px;
 }
 
+/* Auto-crop confirmation (detector preview inside a bot bubble) */
+.crop-preview {
+    display: block;
+    width: 100%;
+    max-width: 240px;
+    margin-top: 8px;
+    border-radius: 12px;
+}
+
+.crop-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.crop-buttons button {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 14px;
+    background: var(--cream-color);
+    color: var(--text-color);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.crop-buttons button:hover {
+    background: var(--cream-border);
+}
+
 .message.typing {
     align-self: flex-start;
     color: var(--muted-color);

@@ -12,6 +12,7 @@ dependencies = [
     "google-cloud-storage>=3.17.0",
     "keras>=3.15.1",
     "numpy",
+    "onnxruntime>=1.20.0",        # runs the optional DETECTOR_MODEL auto-crop (fish-detection)
     "pillow>=12.3.0",
     "pillow-heif>=1.8.1",
     "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
