@@ -2,7 +2,8 @@
 
 Endpoints:
 - GET  /health         liveness check
-- POST /predict        identify the fish in a photo (forwards to the cnn-deploy service)
+- POST /predict        identify the fish in a photo (forwards to zero-shot-deploy, BioCLIP 2, with the
+                       confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
 - POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
@@ -25,7 +26,11 @@ ALLOWED_ORIGINS = os.environ.get(
     "ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080"
 ).split(",")
 
-# The cnn-deploy service (src/cnn-deploy), set in the root docker-compose.yml
+# Which fish identifier /predict uses: "zero-shot" (src/zero-shot-deploy: BioCLIP 2, ~1,970 species,
+# weighed by the location) or "cnn" (src/cnn-deploy: the trained CNN, 26 classes), set in the root
+# docker-compose.yml
+CLASSIFIER = os.environ.get("CLASSIFIER", "zero-shot")
+ZERO_SHOT_DEPLOY_URL = os.environ.get("ZERO_SHOT_DEPLOY_URL", "http://zero-shot-deploy:8002")
 CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
 
 # The location-service (src/location-service), set in the root docker-compose.yml
@@ -42,9 +47,27 @@ app.add_middleware(
 
 
 # Request and response shapes
-class Prediction(BaseModel):
+class Guess(BaseModel):
     species: str
+    common_name: str | None = None
+    scientific_name: str | None = None
     confidence: float
+    tier: str | None = None
+
+
+class Prediction(BaseModel):
+    """species and confidence come from either classifier; the rest only from zero-shot-deploy
+    (left out of the response for the CNN)."""
+    species: str                          # a class key, e.g. "dolphin" (zero-shot) or "mahi_mahi" (CNN)
+    confidence: float
+    common_name: str | None = None        # "dolphin" is mahi-mahi's regulation name; see scientific_name
+    scientific_name: str | None = None
+    # False below the confidence cutoff (0.7) or for non_fish: don't name the species, show top_k
+    confirmed: bool | None = None
+    rag_keys: list[str] | None = None     # what llm-rag searches for ("scup", "porgies"); [] if no rules
+    tier: str | None = None               # home / nearby / elsewhere in the given jurisdiction
+    top_k: list[Guess] | None = None
+    model: str | None = None
 
 
 class ChatTurn(BaseModel):
@@ -63,9 +86,10 @@ class Location(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str | None = None   # None: first answer after a photo (no question typed)
-    species: str | None = None   # species identified from the photo, if any
+    species: str | None = None   # species identified from the photo, if any (its display name)
     history: list[ChatTurn] = []
     location: Location | None = None   # confirmed location of the catch, if any
+    rag_keys: list[str] = []     # the species' keys for llm-rag (from /predict), if any
 
 
 class Source(BaseModel):
@@ -85,31 +109,38 @@ def health():
     return {"status": "ok"}
 
 
-@app.post("/predict", response_model=Prediction)
-async def predict(file: UploadFile = File(...)):
+@app.post("/predict", response_model=Prediction, response_model_exclude_none=True)
+async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(None)):
+    """jurisdiction: the confirmed location (a state or "Federal - <region>"; leave it out, or send
+    "none", when unknown or outside US waters). zero-shot-deploy favours the species found there."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")
     image = await file.read()
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
 
-    # Forward the photo to cnn-deploy, which runs the trained CNN
+    if CLASSIFIER == "cnn":
+        url, params = f"{CNN_DEPLOY_URL}/predict", {}       # the CNN doesn't use the location
+    else:
+        url = f"{ZERO_SHOT_DEPLOY_URL}/predict"
+        params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{CNN_DEPLOY_URL}/predict",
-                files={"file": (file.filename, image, file.content_type)},
-            )
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(url, params=params,
+                                         files={"file": (file.filename, image, file.content_type)})
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
     if response.status_code == 400:
-        # cnn-deploy couldn't decode the image
+        # The image couldn't be decoded, or zero-shot-deploy doesn't know the jurisdiction
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="The fish identifier returned an error")
 
-    # cnn-deploy also returns top_k and model; response_model keeps species + confidence
-    return response.json()
+    # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
+    result = response.json()
+    if CLASSIFIER == "cnn":
+        return {"species": result["species"], "confidence": result["confidence"]}
+    return result
 
 
 def describe(location: Location | None) -> str:

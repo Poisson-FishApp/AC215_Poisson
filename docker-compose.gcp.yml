@@ -80,3 +80,14 @@ services:
     pipeline-cnn-training:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
+    pipeline-zero-shot:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+        deploy:
+            resources:
+                reservations:
+                    devices:
+                        - driver: nvidia
+                          count: all
+                          capabilities: [gpu]

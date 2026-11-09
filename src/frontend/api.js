@@ -16,17 +16,25 @@ const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Identify the fish in a photo (future: CNN species classifier).
+ * Identify the fish in a photo: BioCLIP 2 (zero-shot-deploy), favouring the species found where it
+ * was caught; or the CNN (cnn-deploy), which only returns species and confidence.
  * @param {File} imageFile
- * @returns {Promise<{species: string, confidence: number}>}
+ * @param {object|null} location  the confirmed LocationContext, if any
+ * @returns {Promise<{species: string, confidence: number, common_name?: string, scientific_name?: string,
+ *   confirmed?: boolean, rag_keys?: string[], tier?: string,
+ *   top_k?: Array<{species: string, common_name: string, scientific_name: string, confidence: number}>}>}
+ *   confirmed false: not sure enough to name the species; show top_k as guesses instead.
  */
-async function identifyFish(imageFile) {
+async function identifyFish(imageFile, location = null) {
     if (USE_PLACEHOLDERS) {
         await delay(1200);
-        return { species: 'Largemouth bass', confidence: 0.92 };
+        return { species: 'largemouth_bass', common_name: 'largemouth bass', scientific_name: 'Micropterus salmoides',
+                 confidence: 0.92, confirmed: true, rag_keys: ['largemouth_bass'], top_k: [] };
     }
     const form = new FormData();
     form.append('file', imageFile);
+    // The classifier favours the species found there; none (outside US waters): no preference
+    if (location && location.kind !== 'none') form.append('jurisdiction', location.jurisdiction);
     const response = await fetch(`${API_BASE_URL}/predict`, { method: 'POST', body: form });
     if (!response.ok) throw new Error(`Identify failed: ${response.status}`);
     return response.json();
@@ -35,11 +43,12 @@ async function identifyFish(imageFile) {
 /**
  * Ask a question about fishing regulations (future: llm-rag chat).
  * @param {{message: string, species: string|null, history: Array<{role: string, text: string}>,
- *          location: object|null}} request  location: the confirmed LocationContext, if any
+ *          location: object|null, ragKeys: string[]}} request  location: the confirmed LocationContext,
+ *          if any; ragKeys: the species' keys for the regulations search (from identifyFish)
  * @returns {Promise<{answer: string, sources: Array<{state: string, title: string, section: string, link: string}>}>}
  *   The answer cites sources as [1], [2], ... matching the order of `sources`.
  */
-async function sendChatMessage({ message, species, history, location }) {
+async function sendChatMessage({ message, species, history, location, ragKeys = [] }) {
     if (USE_PLACEHOLDERS) {
         await delay(1000);
         return placeholderAnswer(message, species);
@@ -52,7 +61,7 @@ async function sendChatMessage({ message, species, history, location }) {
     const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, species, history, location: where }),
+        body: JSON.stringify({ message, species, history, location: where, rag_keys: ragKeys }),
     });
     if (!response.ok) throw new Error(`Chat failed: ${response.status}`);
     return response.json();

@@ -12,7 +12,8 @@ const chatText = document.getElementById('chat-text');
 const sendButton = document.getElementById('send-button');
 
 // Conversation state
-let species = null;        // species identified from the photo, if any
+let species = null;        // species identified from the photo, if any (its display name)
+let ragKeys = [];          // that species' keys for the regulations search
 let history = [];          // [{role: 'user' | 'bot', text}], sent with each question
 let conversationId = 0;    // bumped on "back", so late replies from an old chat are dropped
 let place = null;          // confirmed location of the catch (a LocationContext), sent with each question
@@ -22,6 +23,7 @@ let photo = null;          // the photo, to identify again if the location chang
 function showStart() {
     conversationId++;
     species = null;
+    ragKeys = [];
     history = [];
     place = null;
     photo = null;
@@ -118,7 +120,7 @@ async function ask(message) {
     setBusy(true);
     const typing = showTyping();
     try {
-        const reply = await sendChatMessage({ message, species, history, location: place });
+        const reply = await sendChatMessage({ message, species, history, location: place, ragKeys });
         if (id !== conversationId) return;
         addBotMessage(reply.answer, reply.sources);
     } catch (error) {
@@ -131,15 +133,43 @@ async function ask(message) {
     }
 }
 
+// "mahi_mahi" or {common_name: "dolphin", scientific_name: "Coryphaena hippurus"} -> "Dolphin (Coryphaena hippurus)"
+function speciesName(guess) {
+    const common = (guess.common_name || guess.species || '').replace(/_/g, ' ');
+    const name = common.charAt(0).toUpperCase() + common.slice(1);
+    return guess.scientific_name ? `${name} (${guess.scientific_name})` : name;
+}
+
+// Not sure enough to name the species: say so, with the classifier's top guesses
+function showGuesses(result) {
+    if (result.species === 'non_fish') {
+        addBotMessage("I can't find a fish in this photo. Try another photo of the fish, or ask me a question.");
+        return;
+    }
+    const guesses = (result.top_k || []).filter((guess) => guess.species !== 'non_fish');
+    const list = guesses.map((guess) => `• ${speciesName(guess)}: ${Math.round(guess.confidence * 100)}%`).join('\n');
+    addBotMessage("I can't confirm the species from this photo." +
+        (list ? ` It might be:\n${list}\n\n` : ' ') +
+        'Ask me about one of them, or try a closer photo of the fish.');
+}
+
 // Identify the fish in the photo, then the first answer: species and its regulations
 async function identifyAndAnswer(file) {
     const id = conversationId;
     setBusy(true);
+    species = null;
+    ragKeys = [];
     const typing = showTyping('Identifying your fish...');
     try {
-        const result = await identifyFish(file);
+        const result = await identifyFish(file, place);
         if (id !== conversationId) return;
-        species = result.species;
+        if (result.confirmed === false) {
+            showGuesses(result);
+            setBusy(false);
+            return;
+        }
+        species = speciesName(result);
+        ragKeys = result.rag_keys || [];
     } catch (error) {
         if (id !== conversationId) return;
         console.error(error);

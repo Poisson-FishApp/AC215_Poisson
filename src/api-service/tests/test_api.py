@@ -2,6 +2,7 @@
 import httpx
 from fastapi.testclient import TestClient
 
+from api import main
 from api.main import app
 
 client = TestClient(app)
@@ -13,9 +14,74 @@ def test_health():
     assert response.json() == {"status": "ok"}
 
 
+ZERO_SHOT = {
+    "species": "dolphin", "common_name": "dolphin", "scientific_name": "Coryphaena hippurus",
+    "confidence": 0.82, "tier": "home", "confirmed": True, "rag_keys": ["dolphin"], "state": "Florida",
+    "top_k": [{"species": "dolphin", "common_name": "dolphin", "scientific_name": "Coryphaena hippurus",
+               "confidence": 0.82, "tier": "home"},
+              {"species": "cero", "common_name": "cero", "scientific_name": "Scomberomorus regalis",
+               "confidence": 0.07, "tier": "home"}],
+    "model": "release_test/bioclip-2@2957b32",
+}
+
+
+class FakeResponse:
+    def __init__(self, status_code, body):
+        self.status_code, self._body = status_code, body
+
+    def json(self):
+        return self._body
+
+
+def test_predict_zero_shot_sends_the_jurisdiction(monkeypatch):
+    sent = {}
+
+    async def fake_post(self, url, **kwargs):
+        sent.update(url=url, **kwargs)
+        return FakeResponse(200, ZERO_SHOT)
+
+    monkeypatch.setattr(main, "CLASSIFIER", "zero-shot")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post("/predict", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")},
+                           data={"jurisdiction": "Federal - Gulf"})
+    assert response.status_code == 200
+    body = response.json()
+    assert sent["url"].endswith(":8002/predict") and sent["params"] == {"state": "Federal - Gulf"}
+    assert (body["species"], body["confirmed"], body["rag_keys"]) == ("dolphin", True, ["dolphin"])
+    assert body["top_k"][1]["common_name"] == "cero"
+
+
+def test_predict_zero_shot_without_location(monkeypatch):
+    sent = {}
+
+    async def fake_post(self, url, **kwargs):
+        sent.update(**kwargs)
+        return FakeResponse(200, {**ZERO_SHOT, "confirmed": False, "tier": None})
+
+    monkeypatch.setattr(main, "CLASSIFIER", "zero-shot")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    for data in ({}, {"jurisdiction": "none"}):     # unknown, or outside US waters: no location prior
+        response = client.post("/predict", files={"file": ("fish.jpg", b"x", "image/jpeg")}, data=data)
+        assert response.status_code == 200 and sent["params"] == {}
+        assert response.json()["confirmed"] is False
+
+
+def test_predict_zero_shot_unknown_jurisdiction(monkeypatch):
+    async def fake_post(self, url, **kwargs):
+        return FakeResponse(400, {"detail": "Unknown state 'Atlantis'"})
+
+    monkeypatch.setattr(main, "CLASSIFIER", "zero-shot")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post("/predict", files={"file": ("fish.jpg", b"x", "image/jpeg")},
+                           data={"jurisdiction": "Atlantis"})
+    assert response.status_code == 400 and "Atlantis" in response.json()["detail"]
+
+
 def test_predict_returns_species_and_confidence(monkeypatch):
-    # /predict forwards the photo to cnn-deploy; stand in for it so the test
+    # With CLASSIFIER=cnn, /predict forwards the photo to cnn-deploy; stand in for it so the test
     # needs no running model server
+    monkeypatch.setattr(main, "CLASSIFIER", "cnn")
+
     class FakeCnnResponse:
         status_code = 200
 
@@ -29,22 +95,25 @@ def test_predict_returns_species_and_confidence(monkeypatch):
         return FakeCnnResponse()
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
-    response = client.post("/predict", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")})
+    response = client.post("/predict", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")},
+                           data={"jurisdiction": "Florida"})
     assert response.status_code == 200
     body = response.json()
     assert body["species"] == "mahi_mahi"
     assert 0 <= body["confidence"] <= 1
-    # extra cnn-deploy fields (top_k, model) are filtered out by the response model
+    # extra cnn-deploy fields (top_k, model) are filtered out, and zero-shot's are left out
     assert set(body) == {"species", "confidence"}
 
 
-def test_predict_503_when_cnn_deploy_is_down(monkeypatch):
+def test_predict_503_when_the_identifier_is_down(monkeypatch):
     async def fake_post(self, url, **kwargs):
-        raise httpx.ConnectError("cnn-deploy is down")
+        raise httpx.ConnectError("the identifier is down")
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
-    response = client.post("/predict", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")})
-    assert response.status_code == 503
+    for classifier in ("zero-shot", "cnn"):
+        monkeypatch.setattr(main, "CLASSIFIER", classifier)
+        response = client.post("/predict", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")})
+        assert response.status_code == 503
 
 
 def test_predict_rejects_non_images():
@@ -95,14 +164,6 @@ def test_chat_rejects_unknown_location_kind():
 
 
 # /locate*: forwarded to location-service; stand in for it so the tests need no running service
-class FakeLocationResponse:
-    def __init__(self, status_code, body):
-        self.status_code, self._body = status_code, body
-
-    def json(self):
-        return self._body
-
-
 LOCATION = {"found": True, "jurisdiction": "Florida", "kind": "state", "nearest_state": "Florida",
             "label": "Florida", "latitude": 27.95, "longitude": -82.46, "accuracy_m": 50.0, "alternatives": [],
             "catch_date": "2026-11-08", "date_source": "photo", "photo_taken_at": "2026-11-08T07:15:00",
@@ -114,7 +175,7 @@ def test_locate_photo_passes_location_through(monkeypatch):
 
     async def fake_post(self, url, **kwargs):
         sent.update(url=url, **kwargs)
-        return FakeLocationResponse(200, LOCATION)
+        return FakeResponse(200, LOCATION)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     response = client.post("/locate/photo", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")},
@@ -127,8 +188,8 @@ def test_locate_photo_passes_location_through(monkeypatch):
 def test_locate_forwards_json_and_errors(monkeypatch):
     async def fake_post(self, url, **kwargs):
         if kwargs["json"].get("jurisdiction") == "Atlantis":
-            return FakeLocationResponse(400, {"detail": "Unknown jurisdiction 'Atlantis'"})
-        return FakeLocationResponse(200, {**LOCATION, "source": "device", "needs_confirmation": True})
+            return FakeResponse(400, {"detail": "Unknown jurisdiction 'Atlantis'"})
+        return FakeResponse(200, {**LOCATION, "source": "device", "needs_confirmation": True})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     ok = client.post("/locate", json={"latitude": 27.95, "longitude": -82.46, "accuracy_m": 20})
@@ -141,7 +202,7 @@ def test_jurisdictions(monkeypatch):
     choices = {"states": ["Alabama"], "federal": ["Federal - Gulf"], "outside": "Outside US waters"}
 
     async def fake_get(self, url, **kwargs):
-        return FakeLocationResponse(200, choices)
+        return FakeResponse(200, choices)
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     assert client.get("/jurisdictions").json() == choices

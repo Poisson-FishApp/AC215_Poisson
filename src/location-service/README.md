@@ -116,7 +116,7 @@ curl -F "file=@../test_img.jpeg" -F "client_date=2026-11-09" localhost:8003/loca
 curl -H "Content-Type: application/json" -d '{"latitude": 27.98, "longitude": -83.6, "accuracy_m": 30}' localhost:8003/locate
 ```
 
-With `zero-shot-deploy` too: `docker compose --profile zero-shot up --build`. Keep their `MODEL_RELEASE` the same (both default to the newest release).
+`zero-shot-deploy` starts with the app too. Both read `MODEL_RELEASE` from `ZERO_SHOT_RELEASE` (default `latest`), so they always use the same release.
 
 On the GCP VM, stack `docker-compose.gcp.yml` (it uses the VM's service account instead of the key file):
 

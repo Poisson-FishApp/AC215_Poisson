@@ -2,7 +2,7 @@
 
 Serves the zero-shot classifier built by [`zero-shot`](../zero-shot/README.md): BioCLIP 2 choosing between about 1,960 classes, weighed by the angler's state. It pulls a release from the bucket, takes an image (and optionally a state), and returns the predicted species, its confidence, whether it's confident enough to name, and the keys the regulations search (`llm-rag`) needs.
 
-It mirrors [`cnn-deploy`](../cnn-deploy/README.md) and runs **on its own for now**: `api-service` still forwards photos to `cnn-deploy`. Its response keeps `species` and `confidence`, the two fields `api-service` reads, so it could be swapped in later.
+It mirrors [`cnn-deploy`](../cnn-deploy/README.md) and is **the app's fish identifier**: `api-service`'s `POST /predict` forwards the photo here with the confirmed jurisdiction (unless `CLASSIFIER=cnn`). `location-service` loads the same release's boundaries.
 
 ```
 image (+ state)  ──▶  zero-shot-deploy :8002/predict  ──▶  species, confidence, confirmed, tier, rag_keys, top_k
@@ -64,10 +64,11 @@ image (+ state)  ──▶  zero-shot-deploy :8002/predict  ──▶  species, 
 
 ## 2. Running With Docker Compose
 
-The root [`docker-compose.yml`](../../docker-compose.yml) has this server as the `zero-shot-deploy` service, in the `zero-shot` profile, so `docker compose up` (the app) doesn't start it. From the repo root (`Poisson/`):
+The root [`docker-compose.yml`](../../docker-compose.yml) runs this server as the `zero-shot-deploy` service, part of the app. From the repo root (`Poisson/`):
 
 ```bash
-docker compose --profile zero-shot up --build zero-shot-deploy
+docker compose up --build                     # the whole app, this service included
+docker compose up --build zero-shot-deploy    # or just this service
 ```
 
 The first start downloads the weights (1.7 GB) into the `zero-shot-cache` volume; later starts only load them. `curl localhost:8002/health` answers once the model is loaded. To clear the cache: `docker volume rm poisson_zero-shot-cache`.
@@ -75,7 +76,7 @@ The first start downloads the weights (1.7 GB) into the `zero-shot-cache` volume
 **On the GCP VM**, stack `docker-compose.gcp.yml` to use the VM's credentials and its NVIDIA GPUs:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gcp.yml --profile zero-shot up -d --build zero-shot-deploy
+docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
 ```
 
 The image has PyTorch with CUDA 13; the VM needs the NVIDIA driver (>= 580) and the NVIDIA Container Toolkit, which GCP's Deep Learning VM images include. `GET /health` reports the device (`cuda`, or `cpu` on a Mac, where Docker has no GPU).

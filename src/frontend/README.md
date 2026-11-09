@@ -2,7 +2,7 @@
 
 The Poisson web app: plain HTML, CSS and JavaScript, no build step. Adapted from https://github.com/dlops-io/cheese-app-v1/tree/main/src/frontend-simple
 
-Talks to the API service in `src/api-service`. Photo identification goes through to the CNN, and the location of the catch to `src/location-service`. **Chat answers are still placeholders** until the RAG pipeline is connected to the API.
+Talks to the API service in `src/api-service`. Photo identification goes through to the zero-shot identifier (`src/zero-shot-deploy`, or the CNN with `CLASSIFIER=cnn`), and the location of the catch to `src/location-service`. **Chat answers are still placeholders** until the RAG pipeline is connected to the API.
 
 ## Run it
 
@@ -34,7 +34,11 @@ Without Docker, any static file server works, e.g. `python -m http.server 8080` 
        It identifies the fish once the location is settled.
      - **Changing the location afterwards** identifies the fish again and gives a new first answer (the classifier favours the species found there).
      - **Old photos:** the date comes from the photo if it has one, and a photo older than a month gets a note that today's rules are shown.
-   - Then "Identifying your fish...", then a first answer with the species and its regulations for that location. If identification fails (e.g. the CNN server is still loading), it says so and you can still ask questions. If the location service is down, the app goes straight to the list or carries on without a location.
+   - Then "Identifying your fish..." (sending the confirmed location, so the identifier favours the species found there), and then:
+     - **Confident** (at least 70%): a first answer with the species, shown by common and scientific name (e.g. "Dolphin (Coryphaena hippurus)": "dolphin" is mahi-mahi's name in the regulations), and its regulations for that location.
+     - **Not confident** (`confirmed` false): "I can't confirm the species from this photo. It might be:" with the top guesses and their percentages, and no regulations. You can ask about one of them, or try a closer photo of the fish.
+     - **No fish found:** it says so.
+   - **If something is down:** if identification fails (e.g. the identifier is still loading), it says so and you can still ask questions. If the location service is down, the app goes straight to the list or carries on without a location.
    - After skipping: a welcome message, with a **📍 Set location** button.
    - **"Use my current location" only appears on `https://` pages or `localhost`:** browsers don't share the device's location with plain `http://` pages, such as a VM's IP address. There the list is offered instead, and photo GPS still works.
    - Either way, you can keep asking questions. Answers show a numbered **Sources** list with links, matching the `[1]` citations in the answer.
@@ -57,8 +61,8 @@ Everything backend-related is in `api.js`, behind these functions:
 
 | Function | API endpoint (`src/api-service`) | Request | Response |
 |---|---|---|---|
-| `identifyFish(file)` | `POST /predict` (image as form data, field `file`) | the photo | `{species, confidence}` |
-| `sendChatMessage({message, species, history, location})` | `POST /chat` (JSON) | the question (`null` for the first answer after a photo), the identified species, the conversation so far, and the confirmed location (`jurisdiction`, `kind`, `nearest_state`, `catch_date`) | `{answer, sources: [{state, title, section, link}]}` |
+| `identifyFish(file, location)` | `POST /predict` (form data: `file`, and `jurisdiction` unless the location is unknown or outside US waters) | the photo and the confirmed location | `{species, confidence, common_name, scientific_name, confirmed, rag_keys, tier, top_k}` (only `{species, confidence}` with the CNN, which counts as confirmed) |
+| `sendChatMessage({message, species, history, location, ragKeys})` | `POST /chat` (JSON) | the question (`null` for the first answer after a photo), the identified species (its display name), the conversation so far, the confirmed location (`jurisdiction`, `kind`, `nearest_state`, `catch_date`), and the species' `rag_keys` for the regulations search | `{answer, sources: [{state, title, section, link}]}` |
 | `locatePhoto(file)` | `POST /locate/photo` | the **original** photo (resizing it would drop its GPS) and the device's date | a `LocationContext` |
 | `locate(request)` | `POST /locate` (JSON) | the device's GPS (`latitude`, `longitude`, `accuracy_m`) or a choice (`jurisdiction`, `nearest_state`), and optionally `catch_date`, `photo_taken_at` | a `LocationContext` |
 | `getJurisdictions()` | `GET /jurisdictions` | | `{states, federal, outside}` for the list |

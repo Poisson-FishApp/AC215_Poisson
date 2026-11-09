@@ -16,8 +16,9 @@ log() { echo "[$(date -u '+%Y-%m-%d %H:%M:%S UTC')] $*" | tee -a "$LOG"; }
 
 log "Pipeline check: sending sample input through $API"
 
-# cnn-deploy downloads the newest model at startup; wait until the API can reach it
-log "Waiting for the API and the CNN server to be ready"
+# The fish identifier (zero-shot-deploy, or cnn-deploy with CLASSIFIER=cnn) downloads its model at
+# startup; wait until the API can reach it
+log "Waiting for the API and the fish identifier to be ready"
 i=0
 until curl -sf -o /dev/null -F "file=@$IMAGE;type=image/jpeg" "$API/predict"; do
     i=$((i + 1))
@@ -29,16 +30,18 @@ until curl -sf -o /dev/null -F "file=@$IMAGE;type=image/jpeg" "$API/predict"; do
 done
 log "Ready after $((i * 5)) s"
 
-# 1. Photo -> species (api-service -> cnn-deploy -> trained CNN)
-log "POST /predict with $(basename "$IMAGE") (true species: mahi_mahi)"
-curl -sf -F "file=@$IMAGE;type=image/jpeg" "$API/predict" > "$OUT/predict.json"
+# 1. Photo + where it was caught -> species (api-service -> zero-shot-deploy, BioCLIP 2; or the CNN)
+JURISDICTION="Federal - Gulf"
+log "POST /predict with $(basename "$IMAGE") caught in '$JURISDICTION' (true species: mahi-mahi, Coryphaena hippurus)"
+curl -sf -F "file=@$IMAGE;type=image/jpeg" -F "jurisdiction=$JURISDICTION" "$API/predict" > "$OUT/predict.json"
 log "Response: $(cat "$OUT/predict.json")"
-SPECIES=$(sed -n 's/.*"species":"\([^"]*\)".*/\1/p' "$OUT/predict.json")
+# The first "species" in the response is the prediction (zero-shot's top_k lists more after it)
+SPECIES=$(grep -o '"species":"[^"]*"' "$OUT/predict.json" | head -n 1 | cut -d '"' -f 4)
 
-# 2. First chat answer after the photo (message null, species from step 1)
+# 2. First chat answer after the photo (message null, species from step 1, the location)
 log "POST /chat (first answer for species '$SPECIES')"
 curl -sf -H "Content-Type: application/json" \
-    -d "{\"message\": null, \"species\": \"$SPECIES\", \"history\": []}" \
+    -d "{\"message\": null, \"species\": \"$SPECIES\", \"history\": [], \"location\": {\"jurisdiction\": \"$JURISDICTION\", \"kind\": \"federal\", \"nearest_state\": \"Florida\"}}" \
     "$API/chat" > "$OUT/chat_first.json"
 log "Response: $(cat "$OUT/chat_first.json")"
 
