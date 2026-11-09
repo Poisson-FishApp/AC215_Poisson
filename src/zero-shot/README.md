@@ -1,15 +1,20 @@
 # Zero-Shot Fish Classification (BioCLIP 2)
 
-Classifies fish photos with [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) by comparing the image with a text description of each class ("a photo of Micropterus salmoides (largemouth bass)."). No training: the classes are the rows of `classes.csv`.
+Classifies fish photos with [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) by comparing the image with a text description of each class ("a photo of Sciaenops ocellatus."). No training: the classes are the rows of `classes.csv`.
 
 Runs locally with uv (on the Mac's GPU if available). The first run downloads the model (~1.7 GB) from Hugging Face.
 
-## Classes: the RAG's species
+## Classes: the RAG's species and the species anglers catch
 
-`classes.csv` holds the species the RAG knows about (llm-rag's `species.csv`), keyed by the same `class_key`, so a prediction goes straight to the regulations search. It is built from a species list pinned to a DVC tag, so rebuilding the RAG doesn't change the classifier. From the repo root:
+`classes.csv` (about 1,960 classes) is built in two steps, so a region's accuracy doesn't depend on how many regulation documents it has:
+
+1. **The RAG's species** (`build_classes.py` → `rag_classes.csv`, `rag_groups.csv`): the species llm-rag's documents mention, keyed by the same `class_key`, so a prediction goes straight to the regulations search.
+2. **The species GBIF records near anglers** (`gbif_pools.py` → `classes.csv`): fish, crabs, shrimp, lobsters, crayfish, squid and octopus recorded in each state and its waters since 2000, filtered to what an angler might photograph, plus every class from step 1. Each class gets the states where it is **home** and **nearby**, which `bioclip2.py --state` uses.
+
+**Step 1.** The species list is pinned to a DVC tag, so rebuilding the RAG doesn't change the classifier. From the repo root:
 
 ```bash
-dvc get . src/llm-rag/species/species.csv --rev species_v1 -o src/zero-shot/species/species_v1.csv
+dvc get . src/llm-rag/species/species.csv --rev species_v1.1 -o src/zero-shot/species/species_v1.1.csv
 ```
 
 then from `src/zero-shot`:
@@ -18,11 +23,34 @@ then from `src/zero-shot`:
 uv run python build_classes.py                 # or: build_classes.py species/species_v2.csv
 ```
 
-- Every species is a class, described to the model by its scientific name alone ("a photo of Sciaenops ocellatus."), plus `non_fish`. On the iNaturalist test photos with all classes offered, that scored 74.4% against 70.1% for "Scientific name (common name)" and 69.0% for the common name alone: the regulations' names can mislead the model ("rockfish" for striped bass, "dolphin" for mahi-mahi). The common name stays in `classes.csv` for display.
-- A group a state regulates as one (a genus, family or order, such as `porgies`) is a class only if no species in the list belongs to it (`octopus`, `tilapia`). Otherwise its species would compete with it for the same photos.
+- Every species is a class, described to the model by its scientific name alone, plus `non_fish`. On the iNaturalist test photos with all classes offered, that scored 74.4% against 70.1% for "Scientific name (common name)" and 69.0% for the common name alone: the regulations' names can mislead the model ("rockfish" for striped bass, "dolphin" for mahi-mahi). The common name stays in the table for display.
+- A group a state regulates as one (a genus, family or order, such as `porgies`) is a class only if no species in the list belongs to it. Otherwise its species would compete with it for the same photos. `rag_groups.csv` lists every group.
 - `rag_keys` is the class plus the groups it belongs to (`scup|porgies`), so a scup photo also finds Alabama's porgy rule. Group membership comes from ITIS, cached in `species/itis_lineage.json`.
-- `states` is where the class or one of its groups is regulated or listed as invasive (scup counts in Alabama through `porgies`). With the angler's state, [regions.csv](regions.csv) sorts the classes into tiers (`regions.py`): **home** (the state and the federal lists that apply there), **nearby** (states sharing a coast or border) and **elsewhere**. `build_classes.py` prints how many classes each state gets in each tier. Edit `regions.csv` when documents for a new state or federal region arrive; states not in it get no location prior.
-- Commit `classes.csv`, `regions.csv` and `regions.py`; `species/` is not in git.
+- `states` is where the class or one of its groups is regulated or listed as invasive (scup counts in Alabama through `porgies`).
+
+**Step 2.** Needs a GBIF account (`../../../secrets/gbif.txt`: username, then password) and some local files (all in `.gitignore`):
+
+| Folder | What | How |
+|---|---|---|
+| `geo/` | Census state outlines (`cb_2018_us_state_500k.zip`), Natural Earth 10m land and lakes | Downloaded by hand; `coastal_regions.py` then writes `geo/state_waters.json`, each state's sea, sounds and Great Lakes (`--preview all` draws them) |
+| `fishbase/` | FishBase `species.parquet` (v25.04, Hugging Face `cboettig/fishbase`) | Downloaded by hand: lengths, bait use, fresh water, common names |
+| `gbif/` | One species list per state, with record counts | `gbif_species.py run` (requests, waits and saves; can be left overnight) |
+
+```bash
+uv run python coastal_regions.py               # once
+uv run python gbif_species.py run              # after changing the request (gbif_species.py) or the waters
+uv run python gbif_pools.py                    # after build_classes.py, or after editing the rules
+```
+
+`gbif_pools.py`'s docstring has the rules. In short:
+- A species is in a state's **pool** if it is regulated there, is a sizeable fish in a regulated family (at least 5 records), is common there, is a baitfish or sunfish, or is a harvested crab, shrimp, lobster, crayfish, squid or octopus.
+- States without a sea coast (Pennsylvania included) keep only freshwater species.
+- **home** is the state's pool and its federal lists. **nearby** is the pools of bordering states and of the nearby states in `regions.csv`. DC takes Maryland and Virginia as home.
+- The editable lists are `gbif_families.csv` (bait and shellfish families) and `gbif_synonyms.csv`. The latter holds GBIF names that are really one of our classes (*Micropterus nigricans* is largemouth bass); renames GBIF itself lists as synonyms are merged automatically.
+- A new species is keyed by its FishBase common name (`pinfish`) or else its scientific name. Its `rag_keys` are the RAG groups it belongs to (pinfish → `porgies`), or none, in which case the app answers "cannot confirm": there is no regulation for it.
+- Bivalves and snails are left out.
+
+Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_families.csv` and `gbif_synonyms.csv`; `species/`, `geo/`, `fishbase/` and `gbif/` are not in git.
 
 ## Classify one photo
 
@@ -31,7 +59,7 @@ uv run python bioclip2.py path/to/fish.jpg --top-k 3
 uv run python bioclip2.py path/to/fish.jpg --top-k 3 --state Texas
 ```
 
-With `--state`, each class's probability is multiplied by its tier's weight (home 1, nearby 0.5, elsewhere 0.2 by default, chosen with `evaluate.py --simulate-states` below; `--nearby-weight`, `--elsewhere-weight`) and renormalised. Nothing is removed, so a clear photo of a rare visitor can still win; when the top answer isn't regulated in the state, the output says so and lists where it is. The tier is printed next to each answer. A state not in `regions.csv` gets no location prior, with a message. The location will later come from a separate service; it only needs to pass the state's name.
+With `--state` (any of the 50 states or "District of Columbia"), each class's probability is multiplied by its tier's weight (home 1, nearby 0.5, elsewhere 0.2 by default, chosen with `evaluate.py --simulate-states` below; `--nearby-weight`, `--elsewhere-weight`) and renormalised. Nothing is removed, so a clear photo of a rare visitor can still win; when the top answer isn't home in the state, the output says where it usually is and where it's regulated. The tier is printed next to each answer. An unknown state gets no location prior, with a message. The location will later come from a separate service; it only needs to pass the state's name.
 
 It prints the top classes and the top answer's RAG species, for the regulations chat (from `src/llm-rag`, in its container):
 
@@ -82,10 +110,12 @@ uv run python evaluate.py data/combined_latest_test --source inaturalist   # -> 
 
 Compare with the CNN's `accuracy` in `MobileNetV2_finetuning_model_metrics.json` of a run trained on the same dataset version (`gs://poisson-app/models/<experiment>/`; `data_details.json` there gives the split sizes).
 
-**With the app's classes.** `--classes all` offers all of `classes.csv` (~580 classes). Each dataset label is matched to a class by key, or else by scientific name (`mahi_mahi` is the class `dolphin`, *Coryphaena hippurus*); images of species that aren't classes (European species, `shark`) are left out and listed:
+**With the app's classes.** `--classes all` offers all of `classes.csv` (~1,960 classes). Each dataset label is matched to a class by key, or else by scientific name (`mahi_mahi` is the class `dolphin`, *Coryphaena hippurus*); images of species that aren't classes (European species, `shark`) are left out and listed:
 
 ```bash
 uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all   # -> results/combined_latest_test_inaturalist_all_classes/
 ```
 
-**Location weights.** `--simulate-states` (with `--classes all`) scores the tier weights of `bioclip2.py --state` for a grid of nearby/elsewhere weights, written to `location_simulation.csv`. The photos have no location, so each photo is placed in turn in every state of `regions.csv` and the results are split by its species' tier there: **home** (the normal case), **nearby** (a fish from the next state over) and **elsewhere** (a rare visitor, or a species missing from that state's documents). A stronger penalty helps the first and costs the last; the `right` column at the 70% cutoff shows how many of the app's confident answers would be wrong. Rerun it after rebuilding `classes.csv` or editing `regions.csv` (seconds, from the feature cache).
+**Location weights.** `--simulate-states` (with `--classes all`) scores the tier weights of `bioclip2.py --state` for a grid of nearby/elsewhere weights, written to `location_simulation.csv`. The photos have no location, so each photo is placed in turn in every state and the results are split by its species' tier there: **home** (the normal case), **nearby** (a fish from the next state over) and **elsewhere** (a rare visitor, or a species GBIF rarely records there). A stronger penalty helps the first and costs the last; the `right` column at the 70% cutoff shows how many of the app's confident answers would be wrong. Rerun it after rebuilding `classes.csv` (seconds, from the feature cache).
+
+The test photos only cover species that were classes before GBIF's were added, so this can't show what the new species gain (being named at all); it only shows what their look-alikes cost.

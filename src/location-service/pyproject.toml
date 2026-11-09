@@ -1,0 +1,21 @@
+[project]
+name = "location-service"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "amanjon", email = "amanjon@hsph.harvard.edu" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.162.2",
+    "requests>=2.34.2",
+    "typing>=3.10.0.0",
+]
+
+[project.scripts]
+location-service = "location_service:main"
+
+[build-system]
+requires = ["uv_build>=0.12.12,<0.13.0"]
+build-backend = "uv_build"

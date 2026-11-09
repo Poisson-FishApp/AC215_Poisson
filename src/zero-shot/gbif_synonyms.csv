@@ -1,0 +1,4 @@
+gbif_name,class_key,note
+Micropterus nigricans,largemouth_bass,newer name for largemouth bass; GBIF lists both names as accepted species
+Salmo letnica,brown_trout,"GBIF's taxonomy files some brown trout under the Lake Ohrid trout (157 records in Minnesota, where it doesn't live)"
+Cyprinus rubrofuscus,common_carp,GBIF's taxonomy files some common carp (Amur carp and koi) under this name; recorded in 47 states

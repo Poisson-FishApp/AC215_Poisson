@@ -1,9 +1,12 @@
 #!/usr/bin/env python
-"""Build classes.csv, the classes BioCLIP 2 chooses between, from llm-rag's species list.
+"""Build rag_classes.csv, the classes the RAG knows about, from llm-rag's species list.
+
+gbif_pools.py then adds the species GBIF records near anglers and writes classes.csv, the classes
+BioCLIP 2 chooses between, so run it after this.
 
 The species list is the one the RAG tags its chunks with, pinned to a DVC tag so that rebuilding the
 RAG doesn't change the classifier. From the repo root:
-    dvc get . src/llm-rag/species/species.csv --rev species_v1 -o src/zero-shot/species/species_v1.csv
+    dvc get . src/llm-rag/species/species.csv --rev species_v1.1 -o src/zero-shot/species/species_v1.1.csv
 
 Every species is a class. A group (a genus, family or order some state regulates as one, like
 porgies) is a class only if no species in the list belongs to it; otherwise its species would
@@ -12,11 +15,13 @@ belongs to, so a scup photo also finds Alabama's "porgies" rule:
     python cli.py --chat --species scup porgies
 
 A class's states are where it or one of its groups is regulated (or listed as invasive), so scup
-counts as regulated in Alabama. bioclip2.py --state uses them to favour the classes regulated near
-the angler (regions.py); the counts per state are printed at the end.
+counts as regulated in Alabama. gbif_pools.py makes each class home in those states.
+
+rag_groups.csv lists every group, kept as a class or not, so gbif_pools.py can give a new species
+the keys of the groups it belongs to (longspine porgy -> porgies).
 
 Usage:
-    uv run python build_classes.py [species/species_v1.csv]
+    uv run python build_classes.py [species/species_v1.1.csv]
 """
 
 # -- IMPORTS ----------------------------------------------
@@ -30,12 +35,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pandas as pd
 import requests
 
-from regions import TIERS, load_regions, split, tiers
+from regions import split
 
 # -- CONFIG -----------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_SPECIES_CSV = os.path.join(HERE, "species", "species_v1.csv")
-CLASSES_CSV = os.path.join(HERE, "classes.csv")
+DEFAULT_SPECIES_CSV = os.path.join(HERE, "species", "species_v1.1.csv")
+RAG_CLASSES_CSV = os.path.join(HERE, "rag_classes.csv")
+RAG_GROUPS_CSV = os.path.join(HERE, "rag_groups.csv")
 # ITIS lineages, cached so rebuilds make no calls
 LINEAGE_CACHE = os.path.join(HERE, "species", "itis_lineage.json")
 ITIS_URL = "https://www.itis.gov/ITISWebService/jsonservice"
@@ -127,25 +133,24 @@ def main():
         })
     rows.append(NON_FISH)
     classes = pd.DataFrame(rows, columns=COLUMNS)
-    classes.to_csv(CLASSES_CSV, index=False)
+    classes.to_csv(RAG_CLASSES_CSV, index=False)
+    group_rows = pd.DataFrame({
+        "class_key": groups["class_key"], "scientific_name": groups["scientific_name"], "rank": groups["rank"],
+        "states": ["|".join(sorted(states_of[key])) for key in groups["class_key"]],
+        "is_class": ["no" if key in has_species else "yes" for key in groups["class_key"]],
+    })
+    group_rows.to_csv(RAG_GROUPS_CSV, index=False)
 
     folded = sorted(set(groups["class_key"]) & has_species)
     kept = sorted(set(groups["class_key"]) - has_species)
-    print(f"Wrote {CLASSES_CSV}: {len(classes)} classes")
+    print(f"Wrote {RAG_CLASSES_CSV}: {len(classes)} classes, and {RAG_GROUPS_CSV}: {len(group_rows)} groups")
     print(f"  groups folded into their species ({len(folded)}): {', '.join(folded)}")
     print(f"  groups kept as classes, no member species ({len(kept)}): {', '.join(kept)}")
     print(f"  species that carry group keys: {sum('|' in k for k in classes['rag_keys'])}")
     no_states = classes[(classes["states"] == "") & (classes["class_key"] != NON_FISH["class_key"])]
     if not no_states.empty:
-        print(f"  classes regulated nowhere (always 'elsewhere'): {', '.join(no_states['class_key'])}")
-
-    # How many classes each state's angler gets in each tier
-    print("\nClasses per tier with --state (from regions.csv):")
-    print(f"  {'state':16s} " + " ".join(f"{tier:>9s}" for tier in TIERS))
-    regions = load_regions()
-    for state in regions:
-        counts = pd.Series(tiers(classes, state, regions)).value_counts()
-        print(f"  {state:16s} " + " ".join(f"{counts.get(tier, 0):9d}" for tier in TIERS))
+        print(f"  classes regulated nowhere (home only where GBIF records them): {', '.join(no_states['class_key'])}")
+    print("\nNext: uv run python gbif_pools.py (writes classes.csv)")
 
 
 if __name__ == "__main__":

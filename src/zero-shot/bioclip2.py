@@ -1,11 +1,12 @@
 #!/usr/bin/env python
 """Zero-shot fish species classification with BioCLIP 2.
 
-The classes are those in classes.csv (from build_classes.py): the species the RAG knows about, keyed
-by the same class_key. The top answer's rag_keys go to `python cli.py --chat --species ...`.
+The classes are those in classes.csv (from build_classes.py and gbif_pools.py): the species the RAG
+knows about, keyed by the same class_key, and the species GBIF records near anglers. The top
+answer's rag_keys go to `python cli.py --chat --species ...`.
 
-With --state, classes regulated far from the angler count for less (regions.py): home (the state and
-its federal lists) at full weight, nearby states' classes at --nearby-weight, the rest at
+With --state, classes unlikely in the angler's state count for less (regions.py): home (recorded or
+regulated in the state) at full weight, the neighbours' species at --nearby-weight, the rest at
 --elsewhere-weight. Nothing is removed, so a clear photo of a rare visitor can still win.
 
 Usage:
@@ -21,7 +22,7 @@ import pandas as pd
 import torch
 from PIL import Image
 
-from regions import WEIGHTS, load_regions, log_weights, split, tiers
+from regions import WEIGHTS, log_weights, split, states, tiers
 
 # -- CONFIG -----------------------------------------------
 DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -47,9 +48,8 @@ def embed_classes():
     return text_features / text_features.norm(dim=-1, keepdim=True)
 
 def class_tiers(state):
-    """Each class's tier for an angler in state, or None (no location prior) if the state isn't in
-    regions.csv."""
-    return tiers(CLASS_TABLE.reset_index(), state, load_regions())
+    """Each class's tier for an angler in state, or None (no location prior) for an unknown state."""
+    return tiers(CLASS_TABLE.reset_index(), state)
 
 @torch.no_grad()
 def classify(image_path, text_features, top_k=3, tier_of=None, weights=WEIGHTS):
@@ -70,7 +70,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image")
     parser.add_argument("--top-k", type=int, default=3)
-    parser.add_argument("--state", help="The angler's state, as in regions.csv (\"New York\")")
+    parser.add_argument("--state", help="The angler's state, by name (\"New York\")")
     parser.add_argument("--nearby-weight", type=float, default=WEIGHTS["nearby"])
     parser.add_argument("--elsewhere-weight", type=float, default=WEIGHTS["elsewhere"])
     args = parser.parse_args()
@@ -80,7 +80,7 @@ def main():
         tier_of = class_tiers(args.state)
         if tier_of is None:
             print(f"No location data for {args.state!r}: classifying without a location prior.\n"
-                  f"States in regions.csv: {', '.join(load_regions())}\n")
+                  f"States: {', '.join(states(CLASS_TABLE))}\n")
     weights = {"home": 1.0, "nearby": args.nearby_weight, "elsewhere": args.elsewhere_weight}
     tier_by_class = dict(zip(CLASSES, tier_of)) if tier_of else {}
 
@@ -92,8 +92,10 @@ def main():
 
     best = top[0][0]
     if tier_by_class.get(best, "home") != "home":
-        states = split(CLASS_TABLE.at[best, "states"])
-        print(f"\nNot in {args.state}'s regulations; regulated in: {', '.join(states)}")
+        home = split(CLASS_TABLE.at[best, "home_states"])
+        regulated = split(CLASS_TABLE.at[best, "states"])
+        print(f"\nNot usually found in {args.state}; usually found in: {', '.join(home) or 'no state'}")
+        print(f"Regulated in: {', '.join(regulated) or 'no state we have documents for'}")
     rag_keys = CLASS_TABLE.at[best, "rag_keys"]
     print(f"\nRAG species: {rag_keys.replace('|', ' ') or '(none)'}")
 

@@ -1,0 +1,31 @@
+family,rule,genera,inland,note
+Alosidae,bait,,,shad and herring
+Dorosomatidae,bait,,,gizzard and threadfin shad
+Clupeidae,bait,,,herring and sardines
+Engraulidae,bait,,,anchovies
+Atherinopsidae,bait,,,silversides
+Atherinidae,bait,,,silversides
+Fundulidae,bait,,,killifish and mummichogs
+Cyprinodontidae,bait,,,pupfish and sheepshead minnow
+Cyprinidae,bait,,,minnows and carp
+Leuciscidae,bait,,,shiners and dace
+Catostomidae,bait,,,suckers
+Hemiramphidae,bait,,,ballyhoo
+Carangidae,bait,,,scads and cigar minnows
+Mugilidae,bait,,,mullet
+Osmeridae,bait,,,smelt
+Umbridae,bait,,,mudminnows
+Centrarchidae,any_size,,,sunfish: panfish kept at any size
+Penaeidae,shellfish,,,penaeid shrimp
+Palaemonidae,shellfish,Palaemon|Palaemonetes|Macrobrachium,yes,grass and river shrimp only: the family also holds reef cleaner shrimps
+Portunidae,shellfish,,,swimming crabs
+Menippidae,shellfish,,,stone crabs
+Cancridae,shellfish,,,rock and Dungeness crabs
+Palinuridae,shellfish,,,spiny lobsters
+Scyllaridae,shellfish,,,slipper lobsters
+Nephropidae,shellfish,,,clawed lobsters
+Cambaridae,shellfish,,yes,crayfish
+Hippidae,shellfish,,,mole crabs
+Ocypodidae,shellfish,,,ghost and fiddler crabs
+Loliginidae,shellfish,,,squid
+Octopodidae,shellfish,,,octopus

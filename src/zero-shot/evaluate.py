@@ -11,7 +11,7 @@ dataset label that isn't a class_key is matched to one by scientific name ("trou
 and images whose label matches no class are left out.
 
 --simulate-states (with --classes all) tests bioclip2.py --state's tier weights. The photos have no
-location, so each photo is placed in turn in every state of regions.csv, and the states are sorted
+location, so each photo is placed in turn in every state, and the states are sorted
 by the tier its true species has there: home (the normal case), nearby (a fish from the next state
 over) or elsewhere (a rare visitor). Each pair of nearby/elsewhere weights in the grid is scored on
 all three, so a weight that helps the normal case can be weighed against what it costs rare visitors.
@@ -37,7 +37,8 @@ import torch
 from PIL import Image
 
 from bioclip2 import CLASS_TABLE, CLASSES, CLASSES_CSV, DEVICE, MODEL_ID, PROMPT, model, preprocess_val, tokenizer
-from regions import TIERS, WEIGHTS, load_regions, tiers
+from regions import TIERS, WEIGHTS, tiers
+from regions import states as known_states
 
 # -- CONFIG -----------------------------------------------
 TOP_K = 3
@@ -159,12 +160,10 @@ def simulate_states(logits, labels, names):
     """One row per weight pair: accuracy, and coverage/accuracy at SIMULATION_THRESHOLD, for photos
     whose species is home, nearby or elsewhere in the state they're placed in. Each photo counts once
     per tier (averaged over the states where its species has that tier)."""
-    regions = load_regions()
     table = CLASS_TABLE.loc[names].reset_index()
-    # tier_of[s, c]: class c's tier for an angler in states[s], as an index into TIERS. A state where
-    # every class is elsewhere (Washington) is the same as no prior, so it isn't a rare-visitor case
-    state_tiers = {state: [TIERS.index(t) for t in tiers(table, state, regions)] for state in regions}
-    states = [state for state, row in state_tiers.items() if min(row) < TIERS.index("elsewhere")]
+    # tier_of[s, c]: class c's tier for an angler in states[s], as an index into TIERS
+    state_tiers = {state: [TIERS.index(t) for t in tiers(table, state)] for state in known_states(table)}
+    states = list(state_tiers)
     tier_of = torch.tensor([state_tiers[state] for state in states])
     label_idx = torch.tensor([names.index(label) for label in labels])
     label_tier = tier_of[:, label_idx]                                  # states x photos
@@ -197,7 +196,7 @@ def simulate_states(logits, labels, names):
 
 
 def print_simulation(simulation, states):
-    print(f"\nLocation simulation (each photo placed in each of {len(states)} states in regions.csv; "
+    print(f"\nLocation simulation (each photo placed in each of {len(states)} states; "
           f"answered/right at >= {SIMULATION_THRESHOLD:.0%}). Current weights: "
           f"nearby {WEIGHTS['nearby']}, elsewhere {WEIGHTS['elsewhere']}")
     counts = "   ".join(f"{tier}: {simulation[f'{tier}_photos'].iloc[0]} photos" for tier in TIERS)
