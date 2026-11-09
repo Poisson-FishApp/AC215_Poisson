@@ -5,7 +5,7 @@ Turns "where was this fish caught?" into a **regulatory jurisdiction** (a state,
 - [`zero-shot-deploy`](../zero-shot-deploy/README.md) favours the species found in that jurisdiction;
 - `llm-rag` can pick which state's or federal rules apply, and for which season (bag limits and closed seasons change through the year).
 
-It doesn't classify fish or answer regulation questions; `api-service` passes its answer on. It runs **on its own for now** (the `location` compose profile) and isn't wired into the app yet.
+It doesn't classify fish or answer regulation questions; `api-service` forwards the frontend's requests to it (`/locate/photo`, `/locate`, `/jurisdictions`) and passes its answer on. It starts with the app (`docker compose up`).
 
 ```
 photo ─▶ /locate/photo ─┐                    ┌─▶ zero-shot-deploy  (jurisdiction)
@@ -81,7 +81,7 @@ Every endpoint that locates returns this shape, defined in `location_service.py`
 
 **Not included yet:** which regulation documents apply (`regulation_lists`). The RAG names federal rules by list ("Federal - Atlantic", "Federal - Northeast and Mid-Atlantic"), not by council region. The mapping between the two is in zero-shot's `regions.csv` if the RAG needs it. It's left to `llm-rag` for now and may be added here later.
 
-## 2. The Flow in the App (to be built in `api-service` and the frontend)
+## 2. The Flow in the App (`src/frontend/main.js`, through `api-service`)
 
 1. The angler uploads a photo; `api-service` calls `POST /locate/photo` with the photo and the device's `client_date`.
 2. **`found` is true** (the photo has GPS): classify right away with `jurisdiction`. Show the `label` and date so the angler can still correct them; if they do, locate again (manual) and reclassify.
@@ -109,18 +109,19 @@ Interactive API docs are at http://localhost:8003/docs while the server runs.
 From the repo root (`Poisson/`), with `data-service-account.json` in the `secrets` folder next to the repo (the same key as `zero-shot-deploy`):
 
 ```bash
-docker compose --profile location up --build location-service
+docker compose up --build                       # the whole app, this service included
+docker compose up --build location-service      # or just this service
 curl localhost:8003/health
 curl -F "file=@../test_img.jpeg" -F "client_date=2026-11-09" localhost:8003/locate/photo
 curl -H "Content-Type: application/json" -d '{"latitude": 27.98, "longitude": -83.6, "accuracy_m": 30}' localhost:8003/locate
 ```
 
-With `zero-shot-deploy` too: `docker compose --profile location --profile zero-shot up --build`. Keep their `MODEL_RELEASE` the same (both default to the newest release).
+With `zero-shot-deploy` too: `docker compose --profile zero-shot up --build`. Keep their `MODEL_RELEASE` the same (both default to the newest release).
 
 On the GCP VM, stack `docker-compose.gcp.yml` (it uses the VM's service account instead of the key file):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gcp.yml --profile location up -d --build location-service
+docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
 ```
 
 ### Without Docker
@@ -146,8 +147,7 @@ They use zero-shot's `geo/jurisdictions.geojson` (or `JURISDICTIONS_FILE`) and a
 - photos generated with GPS and dates in their EXIF: JPEG and HEIC, east of 180° (the Aleutians), the southern hemisphere, no GPS, a blank (0, 0) fix, a stated GPS error near the 9 nm line;
 - the date order;
 - manual choices and bad requests;
-- the HTTP endpoints;
-- that `locate.py` is identical to `src/zero-shot/locate.py`.
+- the HTTP endpoints.
 
 ### Settings
 
@@ -164,6 +164,6 @@ They use zero-shot's `geo/jurisdictions.geojson` (or `JURISDICTIONS_FILE`) and a
 ## 5. Notes
 
 - **Privacy.** Coordinates show where (and, with the date, when) someone fishes. The service never logs or stores them, and returns them rounded to ~1 km. It makes no outside calls except downloading the boundaries from the bucket.
-- **`locate.py` is shared with `src/zero-shot`**, which builds the boundaries and evaluates with the same lookup. Edit them together; a test checks they match.
+- **`locate.py` is the only copy of the lookup.** `src/zero-shot`'s pipeline imports it from here (to check the boundaries it builds and to place its test photos), so a change here changes both; rerun `src/zero-shot/jurisdictions.py`'s checks after editing it.
 - **Boundaries are approximate.** MarineCadastre calls them "for visual purposes" (2018, from the 2013 limits). That's fine for a jurisdiction the angler confirms, and `alternatives` covers GPS uncertainty near a line.
 - **Releases from before federal waters** have no `jurisdictions.geojson`; the service stops with a message to publish a newer one.

@@ -30,6 +30,7 @@ Usage:
 import glob
 import json
 import os
+import sys
 
 import geopandas as gpd
 import pandas as pd
@@ -38,8 +39,12 @@ import shapely.wkt
 from shapely.geometry import MultiPolygon, Polygon, box, mapping
 from shapely.geometry.polygon import orient
 
-import locate
 from coastal_regions import foreign_land
+
+# The jurisdiction lookup lives in location-service, which uses it for anglers; the pipeline runs
+# inside the repo (uv run, or zero-shot-cli, which mounts it), so it's imported from there
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "location-service"))
+import locate  # noqa: E402
 
 # -- CONFIG -----------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))

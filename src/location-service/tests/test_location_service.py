@@ -60,15 +60,6 @@ def photo(lat=None, lon=None, taken=None, offset=None, error=None, fmt="JPEG"):
     return buf.getvalue()
 
 
-# -- the shared lookup ---------------------------------------------------------
-def test_locate_matches_zero_shot_copy():
-    zero_shot = os.path.join(SERVICE_DIR, "..", "zero-shot", "locate.py")
-    if not os.path.exists(zero_shot):
-        pytest.skip("src/zero-shot not checked out")
-    with open(zero_shot) as a, open(os.path.join(SERVICE_DIR, "locate.py")) as b:
-        assert a.read() == b.read(), "locate.py differs from src/zero-shot/locate.py: copy it over"
-
-
 # Known points, as in zero-shot's jurisdictions.py
 KNOWN = [
     ("Tampa", 27.95, -82.46, "Florida"),

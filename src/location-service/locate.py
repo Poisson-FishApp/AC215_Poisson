@@ -1,11 +1,9 @@
 """Which regulatory jurisdiction a point is in, from jurisdictions.geojson (jurisdictions.py).
 
-This file is in two places, src/zero-shot/locate.py and src/location-service/locate.py: keep them
-identical (zero-shot builds the boundaries and evaluates with it; location-service locates anglers).
-location-service's tests/test_location_service.py checks that they match.
-
-Self-contained (shapely only), so location-service can copy this file and load the same
-jurisdictions.geojson as the classifier's release:
+The only copy: location-service locates anglers with it, and src/zero-shot's pipeline imports it from
+here (jurisdictions.py checks known points with it, inat_locations.py places the test photos), so the
+boundaries are always read the same way. Self-contained (shapely only). It loads the
+jurisdictions.geojson that comes with each zero-shot release:
 
     from locate import Locator
     Locator("jurisdictions.geojson").locate(27.98, -83.60)

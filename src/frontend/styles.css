@@ -224,6 +224,77 @@ body {
     margin-left: 16px;
 }
 
+/* Location cards: bot bubbles with buttons, a list or a date in them */
+.message.card {
+    white-space: normal;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.message.card.done {
+    opacity: 0.75;
+}
+
+.card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.card-button {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 18px;
+    background: var(--cream-color);
+    color: var(--primary-dark);
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.card-button.secondary {
+    background: transparent;
+    border: 1.5px solid var(--cream-color);
+    color: var(--neutral-color);
+}
+
+.card-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.card-select,
+.card-field input {
+    padding: 8px 10px;
+    border: none;
+    border-radius: 10px;
+    font-size: 15px;
+    font-family: inherit;
+    color: var(--text-color);
+}
+
+.card-select {
+    width: 100%;
+}
+
+.card-field {
+    font-size: 15px;
+}
+
+.card-options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 15px;
+}
+
+.card-note {
+    font-size: 13px;
+    opacity: 0.9;
+}
+
 /* Input bar */
 .chat-input {
     flex-shrink: 0;

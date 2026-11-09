@@ -7,8 +7,8 @@ the pipeline. cli.py --publish builds one in releases/ and uploads it to
                            so the server never encodes text
         release.json       the BioCLIP revision (the server loads those weights), prompt, tier weights,
                            confidence cutoff, git commit, data versions and test scores
-        jurisdictions.geojson  the states and federal regions (jurisdictions.py), for location-service's
-                           locate.py, so the angler's jurisdiction matches the pools the classes came from
+        jurisdictions.geojson  the states and federal regions (jurisdictions.py), for location-service,
+                           so the angler's jurisdiction matches the pools the classes came from
 
 A release is only built from committed files (classes.csv, regions.py and the .dvc files), so its
 git commit says exactly how it was made.

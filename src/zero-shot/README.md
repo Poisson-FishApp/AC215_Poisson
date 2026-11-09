@@ -107,14 +107,14 @@ Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_
 
 ### Jurisdictions: which state or federal waters a point is in
 
-`jurisdictions.py` builds `geo/jurisdictions.geojson`, and `locate.py` looks a point up in it. `location-service` can copy `locate.py` (it only needs shapely) and load the `jurisdictions.geojson` that comes with each release, so the angler's jurisdiction always matches the pools the classes were built from.
+`jurisdictions.py` builds `geo/jurisdictions.geojson`, and `locate.py` looks a point up in it. The only copy of `locate.py` is in [`location-service`](../location-service/README.md), which locates anglers with it and loads the `jurisdictions.geojson` that comes with each release; `jurisdictions.py` and `inat_locations.py` import it from there (the pipeline always runs inside the repo). So the angler's jurisdiction always matches the pools the classes were built from.
 
 ```bash
 uv run python jurisdictions.py      # ~40 s; checks 22 known points at the end
 ```
 
 ```python
-from locate import Locator
+from locate import Locator       # src/location-service/locate.py
 Locator("geo/jurisdictions.geojson").locate(27.98, -83.60)
 # {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida"}
 ```

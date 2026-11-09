@@ -24,12 +24,15 @@ Usage:
 import argparse
 import json
 import os
+import sys
 import time
 
 import pandas as pd
 import requests
 
-from locate import Locator
+# The jurisdiction lookup lives in location-service (see jurisdictions.py)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "location-service"))
+from locate import Locator  # noqa: E402
 
 # -- CONFIG -----------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))

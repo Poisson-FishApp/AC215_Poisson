@@ -1,15 +1,13 @@
 # All Poisson containers. Run from the repo root.
 #
-#   docker compose up --build             app: ChromaDB, CNN server (http://localhost:8001), API (http://localhost:9000),
-#                                         frontend (http://localhost:8080)
+#   docker compose up --build             app: ChromaDB, CNN server (http://localhost:8001), location service
+#                                         (http://localhost:8003), API (http://localhost:9000), frontend (http://localhost:8080)
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
 #   docker compose run --rm image-preprocessing-cli
 #                                         image pipeline shell (or: sh src/image-preprocessing/docker-shell.sh)
 #   docker compose run --rm zero-shot-cli zero-shot (BioCLIP 2) pipeline shell (or: sh src/zero-shot/docker-shell.sh)
 #   docker compose --profile zero-shot up --build zero-shot-deploy
 #                                         zero-shot server on its own (http://localhost:8002); not wired into the app
-#   docker compose --profile location up --build location-service
-#                                         where and when a fish was caught (http://localhost:8003); not wired in yet
 #   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
 #                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
 #
@@ -47,9 +45,12 @@ services:
             ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
             # Where /predict forwards the photo (the cnn-deploy service below)
             CNN_DEPLOY_URL: http://cnn-deploy:8001
+            # Where /locate, /locate/photo and /jurisdictions forward to (the location-service below)
+            LOCATION_SERVICE_URL: http://location-service:8003
         depends_on:
             - chromadb
             - cnn-deploy
+            - location-service
 
     cnn-deploy:
         image: poisson-cnn-deploy
@@ -101,11 +102,9 @@ services:
         image: poisson-location-service
         build: ./src/location-service
         container_name: poisson-location-service
-        # Not part of the app yet: started on its own with
-        #   docker compose --profile location up --build location-service
-        # Later it serves api-service, which passes its answer to zero-shot-deploy and llm-rag
-        profiles: ["location"]
-        # Downloads jurisdictions.geojson from the same zero-shot release as zero-shot-deploy
+        # Where and when a fish was caught, for api-service (which passes it on to the classifier and,
+        # later, llm-rag). Downloads jurisdictions.geojson from the same zero-shot release as
+        # zero-shot-deploy (needs the key in ../secrets and a published release in the bucket)
         ports:
             - 8003:8003
         volumes:

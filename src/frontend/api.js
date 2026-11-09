@@ -1,6 +1,6 @@
 // api.js
 //
-// All calls to the backend go through these two functions, which call the API
+// All calls to the backend go through these functions, which call the API
 // service (src/api-service) at API_BASE_URL. The response shapes below are what
 // main.js expects, so the API must return the same fields.
 //
@@ -34,21 +34,93 @@ async function identifyFish(imageFile) {
 
 /**
  * Ask a question about fishing regulations (future: llm-rag chat).
- * @param {{message: string, species: string|null, history: Array<{role: string, text: string}>}} request
+ * @param {{message: string, species: string|null, history: Array<{role: string, text: string}>,
+ *          location: object|null}} request  location: the confirmed LocationContext, if any
  * @returns {Promise<{answer: string, sources: Array<{state: string, title: string, section: string, link: string}>}>}
  *   The answer cites sources as [1], [2], ... matching the order of `sources`.
  */
-async function sendChatMessage({ message, species, history }) {
+async function sendChatMessage({ message, species, history, location }) {
     if (USE_PLACEHOLDERS) {
         await delay(1000);
         return placeholderAnswer(message, species);
     }
+    // Only the fields the regulations depend on
+    const where = location ? {
+        jurisdiction: location.jurisdiction, kind: location.kind,
+        nearest_state: location.nearest_state, catch_date: location.catch_date,
+    } : null;
     const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, species, history }),
+        body: JSON.stringify({ message, species, history, location: where }),
     });
     if (!response.ok) throw new Error(`Chat failed: ${response.status}`);
+    return response.json();
+}
+
+// Location (src/location-service, through the API). Every call returns a LocationContext:
+// {found, jurisdiction, kind, nearest_state, label, latitude, longitude, accuracy_m, alternatives,
+//  catch_date, date_source, photo_taken_at, photo_age_days, source, needs_confirmation, release}
+// (see src/location-service/README.md).
+
+/** Today's date on this device, YYYY-MM-DD (the server doesn't know the angler's time zone). */
+function localDate() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Where and when, from the photo's own GPS and date. No GPS: found is false.
+ * @param {File} imageFile  the original file: resizing it would drop the GPS
+ */
+async function locatePhoto(imageFile) {
+    if (USE_PLACEHOLDERS) {
+        await delay(500);
+        return { found: false, catch_date: localDate(), date_source: 'client', photo_taken_at: null,
+                 photo_age_days: null, alternatives: [], needs_confirmation: true };
+    }
+    const form = new FormData();
+    form.append('file', imageFile);
+    form.append('client_date', localDate());
+    const response = await fetch(`${API_BASE_URL}/locate/photo`, { method: 'POST', body: form });
+    if (!response.ok) throw new Error(`Locate failed: ${response.status}`);
+    return response.json();
+}
+
+/**
+ * Where and when, from the device's GPS ({latitude, longitude, accuracy_m}) or the angler's
+ * choice ({jurisdiction, nearest_state}); optionally catch_date (set by the angler) and
+ * photo_taken_at (from locatePhoto).
+ */
+async function locate(request) {
+    if (USE_PLACEHOLDERS) {
+        await delay(500);
+        const name = request.jurisdiction || 'Florida';
+        const federal = name.startsWith('Federal - ');
+        return { found: true, jurisdiction: name, kind: federal ? 'federal' : 'state',
+                 nearest_state: federal ? request.nearest_state || null : name, label: name,
+                 alternatives: [], catch_date: request.catch_date || localDate(),
+                 date_source: request.catch_date ? 'manual' : 'client',
+                 source: request.jurisdiction ? 'manual' : 'device',
+                 needs_confirmation: !request.jurisdiction };
+    }
+    const response = await fetch(`${API_BASE_URL}/locate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_date: localDate(), ...request }),
+    });
+    if (!response.ok) throw new Error(`Locate failed: ${response.status}`);
+    return response.json();
+}
+
+/** The choices for picking a location by hand. */
+async function getJurisdictions() {
+    if (USE_PLACEHOLDERS) {
+        return { states: ['Florida', 'Maine', 'Texas'], federal: ['Federal - Gulf'], outside: 'Outside US waters' };
+    }
+    const response = await fetch(`${API_BASE_URL}/jurisdictions`);
+    if (!response.ok) throw new Error(`Jurisdictions failed: ${response.status}`);
     return response.json();
 }
 

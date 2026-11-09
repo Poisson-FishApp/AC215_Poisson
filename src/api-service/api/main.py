@@ -1,18 +1,22 @@
 """Poisson API service: the backend the frontend talks to.
 
 Endpoints:
-- GET  /health   liveness check
-- POST /predict  identify the fish in a photo (forwards to the cnn-deploy service)
-- POST /chat     answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
+- GET  /health         liveness check
+- POST /predict        identify the fish in a photo (forwards to the cnn-deploy service)
+- POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
+- POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
+- POST /locate         ... from the device's GPS, or the angler's own choice
+- GET  /jurisdictions  the choices for picking a location by hand
+  (the /locate endpoints forward to the location-service)
 
 /chat still returns placeholder answers, in the shape the frontend expects
 (see src/frontend/api.js), until llm-rag is wired in.
 """
 import os
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -23,6 +27,9 @@ ALLOWED_ORIGINS = os.environ.get(
 
 # The cnn-deploy service (src/cnn-deploy), set in the root docker-compose.yml
 CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
+
+# The location-service (src/location-service), set in the root docker-compose.yml
+LOCATION_SERVICE_URL = os.environ.get("LOCATION_SERVICE_URL", "http://location-service:8003")
 
 app = FastAPI(title="Poisson API")
 
@@ -45,10 +52,20 @@ class ChatTurn(BaseModel):
     text: str
 
 
+class Location(BaseModel):
+    """Where and when the fish was caught: the fields of location-service's LocationContext the
+    regulations depend on (future: llm-rag picks the state or federal rules, and the season)."""
+    jurisdiction: str                            # a state, "Federal - <region>", or "none"
+    kind: Literal["state", "federal", "none"]
+    nearest_state: str | None = None             # federal waters: the state the angler lands in
+    catch_date: str | None = None                # YYYY-MM-DD
+
+
 class ChatRequest(BaseModel):
     message: str | None = None   # None: first answer after a photo (no question typed)
     species: str | None = None   # species identified from the photo, if any
     history: list[ChatTurn] = []
+    location: Location | None = None   # confirmed location of the catch, if any
 
 
 class Source(BaseModel):
@@ -95,24 +112,88 @@ async def predict(file: UploadFile = File(...)):
     return response.json()
 
 
+def describe(location: Location | None) -> str:
+    """Where and when, for the placeholder answers: "in Florida on 2026-11-08"."""
+    if location is None:
+        return ""
+    if location.kind == "state":
+        where = f" in {location.jurisdiction}"
+    elif location.kind == "federal":
+        region = location.jurisdiction.removeprefix("Federal - ")
+        where = f" in federal waters ({region})" + (f", off {location.nearest_state}" if location.nearest_state else "")
+    else:
+        where = " outside US waters"
+    return where + (f" on {location.catch_date}" if location.catch_date else "")
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     # Placeholder until llm-rag is connected; never real regulations
     species = request.species
+    where = describe(request.location)
     if request.message is None:
         if not species:
             raise HTTPException(status_code=400, detail="Send a message or a species")
+        if request.location and request.location.kind == "none":
+            ending = "US fishing regulations don't apply outside US waters; check the local rules."
+        elif request.location:
+            ending = f"Showing the rules for a catch{where}."
+        else:
+            ending = "Which state are you fishing in?"
         answer = (f"Species identified: {species}\n\n"
                   f"Regulations (placeholder from the API): once Poisson is connected, the size limits, "
-                  f"bag limits and seasons for {species.lower()} will appear here, with sources [1].\n\n"
-                  f"Which state are you fishing in?")
+                  f"bag limits and seasons for {species.lower()}{where} will appear here, with sources [1].\n\n"
+                  f"{ending}")
     else:
         about = f" about {species.lower()}" if species else ""
-        answer = (f"(Placeholder answer from the API{about}) You asked: \"{request.message}\". "
+        answer = (f"(Placeholder answer from the API{about}{where}) You asked: \"{request.message}\". "
                   f"Once Poisson is connected, the answer will come from the fishing regulation "
                   f"documents, with sources [1].")
 
     return ChatResponse(answer=answer, sources=[PLACEHOLDER_SOURCE])
+
+
+# Location: forwarded to location-service, whose answers (LocationContext) pass through unchanged
+async def location_service(method: str, path: str, **kwargs) -> Any:
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            if method == "GET":
+                response = await client.get(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+            else:
+                response = await client.post(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="The location service is not available right now")
+    if response.status_code in (400, 422):
+        # A bad request (unknown jurisdiction, impossible coordinates, unreadable photo): pass it on
+        raise HTTPException(status_code=response.status_code, detail=response.json().get("detail", "Bad request"))
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="The location service returned an error")
+    return response.json()
+
+
+@app.post("/locate/photo")
+async def locate_photo(file: UploadFile = File(...), client_date: str | None = Form(None)):
+    """The photo's GPS and date. No GPS: found is false (ask for the device's GPS or a choice)."""
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Upload an image file")
+    image = await file.read()
+    if not image:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    data = {"client_date": client_date} if client_date else {}
+    return await location_service("POST", "/locate/photo",
+                                  files={"file": (file.filename, image, file.content_type)}, data=data)
+
+
+@app.post("/locate")
+async def locate(request: dict[str, Any] = Body(...)):
+    """The device's GPS ({latitude, longitude, accuracy_m}) or a choice ({jurisdiction}); see
+    location-service's README for the fields."""
+    return await location_service("POST", "/locate", json=request)
+
+
+@app.get("/jurisdictions")
+async def jurisdictions():
+    return await location_service("GET", "/jurisdictions")
 
 
 PLACEHOLDER_SOURCE = Source(

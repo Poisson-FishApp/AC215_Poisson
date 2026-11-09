@@ -2,7 +2,7 @@
 
 The Poisson web app: plain HTML, CSS and JavaScript, no build step. Adapted from https://github.com/dlops-io/cheese-app-v1/tree/main/src/frontend-simple
 
-Talks to the API service in `src/api-service`. Photo identification goes through to the CNN; **chat answers are still placeholders** until the RAG pipeline is connected to the API.
+Talks to the API service in `src/api-service`. Photo identification goes through to the CNN, and the location of the catch to `src/location-service`. **Chat answers are still placeholders** until the RAG pipeline is connected to the API.
 
 ## Run it
 
@@ -24,8 +24,19 @@ Without Docker, any static file server works, e.g. `python -m http.server 8080` 
    - **Upload a fish photo**: opens the file picker (the camera on a phone).
    - **Skip, just ask a question**: goes straight to the chat.
 2. **Chat screen**
-   - After a photo: shows the photo, then "Identifying your fish...", then a first answer with the species and its regulations, and asks which state you're fishing in. If identification fails (e.g. the CNN server is still loading), it says so and you can still ask questions.
-   - After skipping: a welcome message.
+   - After a photo, it first works out **where and when the fish was caught**, then identifies it:
+     - **The photo has GPS** (phones usually record it): it shows "📍 Florida · caught Nov 8, 2026 (from your photo)" with a **Change** button, and identifies the fish right away.
+     - **No GPS:** it asks "Where did you catch it?" with three options:
+       - **Use my current location:** the browser asks permission. It then asks "Did you catch it in Florida?" with the date, and with both options when the phone's location is close to a boundary (e.g. Florida state waters or federal waters).
+       - **Choose from a list:** states, federal waters, or outside US waters, with the date. For federal waters it also asks, optionally, which state you'll land in.
+       - **Skip:** carry on without a location.
+
+       It identifies the fish once the location is settled.
+     - **Changing the location afterwards** identifies the fish again and gives a new first answer (the classifier favours the species found there).
+     - **Old photos:** the date comes from the photo if it has one, and a photo older than a month gets a note that today's rules are shown.
+   - Then "Identifying your fish...", then a first answer with the species and its regulations for that location. If identification fails (e.g. the CNN server is still loading), it says so and you can still ask questions. If the location service is down, the app goes straight to the list or carries on without a location.
+   - After skipping: a welcome message, with a **📍 Set location** button.
+   - **"Use my current location" only appears on `https://` pages or `localhost`:** browsers don't share the device's location with plain `http://` pages, such as a VM's IP address. There the list is offered instead, and photo GPS still works.
    - Either way, you can keep asking questions. Answers show a numbered **Sources** list with links, matching the `[1]` citations in the answer.
    - The **‹** button in the header goes back to the start screen and clears the conversation.
 
@@ -42,12 +53,17 @@ Without Docker, any static file server works, e.g. `python -m http.server 8080` 
 
 ## Backend
 
-Everything backend-related is in `api.js`, behind two functions:
+Everything backend-related is in `api.js`, behind these functions:
 
 | Function | API endpoint (`src/api-service`) | Request | Response |
 |---|---|---|---|
 | `identifyFish(file)` | `POST /predict` (image as form data, field `file`) | the photo | `{species, confidence}` |
-| `sendChatMessage({message, species, history})` | `POST /chat` (JSON) | the question (`null` for the first answer after a photo), the identified species, and the conversation so far | `{answer, sources: [{state, title, section, link}]}` |
+| `sendChatMessage({message, species, history, location})` | `POST /chat` (JSON) | the question (`null` for the first answer after a photo), the identified species, the conversation so far, and the confirmed location (`jurisdiction`, `kind`, `nearest_state`, `catch_date`) | `{answer, sources: [{state, title, section, link}]}` |
+| `locatePhoto(file)` | `POST /locate/photo` | the **original** photo (resizing it would drop its GPS) and the device's date | a `LocationContext` |
+| `locate(request)` | `POST /locate` (JSON) | the device's GPS (`latitude`, `longitude`, `accuracy_m`) or a choice (`jurisdiction`, `nearest_state`), and optionally `catch_date`, `photo_taken_at` | a `LocationContext` |
+| `getJurisdictions()` | `GET /jurisdictions` | | `{states, federal, outside}` for the list |
+
+A `LocationContext` says where and when the fish was caught. Its fields are described in [`src/location-service/README.md`](../location-service/README.md).
 
 `sources` is the same information `src/llm-rag/cli.py --chat` prints under "Sources", in citation order, so `[1]` in `answer` refers to `sources[0]`.
 
