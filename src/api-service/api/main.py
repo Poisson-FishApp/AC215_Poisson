@@ -1,19 +1,25 @@
 """Poisson API service: the backend the frontend talks to.
 
 Endpoints:
-- GET  /health   liveness check
-- POST /predict  identify the fish in a photo (forwards to the cnn-deploy service)
-- POST /detect   find the fish in a photo without classifying (the auto-crop preview)
-- POST /chat     answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
+- GET  /health         liveness check
+- POST /predict        identify the fish in a photo (forwards to zero-shot-deploy, BioCLIP 2, with the
+                       confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
+- POST /detect         find the fish in a photo without classifying (the auto-crop preview; the
+                       detector lives in cnn-deploy and needs DETECTOR_MODEL — enabled is false otherwise)
+- POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
+- POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
+- POST /locate         ... from the device's GPS, or the angler's own choice
+- GET  /jurisdictions  the choices for picking a location by hand
+  (the /locate endpoints forward to the location-service)
 
 /chat still returns placeholder answers, in the shape the frontend expects
 (see src/frontend/api.js), until llm-rag is wired in.
 """
 import os
-from typing import Literal
+from typing import Any, Literal
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -22,8 +28,15 @@ ALLOWED_ORIGINS = os.environ.get(
     "ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080"
 ).split(",")
 
-# The cnn-deploy service (src/cnn-deploy), set in the root docker-compose.yml
+# Which fish identifier /predict uses: "zero-shot" (src/zero-shot-deploy: BioCLIP 2, ~1,970 species,
+# weighed by the location) or "cnn" (src/cnn-deploy: the trained CNN, 26 classes), set in the root
+# docker-compose.yml
+CLASSIFIER = os.environ.get("CLASSIFIER", "zero-shot")
+ZERO_SHOT_DEPLOY_URL = os.environ.get("ZERO_SHOT_DEPLOY_URL", "http://zero-shot-deploy:8002")
 CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
+
+# The location-service (src/location-service), set in the root docker-compose.yml
+LOCATION_SERVICE_URL = os.environ.get("LOCATION_SERVICE_URL", "http://location-service:8003")
 
 app = FastAPI(title="Poisson API")
 
@@ -36,9 +49,27 @@ app.add_middleware(
 
 
 # Request and response shapes
-class Prediction(BaseModel):
+class Guess(BaseModel):
     species: str
+    common_name: str | None = None
+    scientific_name: str | None = None
     confidence: float
+    tier: str | None = None
+
+
+class Prediction(BaseModel):
+    """species and confidence come from either classifier; the rest only from zero-shot-deploy
+    (left out of the response for the CNN)."""
+    species: str                          # a class key, e.g. "dolphin" (zero-shot) or "mahi_mahi" (CNN)
+    confidence: float
+    common_name: str | None = None        # "dolphin" is mahi-mahi's regulation name; see scientific_name
+    scientific_name: str | None = None
+    # False below the confidence cutoff (0.7) or for non_fish: don't name the species, show top_k
+    confirmed: bool | None = None
+    rag_keys: list[str] | None = None     # what llm-rag searches for ("scup", "porgies"); [] if no rules
+    tier: str | None = None               # home / nearby / elsewhere in the given jurisdiction
+    top_k: list[Guess] | None = None
+    model: str | None = None
 
 
 class Detection(BaseModel):
@@ -55,10 +86,21 @@ class ChatTurn(BaseModel):
     text: str
 
 
+class Location(BaseModel):
+    """Where and when the fish was caught: the fields of location-service's LocationContext the
+    regulations depend on (future: llm-rag picks the state or federal rules, and the season)."""
+    jurisdiction: str                            # a state, "Federal - <region>", or "none"
+    kind: Literal["state", "federal", "none"]
+    nearest_state: str | None = None             # federal waters: the state the angler lands in
+    catch_date: str | None = None                # YYYY-MM-DD
+
+
 class ChatRequest(BaseModel):
     message: str | None = None   # None: first answer after a photo (no question typed)
-    species: str | None = None   # species identified from the photo, if any
+    species: str | None = None   # species identified from the photo, if any (its display name)
     history: list[ChatTurn] = []
+    location: Location | None = None   # confirmed location of the catch, if any
+    rag_keys: list[str] = []     # the species' keys for llm-rag (from /predict), if any
 
 
 class Source(BaseModel):
@@ -78,8 +120,8 @@ def health():
     return {"status": "ok"}
 
 
-async def _forward_photo(path, file, params=None):
-    """Forward an uploaded photo to cnn-deploy and return its JSON response."""
+async def _forward_photo(url, file, params=None, timeout=60.0):
+    """Validate an uploaded photo and forward it to a model service, returning its JSON response."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")
     image = await file.read()
@@ -87,53 +129,134 @@ async def _forward_photo(path, file, params=None):
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(
-                f"{CNN_DEPLOY_URL}{path}",
-                params=params,
-                files={"file": (file.filename, image, file.content_type)},
-            )
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(url, params=params,
+                                         files={"file": (file.filename, image, file.content_type)})
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
     if response.status_code == 400:
-        # cnn-deploy couldn't decode the image
+        # The image couldn't be decoded, or zero-shot-deploy doesn't know the jurisdiction
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="The fish identifier returned an error")
     return response.json()
 
 
-@app.post("/predict", response_model=Prediction)
-async def predict(file: UploadFile = File(...), crop: bool = True):
-    # crop=false skips the auto-crop when the user asked for the full photo
-    # cnn-deploy also returns top_k and model; response_model keeps species + confidence
-    return await _forward_photo("/predict", file, params={"crop": "true" if crop else "false"})
+@app.post("/predict", response_model=Prediction, response_model_exclude_none=True)
+async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(None), crop: bool = True):
+    """jurisdiction: the confirmed location (a state or "Federal - <region>"; leave it out, or send
+    "none", when unknown or outside US waters). zero-shot-deploy favours the species found there.
+    crop=false: classify the photo exactly as sent (the frontend sends it after /detect, when it has
+    already cropped the photo itself, or the angler asked for the full one)."""
+    if CLASSIFIER == "cnn":
+        # The CNN doesn't use the location; crop only matters to it (cnn-deploy holds the detector)
+        url, params = f"{CNN_DEPLOY_URL}/predict", {"crop": "true" if crop else "false"}
+    else:
+        url = f"{ZERO_SHOT_DEPLOY_URL}/predict"
+        params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
+    result = await _forward_photo(url, file, params=params)
+
+    # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
+    if CLASSIFIER == "cnn":
+        return {"species": result["species"], "confidence": result["confidence"]}
+    return result
 
 
 @app.post("/detect", response_model=Detection)
 async def detect(file: UploadFile = File(...)):
-    # The auto-crop preview: where /predict would crop, without classifying
-    return await _forward_photo("/detect", file)
+    """The auto-crop preview: where the detector would crop, without classifying. The detector lives
+    in cnn-deploy; when that service isn't running (the default zero-shot stack), the feature is
+    reported as disabled instead of failing the photo flow."""
+    try:
+        return await _forward_photo(f"{CNN_DEPLOY_URL}/detect", file, timeout=30.0)
+    except HTTPException as error:
+        if error.status_code == 503:
+            return {"enabled": False, "found": False, "width": 0, "height": 0}
+        raise
+
+
+def describe(location: Location | None) -> str:
+    """Where and when, for the placeholder answers: "in Florida on 2026-11-08"."""
+    if location is None:
+        return ""
+    if location.kind == "state":
+        where = f" in {location.jurisdiction}"
+    elif location.kind == "federal":
+        region = location.jurisdiction.removeprefix("Federal - ")
+        where = f" in federal waters ({region})" + (f", off {location.nearest_state}" if location.nearest_state else "")
+    else:
+        where = " outside US waters"
+    return where + (f" on {location.catch_date}" if location.catch_date else "")
 
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(request: ChatRequest):
     # Placeholder until llm-rag is connected; never real regulations
     species = request.species
+    where = describe(request.location)
     if request.message is None:
         if not species:
             raise HTTPException(status_code=400, detail="Send a message or a species")
+        if request.location and request.location.kind == "none":
+            ending = "US fishing regulations don't apply outside US waters; check the local rules."
+        elif request.location:
+            ending = f"Showing the rules for a catch{where}."
+        else:
+            ending = "Which state are you fishing in?"
         answer = (f"Species identified: {species}\n\n"
                   f"Regulations (placeholder from the API): once Poisson is connected, the size limits, "
-                  f"bag limits and seasons for {species.lower()} will appear here, with sources [1].\n\n"
-                  f"Which state are you fishing in?")
+                  f"bag limits and seasons for {species.lower()}{where} will appear here, with sources [1].\n\n"
+                  f"{ending}")
     else:
         about = f" about {species.lower()}" if species else ""
-        answer = (f"(Placeholder answer from the API{about}) You asked: \"{request.message}\". "
+        answer = (f"(Placeholder answer from the API{about}{where}) You asked: \"{request.message}\". "
                   f"Once Poisson is connected, the answer will come from the fishing regulation "
                   f"documents, with sources [1].")
 
     return ChatResponse(answer=answer, sources=[PLACEHOLDER_SOURCE])
+
+
+# Location: forwarded to location-service, whose answers (LocationContext) pass through unchanged
+async def location_service(method: str, path: str, **kwargs) -> Any:
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            if method == "GET":
+                response = await client.get(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+            else:
+                response = await client.post(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="The location service is not available right now")
+    if response.status_code in (400, 422):
+        # A bad request (unknown jurisdiction, impossible coordinates, unreadable photo): pass it on
+        raise HTTPException(status_code=response.status_code, detail=response.json().get("detail", "Bad request"))
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="The location service returned an error")
+    return response.json()
+
+
+@app.post("/locate/photo")
+async def locate_photo(file: UploadFile = File(...), client_date: str | None = Form(None)):
+    """The photo's GPS and date. No GPS: found is false (ask for the device's GPS or a choice)."""
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Upload an image file")
+    image = await file.read()
+    if not image:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    data = {"client_date": client_date} if client_date else {}
+    return await location_service("POST", "/locate/photo",
+                                  files={"file": (file.filename, image, file.content_type)}, data=data)
+
+
+@app.post("/locate")
+async def locate(request: dict[str, Any] = Body(...)):
+    """The device's GPS ({latitude, longitude, accuracy_m}) or a choice ({jurisdiction}); see
+    location-service's README for the fields."""
+    return await location_service("POST", "/locate", json=request)
+
+
+@app.get("/jurisdictions")
+async def jurisdictions():
+    return await location_service("GET", "/jurisdictions")
 
 
 PLACEHOLDER_SOURCE = Source(

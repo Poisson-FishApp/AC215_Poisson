@@ -1,0 +1,32 @@
+state,federal,nearby,notes
+Alabama,Federal - Atlantic,Florida|Georgia|Louisiana|Mississippi|Texas,Gulf coast; borders Georgia
+Alaska,,,No federal documents yet; no neighbours with documents
+California,,,No federal documents yet; Oregon has no documents
+Connecticut,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,New York|Rhode Island|Maine,New England / Long Island Sound
+Delaware,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Pennsylvania|Virginia|New York,Delaware River and Bay; Delmarva peninsula with Virginia
+Florida,Federal - Atlantic,Alabama|Mississippi|Louisiana|Texas|Georgia|South Carolina|North Carolina,Gulf and South Atlantic coasts
+Georgia,Federal - Atlantic,Florida|South Carolina|North Carolina|Alabama,South Atlantic; borders Alabama and North Carolina
+Hawaii,,,No federal documents yet; no neighbours
+Louisiana,Federal - Atlantic,Texas|Mississippi|Alabama|Florida,Gulf coast
+Maine,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Rhode Island|Connecticut,New England (New Hampshire and Massachusetts have no documents)
+Mississippi,Federal - Atlantic,Alabama|Louisiana|Texas|Florida,Gulf coast
+New York,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Connecticut|Rhode Island|Pennsylvania|Delaware,Long Island Sound and Mid-Atlantic; borders Pennsylvania
+North Carolina,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Virginia|South Carolina|Georgia|Florida,South Atlantic; northernmost state of the Greater Atlantic federal region
+Pennsylvania,,New York|Delaware,Freshwater only: no coast so no federal lists
+Rhode Island,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Connecticut|New York|Maine,New England
+South Carolina,Federal - Atlantic,North Carolina|Georgia|Florida,South Atlantic
+Texas,Federal - Atlantic,Louisiana|Mississippi|Alabama|Florida,Gulf coast
+Virginia,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,North Carolina|Delaware,Chesapeake Bay; Delmarva peninsula with Delaware (Maryland has no documents)
+Massachusetts,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Rhode Island|Connecticut|New York|Maine,No documents: everything comes from federal lists and neighbours
+New Hampshire,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Maine,No documents: everything comes from federal lists and neighbours
+New Jersey,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,New York|Delaware|Pennsylvania,No documents: everything comes from federal lists and neighbours
+Maryland,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,Delaware|Virginia|Pennsylvania,No documents: everything comes from federal lists and neighbours
+Oregon,,California,No documents: everything comes from neighbours
+Washington,,,No documents and no neighbours with documents: no location prior
+Federal - New England,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,,Federal waters: gbif_pools.py adds the states and federal regions it touches as nearby
+Federal - Mid-Atlantic,Federal - Atlantic|Federal - Northeast and Mid-Atlantic,,Federal waters
+Federal - South Atlantic,Federal - Atlantic,,Federal waters
+Federal - Gulf,Federal - Atlantic,,Federal waters (highly migratory species list covers the Gulf)
+Federal - Pacific,,,Federal waters: no federal documents yet
+Federal - North Pacific,,,Federal waters: no federal documents yet
+Federal - Western Pacific,,,Federal waters: no federal documents yet

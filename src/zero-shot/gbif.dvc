@@ -1,0 +1,6 @@
+outs:
+- md5: fad35c356fa8ca955aeed6950511de6b.dir
+  size: 14531419
+  nfiles: 62
+  hash: md5
+  path: gbif

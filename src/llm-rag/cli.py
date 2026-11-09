@@ -1,5 +1,6 @@
 import os
 import re
+import base64
 import argparse
 import pandas as pd
 import json
@@ -16,6 +17,7 @@ from google.genai.types import Content, Part, GenerationConfig, ToolConfig
 from google.genai import errors
 
 from chunking import chunk_document
+import species_tags
 
 # Setup
 GCP_PROJECT = os.environ["GCP_PROJECT"]
@@ -41,6 +43,18 @@ REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
 # Optional regional_regulations.csv columns, saved with every chunk (empty for Title 50)
 EXTRA_METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 DISCOVER_TRACES_FOLDER = os.path.join(OUTPUT_FOLDER, "discover")
+# --extract-species: Gemini's answers per document (a cache, not versioned)
+SPECIES_MENTIONS_FOLDER = os.path.join(OUTPUT_FOLDER, "species")
+# Species lists, versioned with DVC (species.dvc); --upload-species copies them to gs://<bucket>/species/
+SPECIES_FOLDER = "species"
+SPECIES_PREFIX = "species"
+SPECIES_MENTIONS_CSV = os.path.join(SPECIES_FOLDER, "species_mentions.csv")
+# --resolve-species: the class list, the names that need a decision, and the hand-checked aliases
+SPECIES_CSV = os.path.join(SPECIES_FOLDER, "species.csv")
+SPECIES_NAMES_CSV = os.path.join(SPECIES_FOLDER, "species_names.csv")
+SPECIES_REVIEW_CSV = os.path.join(SPECIES_FOLDER, "species_review.csv")
+SPECIES_ALIASES_CSV = os.path.join("regs_data_input", "species_aliases.csv")
+ITIS_CACHE = os.path.join(SPECIES_MENTIONS_FOLDER, "itis_cache.json")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
 US_STATES = [
@@ -183,7 +197,11 @@ def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, 
     return all_embeddings
 
 
-def load_text_embeddings(df, collection, batch_size=500):
+def load_text_embeddings(df, collection, chunk_species=None, batch_size=500):
+
+    # Species tags by chunk position, before the batches renumber the rows
+    chunk_species = chunk_species or {}
+    df["species"] = [chunk_species.get(i, []) for i in range(len(df))]
 
     # Generate ids
     df["id"] = df.index.astype(str)
@@ -206,7 +224,8 @@ def load_text_embeddings(df, collection, batch_size=500):
 
         ids = batch["id"].tolist()
         documents = batch["chunk"].tolist()
-        metadatas = batch[metadata_columns].to_dict("records")
+        metadatas = [{**meta, **{species_tags.tag(key): True for key in keys}}
+                     for meta, keys in zip(batch[metadata_columns].to_dict("records"), batch["species"])]
         embeddings = batch["embedding"].tolist()
 
         collection.add(
@@ -265,6 +284,54 @@ def discover(states=None):
     print()
     discover_review.print_summary(rows)
     print(f"\nWrote {path}; set approve to \"yes\" on the changes to make, then run --apply")
+
+
+def extract_species(states=None):
+    """List the species each regional chunk names and write species_mentions.csv for review."""
+    print("extract_species()")
+    import species_extract
+    species_extract.extract(llm_client, GENERATIVE_MODEL, OUTPUT_FOLDER,
+                            SPECIES_MENTIONS_FOLDER, SPECIES_MENTIONS_CSV, states)
+
+
+def resolve_species():
+    """Resolve the extracted names to species with ITIS and the aliases; write species.csv and species_review.csv."""
+    print("resolve_species()")
+    import species_resolve
+    if not os.path.exists(SPECIES_MENTIONS_CSV):
+        raise SystemExit(f"No {SPECIES_MENTIONS_CSV}; run --extract-species first")
+    os.makedirs(SPECIES_MENTIONS_FOLDER, exist_ok=True)
+    species_resolve.resolve(SPECIES_MENTIONS_CSV, SPECIES_ALIASES_CSV, ITIS_CACHE, SPECIES_CSV,
+                            SPECIES_NAMES_CSV, SPECIES_REVIEW_CSV)
+
+
+def upload_species():
+    """Copy species/*.csv to gs://$GCS_BUCKET_NAME/species/, the latest copy that --load and the classifier read."""
+    print("upload_species()")
+    bucket_name = os.environ.get("GCS_BUCKET_NAME")
+    if not bucket_name:
+        print("GCS_BUCKET_NAME not set, skipping upload")
+        return
+    from google.cloud import storage
+
+    files = sorted(glob.glob(os.path.join(SPECIES_FOLDER, "*.csv")))
+    if not files:
+        raise SystemExit(f"No CSV files in {SPECIES_FOLDER}/; run --extract-species first")
+
+    bucket = storage.Client(project=GCP_PROJECT).bucket(bucket_name)
+    for path in files:
+        blob_name = f"{SPECIES_PREFIX}/{os.path.basename(path)}"
+        with open(path, "rb") as f:
+            local_md5 = base64.b64encode(hashlib.md5(f.read()).digest()).decode()
+        # Skip files the bucket already has with identical content
+        remote = bucket.get_blob(blob_name)
+        if remote and remote.md5_hash == local_md5:
+            print(f"Unchanged, skipping: gs://{bucket_name}/{blob_name}")
+            continue
+        bucket.blob(blob_name).upload_from_filename(path)
+        print(f"Uploaded {path} -> gs://{bucket_name}/{blob_name}")
+    # Files only in the bucket (e.g. a reviewed species.csv not on this machine) are left alone;
+    # past versions are kept by DVC in dvc_store/
 
 
 def apply_candidates():
@@ -424,6 +491,9 @@ def load():
         OUTPUT_FOLDER, f"embeddings-*.jsonl"))
     print("Number of files to process:", len(jsonl_files))
 
+    # Which species each chunk names, from --extract-species and --resolve-species
+    chunk_species = species_tags.chunk_species(SPECIES_MENTIONS_FOLDER, SPECIES_NAMES_CSV, OUTPUT_FOLDER)
+
     # Process
     for jsonl_file in jsonl_files:
         print("Processing file:", jsonl_file)
@@ -433,7 +503,8 @@ def load():
         print(data_df.head())
 
         # Load data
-        load_text_embeddings(data_df, collection)
+        doc_name = os.path.basename(jsonl_file)[len("embeddings-"):-len(".jsonl")]
+        load_text_embeddings(data_df, collection, chunk_species.get(doc_name))
 
 
 def get_collection():
@@ -463,11 +534,22 @@ def federal_states():
     return sorted({"Federal"} | {str(st).strip() for st in regional["state"] if str(st).startswith("Federal")})
 
 
-def retrieve(collection, question, n_results):
+def search(collection, embedding, n_results, where):
+    results = collection.query(query_embeddings=[embedding], n_results=n_results, where=where)
+    return [{"id": id_, "text": doc, "distance": dist, **(meta or {})}
+            for id_, doc, meta, dist in zip(results["ids"][0], results["documents"][0],
+                                            results["metadatas"][0], results["distances"][0])]
+
+
+def retrieve(collection, question, n_results, species=None):
     """Find the chunks closest to the question.
 
     If the question names states, only chunks from those states and federal documents are
-    searched. Returns (sources, states, note); note explains any named state with no documents.
+    searched. If it names a species (or species gives {class_key: common name}, e.g. from the
+    classifier), up to half the results come from chunks tagged with that species, and the rest from
+    the same search without the tags, so rules that never name the species (licenses, gear) still
+    come through. Returns (sources, states, species, note); note explains any named state with no
+    documents.
     """
     states = detect_states(question)
     where, note = None, ""
@@ -480,14 +562,21 @@ def retrieve(collection, question, n_results):
                     f"so only {searched} regulations were searched.")
         where = {"state": {"$in": available + federal_states()}}
 
-    results = collection.query(
-        query_embeddings=[generate_query_embedding(question)],
-        n_results=n_results,
-        where=where,
-    )
-    sources = [{"text": doc, "distance": dist, **(meta or {})}
-               for doc, meta, dist in zip(results["documents"][0], results["metadatas"][0], results["distances"][0])]
-    return sources, states, note
+    if species is None:
+        species = species_tags.question_species(question, states, SPECIES_CSV, SPECIES_NAMES_CSV)
+    embedding = generate_query_embedding(question)
+    sources = []
+    if species:
+        # Untagged states and federal documents match nothing here; the search below covers them
+        tagged = [{species_tags.tag(key): True} for key in species]
+        species_where = tagged[0] if len(tagged) == 1 else {"$or": tagged}
+        if where:
+            species_where = {"$and": [where, species_where]}
+        sources = search(collection, embedding, (n_results + 1) // 2, species_where)
+    seen = {source["id"] for source in sources}
+    others = [source for source in search(collection, embedding, n_results, where) if source["id"] not in seen]
+    sources += others[:n_results - len(sources)]
+    return sources, states, species, note
 
 
 def source_label(number, source):
@@ -510,39 +599,47 @@ def chunk_body(source):
     return text
 
 
-def print_search_scope(states, note):
+def print_search_scope(states, species, note):
     if states:
         print("States in question:", ", ".join(states), "(searching those and federal regulations)")
     else:
         print("No state named in the question; searching all documents")
+    if species:
+        print("Species:", ", ".join(species.values()), "(up to half the results are chunks tagged with it)")
     if note:
         print("Note:", note)
 
 
-def query():
+def given_species(class_keys):
+    """--species as {class_key: common name}, or None to find the species in the question."""
+    return species_tags.species_by_key(SPECIES_CSV, class_keys) if class_keys else None
+
+
+def query(class_keys=None):
     print("query()")
 
     collection = get_collection()
     question = read_question()
-    sources, states, note = retrieve(collection, question, n_results=5)
+    sources, states, species, note = retrieve(collection, question, n_results=5, species=given_species(class_keys))
 
     print("Question:", question)
-    print_search_scope(states, note)
+    print_search_scope(states, species, note)
     print("Search results:")
     for number, source in enumerate(sources, 1):
         print(f"\n{source_label(number, source)}\nDistance: {source['distance']:.3f}")
         print(chunk_body(source)[:300])
 
 
-def chat():
+def chat(class_keys=None):
     print("chat()")
 
     collection = get_collection()
     question = read_question()
-    sources, states, note = retrieve(collection, question, n_results=10)
+    species = given_species(class_keys)
+    sources, states, species, note = retrieve(collection, question, n_results=10, species=species)
 
     print("Question:", question)
-    print_search_scope(states, note)
+    print_search_scope(states, species, note)
     print("Retrieved sources:")
     for number, source in enumerate(sources, 1):
         print(source_label(number, source).split("\n")[0])
@@ -551,6 +648,9 @@ def chat():
     excerpts = "\n\n".join(f"{source_label(number, source)}\n{chunk_body(source)}"
                              for number, source in enumerate(sources, 1))
     INPUT_PROMPT = f"Question: {question}\n\n"
+    # A species given with --species (later, the classifier's answer) isn't in the question's text
+    if class_keys:
+        INPUT_PROMPT += f"Fish identified in the angler's photo: {', '.join(species.values())}\n\n"
     if note:
         INPUT_PROMPT += f"Note: {note}\n\n"
     INPUT_PROMPT += f"Retrieved regulation excerpts:\n\n{excerpts}"
@@ -614,6 +714,15 @@ def main(args=None):
     if args.chunk:
         chunk()
 
+    if args.extract_species:
+        extract_species(args.states)
+
+    if args.resolve_species:
+        resolve_species()
+
+    if args.upload_species:
+        upload_species()
+
     if args.embed:
         embed()
 
@@ -621,10 +730,10 @@ def main(args=None):
         load()
 
     if args.query:
-        query()
+        query(args.species)
 
     if args.chat:
-        chat()
+        chat(args.species)
 
     if args.get:
         get()
@@ -648,7 +757,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--states",
         nargs="+",
-        help='States for --discover, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
+        help='States for --discover or --extract-species, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
     )
     parser.add_argument(
         "--apply",
@@ -664,6 +773,21 @@ if __name__ == "__main__":
         "--chunk",
         action="store_true",
         help="Chunk text",
+    )
+    parser.add_argument(
+        "--extract-species",
+        action="store_true",
+        help="List the species named in the regional chunks (run --chunk first) and write species/species_mentions.csv",
+    )
+    parser.add_argument(
+        "--resolve-species",
+        action="store_true",
+        help="Resolve species/species_mentions.csv to species with ITIS and regs_data_input/species_aliases.csv; write species.csv and species_review.csv",
+    )
+    parser.add_argument(
+        "--upload-species",
+        action="store_true",
+        help="Copy species/*.csv to gs://<bucket>/species/ (version them with DVC: see the README)",
     )
     parser.add_argument(
         "--embed",
@@ -684,6 +808,12 @@ if __name__ == "__main__":
         "--chat",
         action="store_true",
         help="Chat with LLM",
+    )
+    parser.add_argument(
+        "--species",
+        nargs="+",
+        help="For --query or --chat: the fish's class_key in species/species.csv (e.g. largemouth_bass), "
+             "as the classifier will give it; default: the species named in the question",
     )
     parser.add_argument(
         "--get",

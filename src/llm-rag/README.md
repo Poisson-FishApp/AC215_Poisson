@@ -126,6 +126,76 @@ This will:
 
 Sizes and limits are constants at the top of `chunking.py`.
 
+### Extract Species Names
+
+*Optional, after chunking: list the fish species the regulations name, for the zero-shot classifier's class list (`src/zero-shot`). It doesn't change the RAG index.*
+
+```bash
+python cli.py --extract-species --states Georgia Florida   # omit --states for every regional document
+```
+
+This will:
+
+- Read the regional chunk files in `outputs/` (Title 50 is skipped: most of it is about birds, marine mammals and endangered-species procedures)
+- Send each document's chunks to Gemini (`GENERATIVE_MODEL`) in batches of 20, numbered, and get back every species or species group they name (`species_extract.py`):
+  - the name as written (`Dolphin`, `black bass`), with the chunk it appears in
+  - a scientific name only if the text prints one; Gemini is told never to add its own, because names are resolved to species later, against ITIS
+  - whether the name is a group, and the members the text lists for it. Table rows like "Pickerel | Chain, Grass and/or Redfin" give the group with its members' full names ("Chain Pickerel"); when combining, each member also counts as a mention with the group's context, since Gemini doesn't reliably list them on their own
+  - the context: `regulated` (a limit, season, gear rule or release requirement for it in that state), `invasive` (named as a banned or invasive species, as Alaska does with largemouth bass) or `other` (definitions, bait lists, records)
+- Retry a batch whose answer is cut off or malformed as two smaller batches
+- Save each document's answers to `outputs/species/mentions-<doc>.json`, and skip documents whose chunks and prompt haven't changed since
+- Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" or "sole - dover" turned into "brook trout", footnote marks like "Sandbar+" and brackets dropped, plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
+
+Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step.
+
+### Resolve Species Names
+
+*After extracting: turn the names into a list of species, the classifier's classes and the RAG's species tags.*
+
+```bash
+python cli.py --resolve-species
+```
+
+This will (`species_resolve.py`):
+
+- Take the names some state regulates or bans as invasive (names only in record tables, definitions and the like are left out)
+- Resolve each (state, name) with the first of:
+  1. `regs_data_input/species_aliases.csv` for that state, then for every state (empty `state`)
+  2. a scientific name the regulations print, looked up in [ITIS](https://www.itis.gov/)
+  3. an exact match among ITIS's English common names. ITIS's search also matches parts of names ("mahi" finds a lizard), so only exact matches count. A one-word name from a group is tried with the group's name first ("sandbar" in a list of sharks is the sandbar shark), and a plural with no match is tried in the singular ("blue crabs" -> "blue crab")
+- Map ITIS's outdated names to the accepted one ("walleye" has four) and subspecies to their species
+- Keep fish (including sharks and lampreys) and shellfish (decapods: crabs, shrimp, lobster, crayfish; molluscs: clams, scallops, mussels, snails, squid, octopus)
+- Choose between same-named species on different continents by keeping the one ITIS records in the U.S. (the American spotted bass, not a European one). Group names don't get this: Alaska's "rockfish" are not Maryland's
+- Write `species/species.csv`, one row per species regulated somewhere, or banned somewhere as an invasive fish: `class_key`, common and scientific name, ITIS TSN, `kind` (fish or shellfish), the states regulating it or banning it, every name the regulations use for it, the groups it belongs to (for the RAG's group rules, e.g. "black bass") and how it was resolved
+- Write `species/species_names.csv`: the species each state's names resolved to (Alaska's "king" is king salmon), which `--load` uses to tag the chunks
+- Write `species/species_review.csv`: the names that need a decision, in this order: several species share the name (with the candidates), no ITIS match, only a genus or family matches, invasive invertebrates (a zebra mussel is only kept if you add it as an alias), aliases suggested by the regulations ("SABLEFISH (BLACK COD)" suggests "black cod"), and last, names dropped as not fish or shellfish (deer, ducks: check them only if something looks wrong)
+- Cache every ITIS answer in `outputs/species/itis_cache.json`. A first run makes about 1,200 calls (a few minutes); later runs take seconds
+
+**Reviewing.** Don't edit `species.csv`: every run rewrites it. Add rows to `regs_data_input/species_aliases.csv` instead and rerun:
+
+```
+state,name,scientific_name,note
+,mahi mahi,Coryphaena hippurus,Common name for dolphinfish
+Texas,redfish,Sciaenops ocellatus,Texas Parks & Wildlife: red drum
+,virginia,none,Fragment of a table row, not a species
+```
+
+- An empty `state` applies the alias in every state; a state makes it apply there only, for names that mean different fish in different places.
+- Names are compared ignoring case, hyphens, apostrophes, the Hawaiian ʻokina and macrons, so an alias can be written in plain letters: `opelu` also matches `‘ōpelu`, and `pakuikui` matches `pāku‘iku‘i`.
+- `scientific_name` is usually a species, but can be any rank ITIS knows (a genus, or an order like `Teuthida` for Alaska's "squid", which its rules treat as one group), or `none` to drop the name for good. Only use a genus or higher when the regulations treat the whole group alike: Alaska's rockfish limits differ by species, so they need separate classes.
+- An alias is a reviewed decision, so its species is kept even where it would otherwise be left out (an invasive mussel).
+- Write where the answer came from in `note` (a state agency page, FishBase), so it can be checked later.
+
+Repeat until the review list has nothing left that matters, then publish.
+
+`species/` is a normal folder (not a bucket mount), so the CSVs are visible on your machine. To publish them:
+
+```bash
+python cli.py --upload-species    # copy species/*.csv to gs://rag-regulation-docs/species/, skipping unchanged files
+```
+
+The bucket copy is the latest version, which `--load` and the classifier read. To keep a version you can get back, also version the folder with DVC (see [Create a new species version](#create-a-new-species-version)).
+
 ### Generate Embeddings
 
 ***Step 2 of 5**: turn every chunk into a vector so chunks can be compared by similarity.*
@@ -156,6 +226,7 @@ This will:
 
 - Create the collection `chunks-collection` (cosine distance), clearing it if it exists
 - Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into it
+- Tag each regional chunk with the species it names, one key per species (`sp_largemouth_bass: true`; the keys are `species.csv`'s `class_key`, the classifier's classes). The tags come from `--extract-species`'s answers in `outputs/species/` and `species/species_names.csv` from `--resolve-species` (or `dvc pull species`). Without them the chunks load untagged, with a warning; a document whose chunks changed after `--extract-species` gets no tags until it's rerun
 - Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data`. The index survives restarting or rebuilding the container, so you don't have to re-run chunk → embed → load every time.
 
 ### Query the Vector Database
@@ -170,9 +241,12 @@ This will:
 
 - Ask for a question (press Enter for the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?")
 - Search ChromaDB, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
+- **Prefer chunks about the species**, if the question names one from `species/species.csv` ("largemouth bass") or you give its `class_key` with `--species largemouth_bass`, as the classifier will: up to half the results are chunks tagged with it by `--load`, and the rest come from the same search without the tags, so rules that never name the species (licenses, gear, closed waters) still come through. States without tags (outside the `--extract-species` run) and federal documents just get the usual search.
 - Print the 5 closest chunks with their state, title, section, link and distance
 
 State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
+
+Species detection matches a species' common name and the regulations' other names for it of two words or more ("hybrid striped bass"). One-word names the regulations use ("king") only count in a question about a state that uses them, and group names ("bass", "trout") don't select a species.
 
 ### Chat with LLM
 
@@ -185,7 +259,7 @@ python cli.py --chat
 This will:
 
 - Ask for a question (same default as `--query`)
-- Retrieve the 10 most relevant chunks, with the same state filter as `--query`
+- Retrieve the 10 most relevant chunks, with the same state and species filters as `--query`. With `--species`, the prompt also tells the LLM which fish the angler's photo shows
 - Send the question and the chunks to `gemini-3.1-flash-lite` (temperature 0.2), each numbered and labeled with its state, title, section and link:
   ```
   [3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
@@ -243,6 +317,27 @@ git checkout main           # outside, when done
 > **`dvc pull` writes into `docs/`, which is the bucket.** Retrieving an old version overwrites the latest documents in `gs://rag-regulation-docs/docs/`. To copy an old version somewhere else instead, use `dvc get . docs --rev rag_docs_v2 -o /tmp/docs_v2`.
 
 Tags made before the move into `src/` (`rag_docs_v2`) have `docs.dvc` at `llm-rag/docs.dvc`; later tags use `src/llm-rag/docs.dvc`.
+
+### Create a new species version
+
+The species lists in `species/` (`species_mentions.csv` from `--extract-species`, and later the reviewed `species.csv`) are versioned the same way, in the same `dvc_store`, with their own tags. After `--extract-species` (or a new reviewed `species.csv`), inside the container:
+
+```bash
+python cli.py --upload-species   # latest copy in gs://rag-regulation-docs/species/
+dvc add species                  # hash the folder and write species.dvc
+dvc push                         # upload the new version to gs://rag-regulation-docs/dvc_store
+```
+
+Outside the container, from the repo root (use the next version number, and name the documents version it was extracted from):
+
+```bash
+git add src/llm-rag/species.dvc src/llm-rag/.gitignore
+git commit -m "Track species list v1 with DVC"
+git tag -a species_v1 -m "Species list v1: <states>, extracted from rag_docs_v3.0"
+git push --atomic origin main species_v1
+```
+
+To get an old version without touching the current one: `dvc get . species --rev species_v1 -o /tmp/species_v1`.
 
 ## 3. Tests
 

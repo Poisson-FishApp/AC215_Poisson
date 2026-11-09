@@ -1,0 +1,579 @@
+class_key,common_name,scientific_name,rank,kind,description,rag_keys,states
+rainbow_trout,rainbow trout,Oncorhynchus mykiss,Species,fish,Oncorhynchus mykiss,rainbow_trout,Alabama|Alaska|California|Connecticut|Delaware|Georgia|Hawaii|Maine|New York|Pennsylvania|South Carolina|Texas
+king_salmon,king salmon,Oncorhynchus tshawytscha,Species,fish,Oncorhynchus tshawytscha,king_salmon,Alaska|California|New York
+brook_trout,brook trout,Salvelinus fontinalis,Species,fish,Salvelinus fontinalis,brook_trout,Alaska|California|Connecticut|Delaware|Georgia|Maine|New York|Pennsylvania|Rhode Island|South Carolina
+lake_trout,lake trout,Salvelinus namaycush,Species,fish,Salvelinus namaycush,lake_trout,Alaska|Connecticut|Maine|New York|Pennsylvania
+rockfish,rockfish,Morone saxatilis,Species,fish,Morone saxatilis,rockfish,Alabama|Alaska|California|Connecticut|Delaware|Federal - Northeast and Mid-Atlantic|Florida|Georgia|Louisiana|Maine|New York|North Carolina|Pennsylvania|South Carolina|Texas|Virginia
+coho_salmon,coho salmon,Oncorhynchus kisutch,Species,fish,Oncorhynchus kisutch,coho_salmon,Alaska|California|New York|Pennsylvania
+largemouth_bass,largemouth bass,Micropterus salmoides,Species,fish,Micropterus salmoides,largemouth_bass,Alabama|Alaska|California|Connecticut|Delaware|Florida|Georgia|Hawaii|Louisiana|Maine|New York|Pennsylvania|Rhode Island|South Carolina|Texas
+sockeye_salmon,sockeye salmon,Oncorhynchus nerka,Species,fish,Oncorhynchus nerka,sockeye_salmon,Alaska|California|Connecticut
+northern_pike,northern pike,Esox lucius,Species,fish,Esox lucius,northern_pike,Alaska|California|Connecticut|New York|Pennsylvania|Rhode Island
+pink_salmon,pink salmon,Oncorhynchus gorbuscha,Species,fish,Oncorhynchus gorbuscha,pink_salmon,Alaska|California|Hawaii|New York
+chum_salmon,chum salmon,Oncorhynchus keta,Species,fish,Oncorhynchus keta,chum_salmon,Alaska|California
+walleye,walleye,Sander vitreus,Species,fish,Sander vitreus,walleye,Alabama|Alaska|Connecticut|Georgia|New York|Pennsylvania|South Carolina|Texas
+brown_trout,brown trout,Salmo trutta,Species,fish,Salmo trutta,brown_trout,Alaska|California|Connecticut|Delaware|Georgia|Maine|New York|Pennsylvania|South Carolina|Texas
+smallmouth_bass,smallmouth bass,Micropterus dolomieu,Species,fish,Micropterus dolomieu,smallmouth_bass,Alabama|Alaska|California|Connecticut|Delaware|Georgia|Hawaii|Maine|New York|Pennsylvania|Rhode Island|South Carolina|Texas
+dolly_varden,dolly varden,Salvelinus malma,Species,fish,Salvelinus malma,dolly_varden,Alaska
+arctic_grayling,arctic grayling,Thymallus arcticus,Species,fish,Thymallus arcticus,arctic_grayling,Alaska
+burbot,burbot,Lota lota,Species,fish,Lota lota,burbot,Alaska|Connecticut|Pennsylvania
+cutthroat_trout,cutthroat trout,Oncorhynchus clarkii,Species,fish,Oncorhynchus clarkii,cutthroat_trout,Alaska|California
+arctic_char,arctic char,Salvelinus alpinus,Species,fish,Salvelinus alpinus,arctic_char,Alaska
+channel_catfish,channel catfish,Ictalurus punctatus,Species,fish,Ictalurus punctatus,channel_catfish,California|Connecticut|Florida|Georgia|Hawaii|Louisiana|New York|Pennsylvania|Texas
+lingcod,lingcod,Ophiodon elongatus,Species,fish,Ophiodon elongatus,lingcod,Alaska|California
+bluegill,bluegill,Lepomis macrochirus,Species,fish,Lepomis macrochirus,bluegill,Alaska|Delaware|Florida|Georgia|Hawaii|New York|Pennsylvania|Texas
+rainbow_smelt,rainbow smelt,Osmerus mordax,Species,fish,Osmerus mordax,rainbow_smelt|smelts,Alaska|Connecticut|Maine|New York|Pennsylvania|Rhode Island
+dungeness_crab,dungeness crab,Cancer magister,Species,shellfish,Cancer magister,dungeness_crab|rock_crabs,Alaska|California
+spotted_bass,spotted bass,Micropterus punctulatus,Species,fish,Micropterus punctulatus,spotted_bass,Alabama|California|Florida|Georgia|Louisiana|Pennsylvania|South Carolina|Texas
+halibut,halibut,Hippoglossus stenolepis,Species,fish,Hippoglossus stenolepis,halibut,Alaska|California
+muskellunge,muskellunge,Esox masquinongy,Species,fish,Esox masquinongy,muskellunge,Alaska|Maine|New York|Pennsylvania
+black_crappie,black crappie,Pomoxis nigromaculatus,Species,fish,Pomoxis nigromaculatus,black_crappie,Alaska|Connecticut|Delaware|Florida|Georgia|Louisiana|Maine|New York|Pennsylvania|Texas
+blue_crab,blue crab,Callinectes sapidus,Species,shellfish,Callinectes sapidus,blue_crab,California|Connecticut|Delaware|Georgia|Hawaii|Mississippi|New York|North Carolina|Pennsylvania|Texas
+yellow_perch,yellow perch,Perca flavescens,Species,fish,Perca flavescens,yellow_perch,Alabama|Alaska|California|Connecticut|Delaware|Maine|New York|Pennsylvania
+white_perch,white perch,Morone americana,Species,fish,Morone americana,white_perch,Alaska|Connecticut|Delaware|Maine|New York|Pennsylvania
+american_shad,american shad,Alosa sapidissima,Species,fish,Alosa sapidissima,american_shad,Alaska|California|Connecticut|Delaware|Florida|Georgia|New York|North Carolina|Pennsylvania|Rhode Island|South Carolina|Virginia
+alewife,alewife,Alosa pseudoharengus,Species,fish,Alosa pseudoharengus,alewife,Connecticut|Delaware|Maine|New York|North Carolina|Pennsylvania|Rhode Island
+atlantic_salmon,atlantic salmon,Salmo salar,Species,fish,Salmo salar,atlantic_salmon,Connecticut|Federal - Northeast and Mid-Atlantic|New York|Rhode Island
+redear_sunfish,redear sunfish,Lepomis microlophus,Species,fish,Lepomis microlophus,redear_sunfish,Delaware|Florida|Georgia|Pennsylvania|Texas
+red_drum,red drum,Sciaenops ocellatus,Species,fish,Sciaenops ocellatus,red_drum,Delaware|Federal - Northeast and Mid-Atlantic|Florida|Georgia|Louisiana|Mississippi|New York|North Carolina|Texas|Virginia
+american_eel,american eel,Anguilla rostrata,Species,fish,Anguilla rostrata,american_eel,Connecticut|Florida|Georgia|Maine|New York|North Carolina|Pennsylvania|Rhode Island|South Carolina
+spiny_lobster,spiny lobster,Panulirus interruptus,Species,shellfish,Panulirus interruptus,spiny_lobster|spiny_lobsters|spiny_lobster_97647,California|Hawaii
+white_bass,white bass,Morone chrysops,Species,fish,Morone chrysops,white_bass,Alabama|California|Florida|Georgia|Louisiana|Pennsylvania|South Carolina|Texas
+swordfish,swordfish,Xiphias gladius,Species,fish,Xiphias gladius,swordfish,California|Federal - Atlantic|Mississippi|North Carolina|Texas
+herring,herring,Clupea harengus,Species,fish,Clupea harengus,herring,Alaska|California|Connecticut|Federal - Northeast and Mid-Atlantic|Pennsylvania|South Carolina
+atlantic_halibut,atlantic halibut,Hippoglossus hippoglossus,Species,fish,Hippoglossus hippoglossus,atlantic_halibut,Federal - Northeast and Mid-Atlantic
+blueback_herring,blueback herring,Alosa aestivalis,Species,fish,Alosa aestivalis,blueback_herring,Connecticut|Delaware|Florida|Georgia|New York|North Carolina|Pennsylvania|Rhode Island
+northern_quahog,northern quahog,Mercenaria mercenaria,Species,shellfish,Mercenaria mercenaria,northern_quahog,Alaska|California|Connecticut|Delaware|Georgia|Hawaii|Pennsylvania|Texas
+inconnu,inconnu,Stenodus leucichthys,Species,fish,Stenodus leucichthys,inconnu,Alaska
+shoal_bass,shoal bass,Micropterus cataractae,Species,fish,Micropterus cataractae,shoal_bass,Alabama|Florida|Georgia
+caribbean_spiny_lobster,caribbean spiny lobster,Panulirus argus,Species,shellfish,Panulirus argus,caribbean_spiny_lobster|spiny_lobsters|spiny_lobster_97647,California|Hawaii|North Carolina
+tanner_crab,tanner crab,Chionoecetes bairdi,Species,shellfish,Chionoecetes bairdi,tanner_crab,Alaska
+north_pacific_spiny_dogfish,north pacific spiny dogfish,Squalus suckleyi,Species,fish,Squalus suckleyi,north_pacific_spiny_dogfish,Alaska|California
+piked_dogfish,piked dogfish,Squalus acanthias,Species,fish,Squalus acanthias,piked_dogfish,Delaware|Federal - Northeast and Mid-Atlantic|Georgia|New York|North Carolina
+cabezon,cabezon,Scorpaenichthys marmoratus,Species,fish,Scorpaenichthys marmoratus,cabezon,California
+chain_pickerel,chain pickerel,Esox niger,Species,fish,Esox niger,chain_pickerel,Connecticut|Florida|Georgia|Maine|New York|Pennsylvania|Rhode Island
+white_crappie,white crappie,Pomoxis annularis,Species,fish,Pomoxis annularis,white_crappie,Alaska|Delaware|Georgia|Louisiana|New York|Pennsylvania|Texas
+black_sea_bass,black sea bass,Centropristis striata,Species,fish,Centropristis striata,black_sea_bass,California|Delaware|Federal - Northeast and Mid-Atlantic|Georgia|New York|North Carolina|Virginia
+river_herring,river herring,Alosa chrysochloris,Species,fish,Alosa chrysochloris,river_herring,Alabama|Delaware|Maine|New York|North Carolina|Pennsylvania|Virginia
+pumpkinseed,pumpkinseed,Lepomis gibbosus,Species,fish,Lepomis gibbosus,pumpkinseed,Alaska|Delaware|New York|Pennsylvania
+bonnethead,bonnethead,Sphyrna tiburo,Species,fish,Sphyrna tiburo,bonnethead,Alabama|Delaware|Federal - Atlantic|Georgia|Mississippi|New York|Texas|Virginia
+scalloped_hammerhead,scalloped hammerhead,Sphyrna lewini,Species,fish,Sphyrna lewini,scalloped_hammerhead,Alabama|Delaware|Federal - Atlantic|Georgia|Mississippi|New York|Texas|Virginia
+smooth_hammerhead,smooth hammerhead,Sphyrna zygaena,Species,fish,Sphyrna zygaena,smooth_hammerhead,Alabama|Delaware|Federal - Atlantic|Georgia|Mississippi|New York|Texas|Virginia
+redbreast_sunfish,redbreast sunfish,Lepomis auritus,Species,fish,Lepomis auritus,redbreast_sunfish,Florida|Georgia|New York|South Carolina
+flathead_catfish,flathead catfish,Pylodictis olivaris,Species,fish,Pylodictis olivaris,flathead_catfish,California|Delaware|Georgia|Louisiana|Pennsylvania|Texas
+rock_bass,rock bass,Ambloplites rupestris,Species,fish,Ambloplites rupestris,rock_bass,Connecticut|Georgia|New York|Pennsylvania
+fathead_minnow,fathead minnow,Pimephales promelas,Species,fish,Pimephales promelas,fathead_minnow,Alaska|California|Florida|Maine|New York|Rhode Island|South Carolina|Texas
+great_hammerhead,great hammerhead,Sphyrna mokarran,Species,fish,Sphyrna mokarran,great_hammerhead,Alabama|Delaware|Federal - Atlantic|Georgia|Mississippi|New York|Texas|Virginia
+sauger,sauger,Sander canadensis,Species,fish,Sander canadensis,sauger,Alabama|Georgia|New York|Pennsylvania|South Carolina
+dolphin,dolphin,Coryphaena hippurus,Species,fish,Coryphaena hippurus,dolphin,California|Georgia|Hawaii|Mississippi|North Carolina
+cusk,cusk,Brosme brosme,Species,fish,Brosme brosme,cusk,Federal - Northeast and Mid-Atlantic|Maine
+cobia,cobia,Rachycentron canadum,Species,fish,Rachycentron canadum,cobia,Delaware|Georgia|Louisiana|Mississippi|New York|North Carolina|Texas|Virginia
+hickory_shad,hickory shad,Alosa mediocris,Species,fish,Alosa mediocris,hickory_shad,Connecticut|Delaware|Florida|Georgia|New York|North Carolina|Pennsylvania
+atlantic_sharpnose_shark,atlantic sharpnose shark,Rhizoprionodon terraenovae,Species,fish,Rhizoprionodon terraenovae,atlantic_sharpnose_shark,Alabama|Delaware|Federal - Atlantic|Georgia|Mississippi|New York|Texas|Virginia
+weakfish,weakfish,Cynoscion regalis,Species,fish,Cynoscion regalis,weakfish,Delaware|Federal - Northeast and Mid-Atlantic|Georgia|New York|North Carolina
+golden_shiner,golden shiner,Notemigonus crysoleucas,Species,fish,Notemigonus crysoleucas,golden_shiner,Alaska|California|Florida|Maine|New York|South Carolina|Texas
+pinto_abalone,pinto abalone,Haliotis kamtschatkana,Species,shellfish,Haliotis kamtschatkana,pinto_abalone,Alaska
+blue_catfish,blue catfish,Ictalurus furcatus,Species,fish,Ictalurus furcatus,blue_catfish,California|Delaware|Georgia|Louisiana|South Carolina|Texas|Virginia
+summer_flounder,summer flounder,Paralichthys dentatus,Species,fish,Paralichthys dentatus,summer_flounder,Delaware|Federal - Northeast and Mid-Atlantic|New York|Virginia
+yelloweye_rockfish,yelloweye rockfish,Sebastes ruberrimus,Species,fish,Sebastes ruberrimus,yelloweye_rockfish,Alaska|California
+albacore,albacore,Thunnus alalunga,Species,fish,Thunnus alalunga,albacore,California|Federal - Atlantic
+bigeye_scad,bigeye scad,Selar crumenophthalmus,Species,fish,Selar crumenophthalmus,bigeye_scad,Hawaii
+brown_bullhead,brown bullhead,Ameiurus nebulosus,Species,fish,Ameiurus nebulosus,brown_bullhead,California|Connecticut|Pennsylvania
+striped_mullet,striped mullet,Mugil cephalus,Species,fish,Mugil cephalus,striped_mullet,Hawaii|Louisiana|Mississippi|North Carolina
+suwannee_bass,suwannee bass,Micropterus notius,Species,fish,Micropterus notius,suwannee_bass,Florida|Georgia
+goldfish,goldfish,Carassius auratus,Species,fish,Carassius auratus,goldfish,California|Florida|Maine|New York|Pennsylvania|Rhode Island|South Carolina|Texas
+atlantic_spanish_mackerel,atlantic spanish mackerel,Scomberomorus maculatus,Species,fish,Scomberomorus maculatus,atlantic_spanish_mackerel,Delaware|Georgia|Louisiana|Mississippi|New York|North Carolina|Texas
+yellowfin_tuna,yellowfin tuna,Thunnus albacares,Species,fish,Thunnus albacares,yellowfin_tuna,Alabama|California|Federal - Atlantic|Mississippi|North Carolina
+great_white_shark,great white shark,Carcharodon carcharias,Species,fish,Carcharodon carcharias,great_white_shark,California|Mississippi|North Carolina|Virginia
+shortfin_mako,shortfin mako,Isurus oxyrinchus,Species,fish,Isurus oxyrinchus,shortfin_mako,California|Delaware|Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+bluefin_tuna,bluefin tuna,Thunnus thynnus,Species,fish,Thunnus thynnus,bluefin_tuna,California|Federal - Atlantic|North Carolina
+lake_sturgeon,lake sturgeon,Acipenser fulvescens,Species,fish,Acipenser fulvescens,lake_sturgeon|sturgeon,Georgia|New York
+quillback_rockfish,quillback rockfish,Sebastes maliger,Species,fish,Sebastes maliger,quillback_rockfish,Alaska|California
+white_sturgeon,white sturgeon,Acipenser transmontanus,Species,fish,Acipenser transmontanus,white_sturgeon|sturgeon,California|Georgia
+signal_crayfish,signal crayfish,Pacifastacus leniusculus,Species,shellfish,Pacifastacus leniusculus,signal_crayfish,Alaska
+bigeye_tuna,bigeye tuna,Thunnus obesus,Species,fish,Thunnus obesus,bigeye_tuna,Alabama|California|Federal - Atlantic|Mississippi|North Carolina
+king_mackerel,king mackerel,Scomberomorus cavalla,Species,fish,Scomberomorus cavalla,king_mackerel,Georgia|Louisiana|Mississippi|New York|North Carolina|Texas
+grass_carp,grass carp,Ctenopharyngodon idella,Species,fish,Ctenopharyngodon idella,grass_carp,California|Delaware|Florida|Pennsylvania|South Carolina|Texas
+warmouth,warmouth,Lepomis gulosus,Species,fish,Lepomis gulosus,warmouth,Florida|Georgia|Texas
+blacktip_shark,blacktip shark,Carcharhinus limbatus,Species,fish,Carcharhinus limbatus,blacktip_shark,Delaware|Federal - Atlantic|Mississippi|New York|Texas|Virginia
+sand_tiger,sand tiger,Carcharias taurus,Species,fish,Carcharias taurus,sand_tiger,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas|Virginia
+alabama_bass,alabama bass,Micropterus henshalli,Species,fish,Micropterus henshalli,alabama_bass,Alabama|South Carolina|Texas
+sablefish,sablefish,Anoplopoma fimbria,Species,fish,Anoplopoma fimbria,sablefish,Alaska|California
+european_green_crab,european green crab,Carcinus maenas,Species,shellfish,Carcinus maenas,european_green_crab,Alaska|Connecticut|New York
+spotted_seatrout,spotted seatrout,Cynoscion nebulosus,Species,fish,Cynoscion nebulosus,spotted_seatrout,Delaware|Georgia|Louisiana|Mississippi|North Carolina|Texas|Virginia
+black_drum,black drum,Pogonias cromis,Species,fish,Pogonias cromis,black_drum,Delaware|Federal - Northeast and Mid-Atlantic|Georgia|Louisiana|Mississippi|North Carolina
+bowfin,bowfin,Amia calva,Species,fish,Amia calva,bowfin,Connecticut|Florida|Louisiana|Pennsylvania
+atlantic_sturgeon,atlantic sturgeon,Acipenser oxyrinchus,Species,fish,Acipenser oxyrinchus,atlantic_sturgeon|sturgeon,Delaware|Federal - Northeast and Mid-Atlantic|Florida|Georgia|New York|North Carolina
+tiger_shark,tiger shark,Galeocerdo cuvier,Species,fish,Galeocerdo cuvier,tiger_shark,Delaware|Federal - Atlantic|Hawaii|Mississippi|New York|Virginia
+red_snapper,red snapper,Lutjanus campechanus,Species,fish,Lutjanus campechanus,red_snapper,Alabama|Georgia|Mississippi|North Carolina|Texas
+sandbar_shark,sandbar shark,Carcharhinus plumbeus,Species,fish,Carcharhinus plumbeus,sandbar_shark,Delaware|Mississippi|North Carolina|Virginia
+bull_shark,bull shark,Carcharhinus leucas,Species,fish,Carcharhinus leucas,bull_shark,Delaware|Federal - Atlantic|Mississippi|New York|Virginia
+lemon_shark,lemon shark,Negaprion brevirostris,Species,fish,Negaprion brevirostris,lemon_shark,Delaware|Federal - Atlantic|Mississippi|New York|Virginia
+nurse_shark,nurse shark,Ginglymostoma cirratum,Species,fish,Ginglymostoma cirratum,nurse_shark,Delaware|Federal - Atlantic|Mississippi|New York|Virginia
+threadfin_shad,threadfin shad,Dorosoma petenense,Species,fish,Dorosoma petenense,threadfin_shad,California|Georgia|Texas
+blue_shark,blue shark,Prionace glauca,Species,fish,Prionace glauca,blue_shark,California|Federal - Atlantic|Mississippi|New York
+redeye_bass,redeye bass,Micropterus coosae,Species,fish,Micropterus coosae,redeye_bass,Alabama|California|Georgia|South Carolina
+tautog,tautog,Tautoga onitis,Species,fish,Tautoga onitis,tautog,Delaware|Federal - Northeast and Mid-Atlantic|New York
+atlantic_menhaden,atlantic menhaden,Brevoortia tyrannus,Species,fish,Brevoortia tyrannus,atlantic_menhaden,Connecticut|Delaware|New York
+skipjack_tuna,skipjack tuna,Katsuwonus pelamis,Species,fish,Katsuwonus pelamis,skipjack_tuna,California|Federal - Atlantic|Hawaii
+california_scorpionfish,california scorpionfish,Scorpaena guttata,Species,fish,Scorpaena guttata,california_scorpionfish,California
+uhu_uliuli,uhu uliuli,Chlorurus perspicillatus,Species,fish,Chlorurus perspicillatus,uhu_uliuli,Hawaii
+sailfish,sailfish,Istiophorus platypterus,Species,fish,Istiophorus platypterus,sailfish,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+fallfish,fallfish,Semotilus corporalis,Species,fish,Semotilus corporalis,fallfish,Maine|New York|Pennsylvania|Rhode Island
+redfin_pickerel,redfin pickerel,Esox americanus,Species,fish,Esox americanus,redfin_pickerel,Florida|Georgia|Maine
+atlantic_angel_shark,atlantic angel shark,Squatina dumeril,Species,fish,Squatina dumeril,atlantic_angel_shark,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas|Virginia
+bigeye_thresher,bigeye thresher,Alopias superciliosus,Species,fish,Alopias superciliosus,bigeye_thresher,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas|Virginia
+round_goby,round goby,Neogobius melanostomus,Species,fish,Neogobius melanostomus,round_goby,Alaska|New York|Pennsylvania
+winter_flounder,winter flounder,Pseudopleuronectes americanus,Species,fish,Pseudopleuronectes americanus,winter_flounder,Delaware|Federal - Northeast and Mid-Atlantic
+asian_clam,asian clam,Corbicula fluminea,Species,shellfish,Corbicula fluminea,asian_clam,Alabama|Alaska|Florida|South Carolina
+white_seabass,white seabass,Atractoscion nobilis,Species,fish,Atractoscion nobilis,white_seabass,California
+mackerel_scad,mackerel scad,Decapterus macarellus,Species,fish,Decapterus macarellus,mackerel_scad,Hawaii
+ruby_snapper,ruby snapper,Etelis coruscans,Species,fish,Etelis coruscans,ruby_snapper,Hawaii
+blue_marlin,blue marlin,Makaira nigricans,Species,fish,Makaira nigricans,blue_marlin,California|Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+common_carp,common carp,Cyprinus carpio,Species,fish,Cyprinus carpio,common_carp,Connecticut|Pennsylvania|Texas
+bluefish,bluefish,Pomatomus saltatrix,Species,fish,Pomatomus saltatrix,bluefish,Delaware|Federal - Northeast and Mid-Atlantic|Georgia|New York|North Carolina
+scup,scup,Stenotomus chrysops,Species,fish,Stenotomus chrysops,scup|porgies,Alabama|Delaware|Federal - Northeast and Mid-Atlantic|New York|North Carolina|Virginia
+rusty_crayfish,rusty crayfish,Faxonius rusticus,Species,shellfish,Faxonius rusticus,rusty_crayfish,Alabama|Alaska|New York|South Carolina
+finetooth_shark,finetooth shark,Carcharhinus isodon,Species,fish,Carcharhinus isodon,finetooth_shark,Delaware|Federal - Atlantic|Mississippi|Virginia
+spinner_shark,spinner shark,Carcharhinus brevipinna,Species,fish,Carcharhinus brevipinna,spinner_shark,Delaware|Mississippi|New York|Virginia
+black_rockfish,black rockfish,Sebastes melanops,Species,fish,Sebastes melanops,black_rockfish,Alaska|California
+copper_rockfish,copper rockfish,Sebastes caurinus,Species,fish,Sebastes caurinus,copper_rockfish,Alaska|California
+spotted_sunfish,spotted sunfish,Lepomis punctatus,Species,fish,Lepomis punctatus,spotted_sunfish,Florida|Georgia
+white_sucker,white sucker,Catostomus commersonii,Species,fish,Catostomus commersonii,white_sucker,Maine|New York
+bristletoothed_surgeonfish,bristletoothed surgeonfish,Ctenochaetus strigosus,Species,fish,Ctenochaetus strigosus,bristletoothed_surgeonfish,Hawaii
+pacific_sardine,pacific sardine,Sardinops sagax,Species,fish,Sardinops sagax,pacific_sardine,California
+starry_flounder,starry flounder,Platichthys stellatus,Species,fish,Platichthys stellatus,starry_flounder,California
+red_king_crab,red king crab,Paralithodes camtschaticus,Species,shellfish,Paralithodes camtschaticus,red_king_crab,Alaska
+pacific_mackerel,pacific mackerel,Scomber japonicus,Species,fish,Scomber japonicus,pacific_mackerel,California
+tucunare,tucunare,Cichla ocellaris,Species,fish,Cichla ocellaris,tucunare,Florida|Hawaii
+bicolor_parrotfish,bicolor parrotfish,Scarus rubroviolaceus,Species,fish,Scarus rubroviolaceus,bicolor_parrotfish,Hawaii
+paddlefish,paddlefish,Polyodon spathula,Species,fish,Polyodon spathula,paddlefish,Alabama|Louisiana|New York|Pennsylvania|Texas
+white_marlin,white marlin,Kajikia albida,Species,fish,Kajikia albida,white_marlin,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+sheepshead,sheepshead,Archosargus probatocephalus,Species,fish,Archosargus probatocephalus,sheepshead|porgies,Alabama|Georgia|Louisiana|Mississippi|North Carolina
+tripletail,tripletail,Lobotes surinamensis,Species,fish,Lobotes surinamensis,tripletail,Alabama|Georgia|Mississippi|Texas
+shortnose_sturgeon,shortnose sturgeon,Acipenser brevirostrum,Species,fish,Acipenser brevirostrum,shortnose_sturgeon|sturgeon,Federal - Northeast and Mid-Atlantic|Florida|Georgia|New York|North Carolina
+flier,flier,Centrarchus macropterus,Species,fish,Centrarchus macropterus,flier,Florida|Georgia
+gizzard_shad,gizzard shad,Dorosoma cepedianum,Species,fish,Dorosoma cepedianum,gizzard_shad,Georgia|Pennsylvania|Texas
+alligator_gar,alligator gar,Atractosteus spatula,Species,fish,Atractosteus spatula,alligator_gar,Alabama|Florida|Texas
+lobsters,lobsters,Homarus americanus,Species,shellfish,Homarus americanus,lobsters,California|Delaware|Federal - Northeast and Mid-Atlantic|New York
+china_rockfish,china rockfish,Sebastes nebulosus,Species,fish,Sebastes nebulosus,china_rockfish,Alaska|California
+golden_king_crab,golden king crab,Lithodes aequispinus,Species,shellfish,Lithodes aequispinus,golden_king_crab,Alaska
+jack_mackerel,jack mackerel,Trachurus symmetricus,Species,fish,Trachurus symmetricus,jack_mackerel,California
+nehu,nehu,Encrasicholina purpurea,Species,fish,Encrasicholina purpurea,nehu|anchovies,California|Hawaii
+northern_anchovy,northern anchovy,Engraulis mordax,Species,fish,Engraulis mordax,northern_anchovy|anchovies,California
+eastern_pacific_bonito,eastern pacific bonito,Sarda chiliensis,Species,fish,Sarda chiliensis,eastern_pacific_bonito,California
+blue_king_crab,blue king crab,Paralithodes platypus,Species,shellfish,Paralithodes platypus,blue_king_crab,Alaska
+hooligan,hooligan,Thaleichthys pacificus,Species,fish,Thaleichthys pacificus,hooligan|smelts,Alaska|California|Maine
+longjaw_mudsucker,longjaw mudsucker,Gillichthys mirabilis,Species,fish,Gillichthys mirabilis,longjaw_mudsucker,California
+eastern_mosquitofish,eastern mosquitofish,Gambusia affinis,Species,fish,Gambusia affinis,eastern_mosquitofish,Alaska|California
+ruby_snapper_168903,ruby snapper,Etelis carbunculus,Species,fish,Etelis carbunculus,ruby_snapper_168903,Hawaii
+kelp_greenling,kelp greenling,Hexagrammos decagrammus,Species,fish,Hexagrammos decagrammus,kelp_greenling,California
+dusky_shark,dusky shark,Carcharhinus obscurus,Species,fish,Carcharhinus obscurus,dusky_shark,Mississippi|North Carolina|Virginia
+tarpon,tarpon,Megalops atlanticus,Species,fish,Megalops atlanticus,tarpon,Alabama|Georgia|Mississippi|North Carolina|Texas
+white_catfish,white catfish,Ameiurus catus,Species,fish,Ameiurus catus,white_catfish,California|Connecticut
+yellow_bullhead,yellow bullhead,Ameiurus natalis,Species,fish,Ameiurus natalis,yellow_bullhead,California|Connecticut|Florida
+sharpnose_sevengill_shark,sharpnose sevengill shark,Heptranchias perlo,Species,fish,Heptranchias perlo,sharpnose_sevengill_shark,California|Georgia|Mississippi|North Carolina
+bluntnose_sixgill_shark,bluntnose sixgill shark,Hexanchus griseus,Species,fish,Hexanchus griseus,bluntnose_sixgill_shark,California|Georgia|Mississippi|North Carolina
+freshwater_drum,freshwater drum,Aplodinotus grunniens,Species,fish,Aplodinotus grunniens,freshwater_drum,Louisiana|New York|Pennsylvania
+octopus,octopus,Octopoda,Order,shellfish,Octopoda,octopus,Alaska
+tilapia,tilapia,Oreochromis,Genus,fish,Oreochromis,tilapia,Texas
+gag_grouper,gag grouper,Mycteroperca microlepis,Species,fish,Mycteroperca microlepis,gag_grouper,Alabama|Georgia|Mississippi
+snakehead,snakehead,Channa argus,Species,fish,Channa argus,snakehead,Delaware|Georgia|New York
+bigeye_sixgill_shark,bigeye sixgill shark,Hexanchus nakamurai,Species,fish,Hexanchus nakamurai,bigeye_sixgill_shark,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+caribbean_sharpnose_shark,caribbean sharpnose shark,Rhizoprionodon porosus,Species,fish,Rhizoprionodon porosus,caribbean_sharpnose_shark,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+oceanic_whitetip_shark,oceanic whitetip shark,Carcharhinus longimanus,Species,fish,Carcharhinus longimanus,oceanic_whitetip_shark,Federal - Atlantic|Georgia|Mississippi|North Carolina|Texas
+atlantic_croaker,atlantic croaker,Micropogonias undulatus,Species,fish,Micropogonias undulatus,atlantic_croaker,Delaware|Georgia
+oscar,oscar,Astronotus ocellatus,Species,fish,Astronotus ocellatus,oscar,Hawaii
+red_shiner,red shiner,Cyprinella lutrensis,Species,fish,Cyprinella lutrensis,red_shiner,Alabama|California
+round_whitefish,round whitefish,Prosopium cylindraceum,Species,fish,Prosopium cylindraceum,round_whitefish,Maine|New York
+vermilion_rockfish,vermilion rockfish,Sebastes miniatus,Species,fish,Sebastes miniatus,vermilion_rockfish,Alaska|California
+cod,cod,Gadus morhua,Species,fish,Gadus morhua,cod,Federal - Northeast and Mid-Atlantic|New York
+butter_sole,butter sole,Isopsetta isolepis,Species,fish,Isopsetta isolepis,butter_sole,California
+california_halibut,california halibut,Paralichthys californicus,Species,fish,Paralichthys californicus,california_halibut,California
+curlfin_sole,curlfin sole,Pleuronichthys decurrens,Species,fish,Pleuronichthys decurrens,curlfin_sole,California
+flathead_sole,flathead sole,Hippoglossoides elassodon,Species,fish,Hippoglossoides elassodon,flathead_sole,California
+petrale_sole,petrale sole,Eopsetta jordani,Species,fish,Eopsetta jordani,petrale_sole,California
+rex_sole,rex sole,Glyptocephalus zachirus,Species,fish,Glyptocephalus zachirus,rex_sole,California
+rock_sole,rock sole,Lepidopsetta bilineata,Species,fish,Lepidopsetta bilineata,rock_sole,California
+sand_sole,sand sole,Psettichthys melanostictus,Species,fish,Psettichthys melanostictus,sand_sole,California
+yellowtail_jack,yellowtail jack,Seriola dorsalis,Species,fish,Seriola dorsalis,yellowtail_jack|amberjack,California|Georgia
+crimson_jobfish,crimson jobfish,Pristipomoides filamentosus,Species,fish,Pristipomoides filamentosus,crimson_jobfish,Hawaii
+blacknose_shark,blacknose shark,Carcharhinus acronotus,Species,fish,Carcharhinus acronotus,blacknose_shark,Federal - Atlantic|Mississippi|Virginia
+acadian_redfish,acadian redfish,Sebastes fasciatus,Species,fish,Sebastes fasciatus,acadian_redfish,Federal - Northeast and Mid-Atlantic
+snook,snook,Centropomus undecimalis,Species,fish,Centropomus undecimalis,snook,Alabama|Texas
+thresher_shark,thresher shark,Alopias vulpinus,Species,fish,Alopias vulpinus,thresher_shark,California|Federal - Atlantic|Mississippi
+shadow_bass,shadow bass,Ambloplites ariommus,Species,fish,Ambloplites ariommus,shadow_bass,Florida|Georgia
+spot,spot,Leiostomus xanthurus,Species,fish,Leiostomus xanthurus,spot,Georgia|North Carolina|Virginia
+chattahoochee_bass,chattahoochee bass,Micropterus chattahoochae,Species,fish,Micropterus chattahoochae,chattahoochee_bass,Alabama|Georgia
+longnose_sucker,longnose sucker,Catostomus catostomus,Species,fish,Catostomus catostomus,longnose_sucker,Maine|New York
+tallapoosa_bass,tallapoosa bass,Micropterus tallapoosae,Species,fish,Micropterus tallapoosae,tallapoosa_bass,Alabama|Georgia
+virile_crayfish,virile crayfish,Faxonius virilis,Species,shellfish,Faxonius virilis,virile_crayfish,Alabama|Alaska
+yellowtail_rockfish,yellowtail rockfish,Sebastes flavidus,Species,fish,Sebastes flavidus,yellowtail_rockfish,Alaska|California
+blue_rockfish,blue rockfish,Sebastes mystinus,Species,fish,Sebastes mystinus,blue_rockfish,Alaska|California
+dusky_rockfish,dusky rockfish,Sebastes ciliatus,Species,fish,Sebastes ciliatus,dusky_rockfish,Alaska|California
+stonecat,stonecat,Noturus flavus,Species,fish,Noturus flavus,stonecat,New York|Pennsylvania
+european_rudd,european rudd,Scardinius erythrophthalmus,Species,fish,Scardinius erythrophthalmus,european_rudd,Alabama|Florida|New York|Pennsylvania|South Carolina
+black_and_yellow_rockfish,black-and-yellow rockfish,Sebastes chrysomelas,Species,fish,Sebastes chrysomelas,black_and_yellow_rockfish,California
+blue_mud_shrimp,blue mud shrimp,Upogebia pugettensis,Species,shellfish,Upogebia pugettensis,blue_mud_shrimp,California
+broomtail_grouper,broomtail grouper,Mycteroperca xenarcha,Species,fish,Mycteroperca xenarcha,broomtail_grouper,California
+california_sheephead,california sheephead,Semicossyphus pulcher,Species,fish,Semicossyphus pulcher,california_sheephead,California
+garibaldi,garibaldi,Hypsypops rubicundus,Species,fish,Hypsypops rubicundus,garibaldi,California
+bay_ghost_shrimp,bay ghost shrimp,Neotrypaea californiensis,Species,shellfish,Neotrypaea californiensis,bay_ghost_shrimp,California
+giant_sea_bass,giant sea bass,Stereolepis gigas,Species,fish,Stereolepis gigas,giant_sea_bass,California
+gulf_grouper,gulf grouper,Mycteroperca jordani,Species,fish,Mycteroperca jordani,gulf_grouper,California
+kala,kala,Naso hexacanthus,Species,fish,Naso hexacanthus,kala,Hawaii
+lavender_snapper,lavender snapper,Pristipomoides sieboldii,Species,fish,Pristipomoides sieboldii,lavender_snapper,Hawaii
+spanner_crab,spanner crab,Ranina ranina,Species,shellfish,Ranina ranina,spanner_crab,Hawaii
+rusty_smalltooth_jobfish,rusty smalltooth jobfish,Aphareus rutilans,Species,fish,Aphareus rutilans,rusty_smalltooth_jobfish,Hawaii
+leopard_shark,leopard shark,Triakis semifasciata,Species,fish,Triakis semifasciata,leopard_shark,California
+moi,moi,Polydactylus sexfilis,Species,fish,Polydactylus sexfilis,moi,Hawaii
+ocean_whitefish,ocean whitefish,Caulolatilus princeps,Species,fish,Caulolatilus princeps,ocean_whitefish,California
+pacific_herring,pacific herring,Clupea pallasii,Species,fish,Clupea pallasii,pacific_herring,California
+pacific_sanddab,pacific sanddab,Citharichthys sordidus,Species,fish,Citharichthys sordidus,pacific_sanddab,California
+shiner_perch,shiner perch,Cymatogaster aggregata,Species,fish,Cymatogaster aggregata,shiner_perch,California
+soupfin_shark,soupfin shark,Galeorhinus galeus,Species,fish,Galeorhinus galeus,soupfin_shark,California
+banded_spiny_lobster,banded spiny lobster,Panulirus marginatus,Species,shellfish,Panulirus marginatus,banded_spiny_lobster|spiny_lobsters|spiny_lobster_97647,California|Hawaii
+bigeye_sand_tiger,bigeye sand tiger,Odontaspis noronhai,Species,fish,Odontaspis noronhai,bigeye_sand_tiger,Federal - Atlantic|Georgia|Texas
+green_sunfish,green sunfish,Lepomis cyanellus,Species,fish,Lepomis cyanellus,green_sunfish,Rhode Island|Texas
+longfin_mako,longfin mako,Isurus paucus,Species,fish,Isurus paucus,longfin_mako,Federal - Atlantic|Georgia|Texas
+whale_shark,whale shark,Rhincodon typus,Species,fish,Rhincodon typus,whale_shark,Hawaii|Mississippi|North Carolina
+banded_killifish,banded killifish,Fundulus diaphanus,Species,fish,Fundulus diaphanus,banded_killifish,Connecticut|Maine|New York
+bigeye,bigeye,Priacanthus arenatus,Species,fish,Priacanthus arenatus,bigeye,Federal - Atlantic|North Carolina
+gray_snapper,gray snapper,Lutjanus griseus,Species,fish,Lutjanus griseus,gray_snapper,Alabama|Mississippi
+southern_kingfish,southern kingfish,Menticirrhus americanus,Species,fish,Menticirrhus americanus,southern_kingfish,Mississippi
+longnose_gar,longnose gar,Lepisosteus osseus,Species,fish,Lepisosteus osseus,longnose_gar,Florida
+clarias_catfish,clarias catfish,Clarias batrachus,Species,fish,Clarias batrachus,clarias_catfish,Alabama|Delaware|South Carolina
+yellow_bass,yellow bass,Morone mississippiensis,Species,fish,Morone mississippiensis,yellow_bass,Alabama|Louisiana|Texas
+porbeagle_shark,porbeagle shark,Lamna nasus,Species,fish,Lamna nasus,porbeagle_shark,Federal - Atlantic|Mississippi|New York
+blacknose_dace,blacknose dace,Rhinichthys atratulus,Species,fish,Rhinichthys atratulus,blacknose_dace,Maine|New York
+brown_rockfish,brown rockfish,Sebastes auriculatus,Species,fish,Sebastes auriculatus,brown_rockfish,Alaska|California
+canary_rockfish,canary rockfish,Sebastes pinniger,Species,fish,Sebastes pinniger,canary_rockfish,Alaska|California
+lake_whitefish,lake whitefish,Coregonus clupeaformis,Species,fish,Coregonus clupeaformis,lake_whitefish,Maine|New York
+silvergray_rockfish,silvergray rockfish,Sebastes brevispinis,Species,fish,Sebastes brevispinis,silvergray_rockfish,Alaska|California
+spotted_gar,spotted gar,Lepisosteus oculatus,Species,fish,Lepisosteus oculatus,spotted_gar,Florida|Pennsylvania
+swamp_darter,swamp darter,Etheostoma fusiforme,Species,fish,Etheostoma fusiforme,swamp_darter,Maine|New York
+widow_rockfish,widow rockfish,Sebastes entomelas,Species,fish,Sebastes entomelas,widow_rockfish,Alaska|California
+mummichog,mummichog,Fundulus heteroclitus,Species,fish,Fundulus heteroclitus,mummichog,Connecticut|Maine|New York
+rougheye_rockfish,rougheye rockfish,Sebastes aleutianus,Species,fish,Sebastes aleutianus,rougheye_rockfish,Alaska|California
+arrowtooth_flounder,arrowtooth flounder,Atheresthes stomias,Species,fish,Atheresthes stomias,arrowtooth_flounder,California
+barred_sand_bass,barred sand bass,Paralabrax nebulifer,Species,fish,Paralabrax nebulifer,barred_sand_bass,California
+bronzespotted_rockfish,bronzespotted rockfish,Sebastes gilli,Species,fish,Sebastes gilli,bronzespotted_rockfish,California
+cahaba_bass,cahaba bass,Micropterus cahabae,Species,fish,Micropterus cahabae,cahaba_bass,Alabama
+cowcod,cowcod,Sebastes levis,Species,fish,Sebastes levis,cowcod,California
+dover_sole,dover sole,Microstomus pacificus,Species,fish,Microstomus pacificus,dover_sole,California
+english_sole,english sole,Parophrys vetulus,Species,fish,Parophrys vetulus,english_sole,California
+finescale_codling,finescale codling,Antimora microlepis,Species,fish,Antimora microlepis,finescale_codling,California
+green_sturgeon,green sturgeon,Acipenser medirostris,Species,fish,Acipenser medirostris,green_sturgeon|sturgeon,California|Georgia
+guadalupe_bass,guadalupe bass,Micropterus treculii,Species,fish,Micropterus treculii,guadalupe_bass,Texas
+hapuu,hāpu‘u,Epinephelus quernus,Species,fish,Epinephelus quernus,hapuu,Hawaii
+kelp_bass,kelp bass,Paralabrax clathratus,Species,fish,Paralabrax clathratus,kelp_bass,California
+longspine_thornyhead,longspine thornyhead,Sebastolobus altivelis,Species,fish,Sebastolobus altivelis,longspine_thornyhead,California
+blue_goatfish,blue goatfish,Parupeneus cyclostomus,Species,fish,Parupeneus cyclostomus,blue_goatfish,Hawaii
+olive_rockfish,olive rockfish,Sebastes serranoides,Species,fish,Sebastes serranoides,olive_rockfish,California
+pacific_cod,pacific cod,Gadus macrocephalus,Species,fish,Gadus macrocephalus,pacific_cod,California
+pacific_staghorn_sculpin,pacific staghorn sculpin,Leptocottus armatus,Species,fish,Leptocottus armatus,pacific_staghorn_sculpin,California
+pacific_whiting,pacific whiting,Merluccius productus,Species,fish,Merluccius productus,pacific_whiting,California
+ratfish,ratfish,Chimaera monstrosa,Species,fish,Chimaera monstrosa,ratfish,California
+red_abalone,red abalone,Haliotis rufescens,Species,shellfish,Haliotis rufescens,red_abalone,California
+red_swamp_crayfish,red swamp crayfish,Procambarus clarkii,Species,shellfish,Procambarus clarkii,red_swamp_crayfish,Alaska
+redside_shiner,redside shiner,Richardsonius balteatus,Species,fish,Richardsonius balteatus,redside_shiner,Alaska
+rock_greenling,rock greenling,Hexagrammos lagocephalus,Species,fish,Hexagrammos lagocephalus,rock_greenling,California
+topsmelt,topsmelt,Atherinops affinis,Species,fish,Atherinops affinis,topsmelt,California
+warrior_bass,warrior bass,Micropterus warriorensis,Species,fish,Micropterus warriorensis,warrior_bass,Alabama
+vanikolo_goatfish,vanikolo goatfish,Mulloidichthys vanicolensis,Species,fish,Mulloidichthys vanicolensis,vanikolo_goatfish,Hawaii
+iao,‘iao,Atherinomorus insularum,Species,fish,Atherinomorus insularum,iao,Hawaii
+mississippi_silverside,mississippi silverside,Menidia beryllina,Species,fish,Menidia beryllina,mississippi_silverside,California|Connecticut
+giant_mud_crab,giant mud crab,Scylla serrata,Species,shellfish,Scylla serrata,giant_mud_crab,Hawaii
+spotted_reef_crab,spotted reef crab,Carpilius maculatus,Species,shellfish,Carpilius maculatus,spotted_reef_crab,Hawaii
+basking_shark,basking shark,Cetorhinus maximus,Species,fish,Cetorhinus maximus,basking_shark,Mississippi|North Carolina
+bignose_shark,bignose shark,Carcharhinus altimus,Species,fish,Carcharhinus altimus,bignose_shark,Mississippi|North Carolina
+blueline_tilefish,blueline tilefish,Caulolatilus microps,Species,fish,Caulolatilus microps,blueline_tilefish,Delaware|Mississippi|Virginia
+caribbean_reef_shark,caribbean reef shark,Carcharhinus perezii,Species,fish,Carcharhinus perezii,caribbean_reef_shark,Mississippi|North Carolina
+galapagos_shark,galapagos shark,Carcharhinus galapagensis,Species,fish,Carcharhinus galapagensis,galapagos_shark,Mississippi|North Carolina
+blue_tilefish,blue tilefish,Lopholatilus chamaeleonticeps,Species,fish,Lopholatilus chamaeleonticeps,blue_tilefish,Delaware|Federal - Northeast and Mid-Atlantic|Virginia
+goliath_grouper,goliath grouper,Epinephelus itajara,Species,fish,Epinephelus itajara,goliath_grouper,Mississippi|North Carolina
+gray_triggerfish,gray triggerfish,Balistes capriscus,Species,fish,Balistes capriscus,gray_triggerfish,Alabama|Mississippi
+lane_snapper,lane snapper,Lutjanus synagris,Species,fish,Lutjanus synagris,lane_snapper,Alabama|Mississippi
+longbill_spearfish,longbill spearfish,Tetrapturus pfluegeri,Species,fish,Tetrapturus pfluegeri,longbill_spearfish,Federal - Atlantic|Mississippi|Texas
+copper_shark,copper shark,Carcharhinus brachyurus,Species,fish,Carcharhinus brachyurus,copper_shark,Mississippi|North Carolina
+night_shark,night shark,Carcharhinus signatus,Species,fish,Carcharhinus signatus,night_shark,Mississippi|North Carolina
+red_grouper,red grouper,Epinephelus morio,Species,fish,Epinephelus morio,red_grouper,Alabama|Mississippi
+silky_shark,silky shark,Carcharhinus falciformis,Species,fish,Carcharhinus falciformis,silky_shark,Mississippi|North Carolina
+smalltail_shark,smalltail shark,Carcharhinus porosus,Species,fish,Carcharhinus porosus,smalltail_shark,Mississippi|North Carolina
+wahoo,wahoo,Acanthocybium solandri,Species,fish,Acanthocybium solandri,wahoo,North Carolina|Texas
+warsaw_grouper,warsaw grouper,Epinephelus nigritus,Species,fish,Epinephelus nigritus,warsaw_grouper,Mississippi|North Carolina
+common_shiner,common shiner,Luxilus cornutus,Species,fish,Luxilus cornutus,common_shiner,Maine|New York
+creek_chub,creek chub,Semotilus atromaculatus,Species,fish,Semotilus atromaculatus,creek_chub,Maine|New York
+eastern_silvery_minnow,eastern silvery minnow,Hybognathus regius,Species,fish,Hybognathus regius,eastern_silvery_minnow,Maine|New York
+longear_sunfish,longear sunfish,Lepomis megalotis,Species,fish,Lepomis megalotis,longear_sunfish,Florida|Texas
+northern_redbelly_dace,northern redbelly dace,Chrosomus eos,Species,fish,Chrosomus eos,northern_redbelly_dace,Maine|New York
+redbanded_rockfish,redbanded rockfish,Sebastes babcocki,Species,fish,Sebastes babcocki,redbanded_rockfish,Alaska|California
+shortraker_rockfish,shortraker rockfish,Sebastes borealis,Species,fish,Sebastes borealis,shortraker_rockfish,Alaska|California
+snowy_grouper,snowy grouper,Epinephelus niveatus,Species,fish,Epinephelus niveatus,snowy_grouper,Mississippi
+asian_shore_crab,asian shore crab,Hemigrapsus sanguineus,Species,shellfish,Hemigrapsus sanguineus,asian_shore_crab,Connecticut|New York
+little_tunny,little tunny,Euthynnus alletteratus,Species,fish,Euthynnus alletteratus,little_tunny,North Carolina
+achilles_tang,achilles tang,Acanthurus achilles,Species,fish,Acanthurus achilles,achilles_tang,Hawaii
+milkfish,milkfish,Chanos chanos,Species,fish,Chanos chanos,milkfish,Hawaii
+calico_rockfish,calico rockfish,Sebastes dallii,Species,fish,Sebastes dallii,calico_rockfish,California
+finescale_dace,finescale dace,Chrosomus neogaeus,Species,fish,Chrosomus neogaeus,finescale_dace,Maine
+gopher_rockfish,gopher rockfish,Sebastes carnatus,Species,fish,Sebastes carnatus,gopher_rockfish,California
+grass_rockfish,grass rockfish,Sebastes rastrelliger,Species,fish,Sebastes rastrelliger,grass_rockfish,California
+horned_helmet,horned helmet,Cassis cornuta,Species,shellfish,Cassis cornuta,horned_helmet,Hawaii
+kelp_rockfish,kelp rockfish,Sebastes atrovirens,Species,fish,Sebastes atrovirens,kelp_rockfish,California
+kumu,kumu,Parupeneus porphyreus,Species,fish,Parupeneus porphyreus,kumu,Hawaii
+convict_tang,convict tang,Acanthurus sandvicensis,Species,fish,Acanthurus sandvicensis,convict_tang,Hawaii
+common_goatfish,common goatfish,Parupeneus multifasciatus,Species,fish,Parupeneus multifasciatus,common_goatfish,Hawaii
+munu,munu,Parupeneus insularis,Species,fish,Parupeneus insularis,munu,Hawaii
+pacific_pompano,pacific pompano,Peprilus simillimus,Species,fish,Peprilus simillimus,pacific_pompano,California
+peacock_bass,peacock bass,Bairdiella ronchus,Species,fish,Bairdiella ronchus,peacock_bass,Florida
+allegheny_pearl_dace,allegheny pearl dace,Margariscus margarita,Species,fish,Margariscus margarita,allegheny_pearl_dace,Maine
+queenfish,queenfish,Seriphus politus,Species,fish,Seriphus politus,queenfish,California
+red_porgy,red porgy,Pagrus pagrus,Species,fish,Pagrus pagrus,red_porgy|porgies,Alabama|Georgia
+round_herring,round herring,Etrumeus teres,Species,fish,Etrumeus teres,round_herring,California
+salmon_shark,salmon shark,Lamna ditropis,Species,fish,Lamna ditropis,salmon_shark,California
+shortspine_thornyhead,shortspine thornyhead,Sebastolobus alascanus,Species,fish,Sebastolobus alascanus,shortspine_thornyhead,California
+spot_shrimp,spot shrimp,Pandalus platyceros,Species,shellfish,Pandalus platyceros,spot_shrimp,Alaska
+spotted_sand_bass,spotted sand bass,Paralabrax maculatofasciatus,Species,fish,Paralabrax maculatofasciatus,spotted_sand_bass,California
+surf_smelt,surf smelt,Hypomesus pretiosus,Species,fish,Hypomesus pretiosus,surf_smelt|smelts,California|Maine
+bluebanded_sea_perch,bluebanded sea perch,Lutjanus kasmira,Species,fish,Lutjanus kasmira,bluebanded_sea_perch,Hawaii
+treefish,treefish,Sebastes serriceps,Species,fish,Sebastes serriceps,treefish,California
+atlantic_trumpet_triton,atlantic trumpet triton,Charonia tritonis,Species,shellfish,Charonia tritonis,atlantic_trumpet_triton,Hawaii
+blue_gray_snapper,blue-gray snapper,Aprion virescens,Species,fish,Aprion virescens,blue_gray_snapper,Hawaii
+yellowstripe_goatfish,yellowstripe goatfish,Mulloidichthys flavolineatus,Species,fish,Mulloidichthys flavolineatus,yellowstripe_goatfish,Hawaii
+rosy_goatfish,rosy goatfish,Mulloidichthys pfluegeri,Species,fish,Mulloidichthys pfluegeri,rosy_goatfish,Hawaii
+yellow_tang,yellow tang,Zebrasoma flavescens,Species,fish,Zebrasoma flavescens,yellow_tang,Hawaii
+oblique_banded_snapper,oblique-banded snapper,Pristipomoides zonatus,Species,fish,Pristipomoides zonatus,oblique_banded_snapper,Hawaii
+indo_pacific_bonefish,indo-pacific bonefish,Albula glossodonta,Species,fish,Albula glossodonta,indo_pacific_bonefish,Hawaii
+blotched_snakehead_fish,blotched snakehead fish,Channa maculata,Species,fish,Channa maculata,blotched_snakehead_fish,Delaware
+bocaccio,bocaccio,Sebastes paucispinis,Species,fish,Sebastes paucispinis,bocaccio,Alaska|California
+chilipepper,chilipepper,Sebastes goodei,Species,fish,Sebastes goodei,chilipepper,Alaska|California
+monkeyface_prickleback,monkeyface prickleback,Cebidichthys violaceus,Species,fish,Cebidichthys violaceus,monkeyface_prickleback,California
+pismo_clam,pismo clam,Tivela stultorum,Species,shellfish,Tivela stultorum,pismo_clam,California
+mohave_chub,mohave chub,Siphateles bicolor,Species,fish,Siphateles bicolor,mohave_chub,California
+banded_rudderfish,banded rudderfish,Seriola zonata,Species,fish,Seriola zonata,banded_rudderfish|amberjack,Alabama|Georgia|Mississippi
+black_bullhead,black bullhead,Ameiurus melas,Species,fish,Ameiurus melas,black_bullhead,California
+black_cod,black cod,Notothenia microlepidota,Species,fish,Notothenia microlepidota,black_cod,Alaska|California
+blackfin_tuna,blackfin tuna,Thunnus atlanticus,Species,fish,Thunnus atlanticus,blackfin_tuna,North Carolina
+blackgill_rockfish,blackgill rockfish,Sebastes melanostomus,Species,fish,Sebastes melanostomus,blackgill_rockfish,Alaska|California
+bluntnose_minnow,bluntnose minnow,Pimephales notatus,Species,fish,Pimephales notatus,bluntnose_minnow,New York
+cubera_snapper,cubera snapper,Lutjanus cyanopterus,Species,fish,Lutjanus cyanopterus,cubera_snapper,Mississippi
+darkblotched_rockfish,darkblotched rockfish,Sebastes crameri,Species,fish,Sebastes crameri,darkblotched_rockfish,Alaska|California
+emerald_shiner,emerald shiner,Notropis atherinoides,Species,fish,Notropis atherinoides,emerald_shiner,New York
+florida_pompano,florida pompano,Trachinotus carolinus,Species,fish,Trachinotus carolinus,florida_pompano,Mississippi
+florida_smoothhound,florida smoothhound,Mustelus norrisi,Species,fish,Mustelus norrisi,florida_smoothhound,Federal - Atlantic
+goosefish,goosefish,Lophius americanus,Species,fish,Lophius americanus,goosefish,Federal - Northeast and Mid-Atlantic|New York
+greater_amberjack,greater amberjack,Seriola dumerili,Species,fish,Seriola dumerili,greater_amberjack|amberjack,Georgia|Mississippi
+greenstriped_rockfish,greenstriped rockfish,Sebastes elongatus,Species,fish,Sebastes elongatus,greenstriped_rockfish,Alaska|California
+haddock,haddock,Melanogrammus aeglefinus,Species,fish,Melanogrammus aeglefinus,haddock,Federal - Northeast and Mid-Atlantic|New York
+harlequin_rockfish,harlequin rockfish,Sebastes variegatus,Species,fish,Sebastes variegatus,harlequin_rockfish,Alaska|California
+jonah_crab,jonah crab,Cancer borealis,Species,shellfish,Cancer borealis,jonah_crab|rock_crabs,California|Connecticut|New York
+lesser_amberjack,lesser amberjack,Seriola fasciata,Species,fish,Seriola fasciata,lesser_amberjack|amberjack,Alabama|Georgia|Mississippi
+longnose_dace,longnose dace,Rhinichthys cataractae,Species,fish,Rhinichthys cataractae,longnose_dace,New York
+mutton_snapper,mutton snapper,Lutjanus analis,Species,fish,Lutjanus analis,mutton_snapper,Mississippi
+nassau_grouper,nassau grouper,Epinephelus striatus,Species,fish,Epinephelus striatus,nassau_grouper,Mississippi|North Carolina
+pacific_ocean_perch,pacific ocean perch,Sebastes alutus,Species,fish,Sebastes alutus,pacific_ocean_perch,Alaska|California
+pollock,pollock,Pollachius virens,Species,fish,Pollachius virens,pollock,Federal - Northeast and Mid-Atlantic|New York
+redstripe_rockfish,redstripe rockfish,Sebastes proriger,Species,fish,Sebastes proriger,redstripe_rockfish,Alaska|California
+rosethorn_rockfish,rosethorn rockfish,Sebastes helvomaculatus,Species,fish,Sebastes helvomaculatus,rosethorn_rockfish,Alaska|California
+sea_lamprey,sea lamprey,Petromyzon marinus,Species,fish,Petromyzon marinus,sea_lamprey,Connecticut|South Carolina
+sharpchin_rockfish,sharpchin rockfish,Sebastes zacentrus,Species,fish,Sebastes zacentrus,sharpchin_rockfish,Alaska|California
+shortbelly_rockfish,shortbelly rockfish,Sebastes jordani,Species,fish,Sebastes jordani,shortbelly_rockfish,Alaska|California
+dusky_smooth_hound,dusky smooth-hound,Mustelus canis,Species,fish,Mustelus canis,dusky_smooth_hound,Federal - Atlantic
+speckled_hind,speckled hind,Epinephelus drummondhayi,Species,fish,Epinephelus drummondhayi,speckled_hind,Mississippi|North Carolina
+splitnose_rockfish,splitnose rockfish,Sebastes diploproa,Species,fish,Sebastes diploproa,splitnose_rockfish,Alaska|California
+stripetail_rockfish,stripetail rockfish,Sebastes saxicola,Species,fish,Sebastes saxicola,stripetail_rockfish,Alaska|California
+tiger_rockfish,tiger rockfish,Sebastes nigrocinctus,Species,fish,Sebastes nigrocinctus,tiger_rockfish,Alaska|California
+vermilion_snapper,vermilion snapper,Rhomboplites aurorubens,Species,fish,Rhomboplites aurorubens,vermilion_snapper,Alabama|Mississippi
+yellowmouth_rockfish,yellowmouth rockfish,Sebastes reedi,Species,fish,Sebastes reedi,yellowmouth_rockfish,Alaska|California
+yellowtail_flounder,yellowtail flounder,Limanda ferruginea,Species,fish,Limanda ferruginea,yellowtail_flounder,Federal - Northeast and Mid-Atlantic|New York
+yellowtail_snapper,yellowtail snapper,Ocyurus chrysurus,Species,fish,Ocyurus chrysurus,yellowtail_snapper,Mississippi
+amur_sleeper,amur sleeper,Perccottus glenii,Species,fish,Perccottus glenii,amur_sleeper,Alabama
+banded_sunfish,banded sunfish,Enneacanthus obesus,Species,fish,Enneacanthus obesus,banded_sunfish,New York
+bandit_angelfish,bandit angelfish,Apolemichthys arcuatus,Species,fish,Apolemichthys arcuatus,bandit_angelfish,Hawaii
+bay_shrimp,bay shrimp,Crangon nigromaculata,Species,shellfish,Crangon nigromaculata,bay_shrimp,California
+big_skate,big skate,Raja binoculata,Species,fish,Raja binoculata,big_skate,California
+bigeye_chub,bigeye chub,Hybopsis amblops,Species,fish,Hybopsis amblops,bigeye_chub,New York
+bighead_carp,bighead carp,Hypophthalmichthys nobilis,Species,fish,Hypophthalmichthys nobilis,bighead_carp,Pennsylvania
+blue_mussel,blue mussel,Mytilus edulis,Species,shellfish,Mytilus edulis,blue_mussel,Delaware
+bluebreast_darter,bluebreast darter,Nothonotus camurus,Species,fish,Nothonotus camurus,bluebreast_darter,New York
+pacific_barracuda,pacific barracuda,Sphyraena argentea,Species,fish,Sphyraena argentea,pacific_barracuda,California
+california_corbina,california corbina,Menticirrhus undulatus,Species,fish,Menticirrhus undulatus,california_corbina,California
+california_grunion,california grunion,Leuresthes tenuis,Species,fish,Leuresthes tenuis,california_grunion,California
+california_skate,california skate,Raja inornata,Species,fish,Raja inornata,california_skate,California
+cleaner_wrasse,cleaner wrasse,Labroides phthirophagus,Species,fish,Labroides phthirophagus,cleaner_wrasse,Hawaii
+comely_shiner,comely shiner,Notropis amoenus,Species,fish,Notropis amoenus,comely_shiner,New York
+dock_shrimp,dock shrimp,Pandalus danae,Species,shellfish,Pandalus danae,dock_shrimp,California
+gilt_darter,gilt darter,Percina evides,Species,fish,Percina evides,gilt_darter,New York
+goldspot_herring,goldspot herring,Herklotsichthys quadrimaculatus,Species,fish,Herklotsichthys quadrimaculatus,goldspot_herring,Hawaii
+hapawai,hapawai,Neritina vespertina,Species,shellfish,Neritina vespertina,hapawai,Hawaii
+hihiwai,hihiwai,Neritina granosa,Species,shellfish,Neritina granosa,hihiwai,Hawaii
+ironcolor_shiner,ironcolor shiner,Notropis chalybaeus,Species,fish,Notropis chalybaeus,ironcolor_shiner,New York
+jacksmelt,jacksmelt,Atherinopsis californiensis,Species,fish,Atherinopsis californiensis,jacksmelt,California
+jumbo_squid,jumbo squid,Dosidicus gigas,Species,shellfish,Dosidicus gigas,jumbo_squid|squid,Alaska|California
+lake_chub,lake chub,Couesius plumbeus,Species,fish,Couesius plumbeus,lake_chub,Maine
+longnose_skate,longnose skate,Raja rhina,Species,fish,Raja rhina,longnose_skate,California
+marquesan_sardine,marquesan sardine,Sardinella marquesensis,Species,fish,Sardinella marquesensis,marquesan_sardine,Hawaii
+mooneye,mooneye,Hiodon tergisus,Species,fish,Hiodon tergisus,mooneye,New York
+moorish_idol,moorish idol,Zanclus cornutus,Species,fish,Zanclus cornutus,moorish_idol,Hawaii
+mud_sunfish,mud sunfish,Acantharchus pomotis,Species,fish,Acantharchus pomotis,mud_sunfish,Florida
+striped_face_unicornfish,striped-face unicornfish,Naso lituratus,Species,fish,Naso lituratus,striped_face_unicornfish,Hawaii
+night_smelt,night smelt,Spirinchus starksi,Species,fish,Spirinchus starksi,night_smelt|smelts,California|Maine
+northern_sunfish,northern sunfish,Lepomis peltastes,Species,fish,Lepomis peltastes,northern_sunfish,New York
+ornated_butterflyfish,ornated butterflyfish,Chaetodon ornatissimus,Species,fish,Chaetodon ornatissimus,ornated_butterflyfish,Hawaii
+potters_angelfish,potter's angelfish,Centropyge potteri,Species,fish,Centropyge potteri,potters_angelfish,Hawaii
+redtail_surfperch,redtail surfperch,Amphistichus rhodoterus,Species,fish,Amphistichus rhodoterus,redtail_surfperch,California
+reticulated_butterflyfish,reticulated butterflyfish,Chaetodon reticulatus,Species,fish,Chaetodon reticulatus,reticulated_butterflyfish,Hawaii
+smallfin_redhorse,smallfin redhorse,Moxostoma robustum,Species,fish,Moxostoma robustum,smallfin_redhorse,South Carolina
+roundscale_spearfish,roundscale spearfish,Tetrapturus georgii,Species,fish,Tetrapturus georgii,roundscale_spearfish,Federal - Atlantic
+pacific_sand_crab,pacific sand crab,Emerita analoga,Species,shellfish,Emerita analoga,pacific_sand_crab,California
+silver_carp,silver carp,Hypophthalmichthys molitrix,Species,fish,Hypophthalmichthys molitrix,silver_carp,Pennsylvania
+silver_chub,silver chub,Macrhybopsis storeriana,Species,fish,Macrhybopsis storeriana,silver_chub,New York
+spotted_darter,spotted darter,Nothonotus maculatus,Species,fish,Nothonotus maculatus,spotted_darter,New York
+striped_marlin,striped marlin,Kajikia audax,Species,fish,Kajikia audax,striped_marlin,California
+swallowtail_shiner,swallowtail shiner,Notropis procne,Species,fish,Notropis procne,swallowtail_shiner,New York
+banded_limia,banded limia,Limia vittata,Species,fish,Limia vittata,banded_limia,Hawaii
+tonguetied_minnow,tonguetied minnow,Exoglossum laurae,Species,fish,Exoglossum laurae,tonguetied_minnow,New York
+three_spot_swimming_crab,three spot swimming crab,Portunus sanguinolentus,Species,shellfish,Portunus sanguinolentus,three_spot_swimming_crab,Hawaii
+whitebait_smelt,whitebait smelt,Allosmerus elongatus,Species,fish,Allosmerus elongatus,whitebait_smelt|smelts,California|Maine
+natal_lightfoot_crab,natal lightfoot crab,Grapsus tenuicrustatus,Species,shellfish,Grapsus tenuicrustatus,natal_lightfoot_crab,Hawaii
+opihi_alinalina,‘opihi ‘ālinalina,Cellana sandwicensis,Species,shellfish,Cellana sandwicensis,opihi_alinalina,Hawaii
+bering_skate,bering skate,Bathyraja interrupta,Species,fish,Bathyraja interrupta,bering_skate,California
+snow_crab,snow crab,Chionoecetes opilio,Species,shellfish,Chionoecetes opilio,snow_crab,Alaska
+gray_sole,gray sole,Glyptocephalus cynoglossus,Species,fish,Glyptocephalus cynoglossus,gray_sole,Federal - Northeast and Mid-Atlantic
+ocean_quahog,ocean quahog,Arctica islandica,Species,shellfish,Arctica islandica,ocean_quahog,Federal - Northeast and Mid-Atlantic
+alabama_shad,alabama shad,Alosa alabamae,Species,fish,Alosa alabamae,alabama_shad,Florida
+aleutian_skate,aleutian skate,Bathyraja aleutica,Species,fish,Bathyraja aleutica,aleutian_skate,California
+almaco_jack,almaco jack,Seriola rivoliana,Species,fish,Seriola rivoliana,almaco_jack|amberjack,Georgia|Mississippi
+altamaha_shiner,altamaha shiner,Cyprinella xaenura,Species,fish,Cyprinella xaenura,altamaha_shiner,Georgia
+american_plaice,american plaice,Hippoglossoides platessoides,Species,fish,Hippoglossoides platessoides,american_plaice,Federal - Northeast and Mid-Atlantic
+anchor_tilefish,anchor tilefish,Caulolatilus intermedius,Species,fish,Caulolatilus intermedius,anchor_tilefish,Mississippi
+anglerfish,anglerfish,Lophius piscatorius,Species,fish,Lophius piscatorius,anglerfish,Federal - Northeast and Mid-Atlantic
+atlantic_bonito,atlantic bonito,Sarda sarda,Species,fish,Sarda sarda,atlantic_bonito,North Carolina
+atlantic_mackerel,atlantic mackerel,Scomber scombrus,Species,fish,Scomber scombrus,atlantic_mackerel,Federal - Northeast and Mid-Atlantic
+atlantic_silverside,atlantic silverside,Menidia menidia,Species,fish,Menidia menidia,atlantic_silverside,Connecticut
+aurora_rockfish,aurora rockfish,Sebastes aurora,Species,fish,Sebastes aurora,aurora_rockfish,California
+bank_rockfish,bank rockfish,Sebastes rufus,Species,fish,Sebastes rufus,bank_rockfish,California
+barndoor_skate,barndoor skate,Dipturus laevis,Species,fish,Dipturus laevis,barndoor_skate,Federal - Northeast and Mid-Atlantic
+bay_anchovy,bay anchovy,Anchoa mitchilli,Species,fish,Anchoa mitchilli,bay_anchovy|anchovies,California|Connecticut
+bay_scallop,bay scallop,Argopecten irradians,Species,shellfish,Argopecten irradians,bay_scallop,North Carolina
+black_creek_crayfish,black creek crayfish,Procambarus pictus,Species,shellfish,Procambarus pictus,black_creek_crayfish,Florida
+alaska_blackfish,alaska blackfish,Dallia pectoralis,Species,fish,Dallia pectoralis,alaska_blackfish,Alaska
+black_grouper,black grouper,Mycteroperca bonaci,Species,fish,Mycteroperca bonaci,black_grouper,Mississippi
+black_marlin,black marlin,Istiompax indica,Species,fish,Istiompax indica,black_marlin,California
+blackfin_snapper,blackfin snapper,Lutjanus buccanella,Species,fish,Lutjanus buccanella,blackfin_snapper,Mississippi
+blackline_tilefish,blackline tilefish,Caulolatilus cyanops,Species,fish,Caulolatilus cyanops,blackline_tilefish,Mississippi
+blacktip_reef_shark,blacktip reef shark,Carcharhinus melanopterus,Species,fish,Carcharhinus melanopterus,blacktip_reef_shark,Hawaii
+bonytail,bonytail,Gila elegans,Species,fish,Gila elegans,bonytail,California
+brindled_madtom,brindled madtom,Noturus miurus,Species,fish,Noturus miurus,brindled_madtom,New York
+butterfish,butterfish,Peprilus triacanthus,Species,fish,Peprilus triacanthus,butterfish,Federal - Northeast and Mid-Atlantic
+carnero_or_candiru_catfish,carnero or candiru catfish,Vandellia cirrhosa,Species,fish,Vandellia cirrhosa,carnero_or_candiru_catfish,South Carolina
+clearnose_skate,clearnose skate,Raja eglanteria,Species,fish,Raja eglanteria,clearnose_skate,Federal - Northeast and Mid-Atlantic
+colorado_pikeminnow,colorado pikeminnow,Ptychocheilus lucius,Species,fish,Ptychocheilus lucius,colorado_pikeminnow,California
+crucian_carp,crucian carp,Carassius carassius,Species,fish,Carassius carassius,crucian_carp,Alabama
+desert_pupfish,desert pupfish,Cyprinodon macularius,Species,fish,Cyprinodon macularius,desert_pupfish,California
+dog_snapper,dog snapper,Lutjanus jocu,Species,fish,Lutjanus jocu,dog_snapper,Mississippi
+eastern_oyster,eastern oyster,Crassostrea virginica,Species,shellfish,Crassostrea virginica,eastern_oyster,Hawaii
+minnow,minnow,Phoxinus phoxinus,Species,fish,Phoxinus phoxinus,minnow,Alabama
+eurasian_perch,eurasian perch,Perca fluviatilis,Species,fish,Perca fluviatilis,eurasian_perch,Alabama
+fiddler_crabs,fiddler crabs,Ocypodidae,Family,shellfish,Ocypodidae,fiddler_crabs,Connecticut
+flag_rockfish,flag rockfish,Sebastes rubrivinctus,Species,fish,Sebastes rubrivinctus,flag_rockfish,California
+electric_eel,electric eel,Electrophorus electricus,Species,fish,Electrophorus electricus,electric_eel,South Carolina
+golden_trout,golden trout,Oncorhynchus aguabonita,Species,fish,Oncorhynchus aguabonita,golden_trout,California
+goldface_tilefish,goldface tilefish,Caulolatilus chrysops,Species,fish,Caulolatilus chrysops,goldface_tilefish,Mississippi
+greenblotched_rockfish,greenblotched rockfish,Sebastes rosenblatti,Species,fish,Sebastes rosenblatti,greenblotched_rockfish,California
+greenspotted_rockfish,greenspotted rockfish,Sebastes chlorostictus,Species,fish,Sebastes chlorostictus,greenspotted_rockfish,California
+gulf_croaker,gulf croaker,Micropogonias megalops,Species,fish,Micropogonias megalops,gulf_croaker,California
+gulf_smoothhound,gulf smoothhound,Mustelus sinusmexicanus,Species,fish,Mustelus sinusmexicanus,gulf_smoothhound,Federal - Atlantic
+hardhead,hardhead,Mylopharodon conocephalus,Species,fish,Mylopharodon conocephalus,hardhead,California
+hawaiian_stingray,hawaiian stingray,Dasyatis brevis,Species,fish,Dasyatis brevis,hawaiian_stingray,Hawaii
+hogfish,hogfish,Lachnolaimus maximus,Species,fish,Lachnolaimus maximus,hogfish,Mississippi
+honeycomb_rockfish,honeycomb rockfish,Sebastes umbrosus,Species,fish,Sebastes umbrosus,honeycomb_rockfish,California
+japanese_littleneck,japanese littleneck,Venerupis philippinarum,Species,shellfish,Venerupis philippinarum,japanese_littleneck,Hawaii
+pacific_oyster,pacific oyster,Magallana gigas,Species,shellfish,Magallana gigas,pacific_oyster,Hawaii
+koele,kō‘ele,Cellana talcosa,Species,shellfish,Cellana talcosa,koele,Hawaii
+lahontan_redside,lahontan redside,Richardsonius egregius,Species,fish,Richardsonius egregius,lahontan_redside,California
+lahontan_speckled_dace,lahontan speckled dace,Rhinichthys osculus,Species,fish,Rhinichthys osculus,lahontan_speckled_dace,California
+lemonfish,lemonfish,Plectorhinchus flavomaculatus,Species,fish,Plectorhinchus flavomaculatus,lemonfish,Louisiana
+ling,ling,Molva molva,Species,fish,Molva molva,ling,Louisiana
+little_skate,little skate,Leucoraja erinacea,Species,fish,Leucoraja erinacea,little_skate,Federal - Northeast and Mid-Atlantic
+logperch,logperch,Percina caprodes,Species,fish,Percina caprodes,logperch,New York
+lost_river_sucker,lost river sucker,Deltistes luxatus,Species,fish,Deltistes luxatus,lost_river_sucker,California
+mahogany_snapper,mahogany snapper,Lutjanus mahogoni,Species,fish,Lutjanus mahogoni,mahogany_snapper,Mississippi
+margined_madtom,margined madtom,Noturus insignis,Species,fish,Noturus insignis,margined_madtom,New York
+mexican_rockfish,mexican rockfish,Sebastes macdonaldi,Species,fish,Sebastes macdonaldi,mexican_rockfish,California
+mexican_tetra,mexican tetra,Astyanax mexicanus,Species,fish,Astyanax mexicanus,mexican_tetra,Texas
+misty_grouper,misty grouper,Epinephelus mystacinus,Species,fish,Epinephelus mystacinus,misty_grouper,Mississippi
+modoc_sucker,modoc sucker,Catostomus microps,Species,fish,Catostomus microps,modoc_sucker,California
+molly,molly,Poecilia sphenops,Species,fish,Poecilia sphenops,molly,California
+mountain_sucker,mountain sucker,Pantosteus platyrhynchus,Species,fish,Pantosteus platyrhynchus,mountain_sucker,California
+mountain_whitefish,mountain whitefish,Prosopium williamsoni,Species,fish,Prosopium williamsoni,mountain_whitefish,California
+northern_rockfish,northern rockfish,Sebastes polyspinis,Species,fish,Sebastes polyspinis,northern_rockfish,Alaska
+ocean_pout,ocean pout,Zoarces americanus,Species,fish,Zoarces americanus,ocean_pout,Federal - Northeast and Mid-Atlantic
+offshore_hake,offshore hake,Merluccius albidus,Species,fish,Merluccius albidus,offshore_hake,Federal - Northeast and Mid-Atlantic
+owens_pupfish,owens pupfish,Cyprinodon radiosus,Species,fish,Cyprinodon radiosus,owens_pupfish,California
+pacific_grenadier,pacific grenadier,Coryphaenoides acrolepis,Species,fish,Coryphaenoides acrolepis,pacific_grenadier,California
+pacific_tomcod,pacific tomcod,Microgadus proximus,Species,fish,Microgadus proximus,pacific_tomcod,Alaska
+paiute_sculpin,paiute sculpin,Cottus beldingii,Species,fish,Cottus beldingii,paiute_sculpin,California
+panama_city_crayfish,panama city crayfish,Procambarus econfinae,Species,shellfish,Procambarus econfinae,panama_city_crayfish,Florida
+pacific_pearl_oyster,pacific pearl-oyster,Pinctada margaritifera,Species,shellfish,Pinctada margaritifera,pacific_pearl_oyster,Hawaii
+pelagic_stingray,pelagic stingray,Pteroplatytrygon violacea,Species,fish,Pteroplatytrygon violacea,pelagic_stingray,Hawaii
+pink_rockfish,pink rockfish,Sebastes eos,Species,fish,Sebastes eos,pink_rockfish,California
+prussian_carp,prussian carp,Carassius gibelio,Species,fish,Carassius gibelio,prussian_carp,Alabama
+puget_sound_rockfish,puget sound rockfish,Sebastes emphaeus,Species,fish,Sebastes emphaeus,puget_sound_rockfish,Alaska
+pygmy_rockfish,pygmy rockfish,Sebastes wilsoni,Species,fish,Sebastes wilsoni,pygmy_rockfish,Alaska
+queen_snapper,queen snapper,Etelis oculatus,Species,fish,Etelis oculatus,queen_snapper,Mississippi
+quillback,quillback,Carpiodes cyprinus,Species,fish,Carpiodes cyprinus,quillback,Pennsylvania
+red_hake,red hake,Urophycis chuss,Species,fish,Urophycis chuss,red_hake,Federal - Northeast and Mid-Atlantic
+redhead,redhead,Paragobiodon echinocephalus,Species,fish,Paragobiodon echinocephalus,redhead,Georgia
+rio_grande_cichlid,rio grande cichlid,Herichthys cyanoguttatum,Species,fish,Herichthys cyanoguttatum,rio_grande_cichlid,Texas
+european_roach,european roach,Rutilus rutilus,Species,fish,Rutilus rutilus,european_roach,Alabama
+rosette_skate,rosette skate,Leucoraja garmani,Species,fish,Leucoraja garmani,rosette_skate,Federal - Northeast and Mid-Atlantic
+rosy_rockfish,rosy rockfish,Sebastes rosaceus,Species,fish,Sebastes rosaceus,rosy_rockfish,California
+rough_sculpin,rough sculpin,Cottus asperrimus,Species,fish,Cottus asperrimus,rough_sculpin,California
+roughtail_skate,roughtail skate,Bathyraja trachura,Species,fish,Bathyraja trachura,roughtail_skate,California
+rudderfish,rudderfish,Kyphosus cinerascens,Species,fish,Kyphosus cinerascens,rudderfish,Hawaii
+ruffe,ruffe,Gymnocephalus cernuus,Species,fish,Gymnocephalus cernuus,ruffe,Pennsylvania
+sacramento_blackfish,sacramento blackfish,Orthodon microlepidotus,Species,fish,Orthodon microlepidotus,sacramento_blackfish,California
+sacramento_pikeminnow,sacramento pikeminnow,Ptychocheilus grandis,Species,fish,Ptychocheilus grandis,sacramento_pikeminnow,California
+sacramento_splittail,sacramento splittail,Pogonichthys macrolepidotus,Species,fish,Pogonichthys macrolepidotus,sacramento_splittail,California
+sacramento_sucker,sacramento sucker,Catostomus occidentalis,Species,fish,Catostomus occidentalis,sacramento_sucker,California
+sand_eels,sand eels,Ammodytidae,Family,fish,Ammodytidae,sand_eels,Connecticut
+sand_seatrout,sand seatrout,Cynoscion arenarius,Species,fish,Cynoscion arenarius,sand_seatrout,Mississippi
+santa_fe_cave_crayfish,santa fe cave crayfish,Procambarus erythrops,Species,shellfish,Procambarus erythrops,santa_fe_cave_crayfish,Florida
+sargo,sargo,Anisotremus davidsonii,Species,fish,Anisotremus davidsonii,sargo,California
+sawfish,sawfish,Pristis pristis,Species,fish,Pristis pristis,sawfish,Texas
+scamp,scamp,Mycteroperca phenax,Species,fish,Mycteroperca phenax,scamp,Mississippi
+schoolmaster_snapper,schoolmaster snapper,Lutjanus apodus,Species,fish,Lutjanus apodus,schoolmaster_snapper,Mississippi
+shasta_crayfish,shasta crayfish,Pacifastacus fortis,Species,shellfish,Pacifastacus fortis,shasta_crayfish,California
+sheepshead_minnow,sheepshead minnow,Cyprinodon variegatus,Species,fish,Cyprinodon variegatus,sheepshead_minnow,Connecticut
+shortnose_sucker,shortnose sucker,Chasmistes brevirostris,Species,fish,Chasmistes brevirostris,shortnose_sucker,California
+silk_snapper,silk snapper,Lutjanus vivanus,Species,fish,Lutjanus vivanus,silk_snapper,Mississippi
+silver_eel,silver eel,Anguilla australis,Species,fish,Anguilla australis,silver_eel,Connecticut
+silver_hake,silver hake,Merluccius bilinearis,Species,fish,Merluccius bilinearis,silver_hake,Federal - Northeast and Mid-Atlantic
+smooth_skate,smooth skate,Malacoraja senta,Species,fish,Malacoraja senta,smooth_skate,Federal - Northeast and Mid-Atlantic
+southern_flounder,southern flounder,Paralichthys lethostigma,Species,fish,Paralichthys lethostigma,southern_flounder,Louisiana
+speckled_rockfish,speckled rockfish,Sebastes ovalis,Species,fish,Sebastes ovalis,speckled_rockfish,California
+sponge_crabs,sponge crabs,Dromiidae,Family,shellfish,Dromiidae,sponge_crabs,Georgia
+spottail_shiner,spottail shiner,Notropis hudsonius,Species,fish,Notropis hudsonius,spottail_shiner,New York
+spotted_eagle_ray,spotted eagle ray,Aetobatus narinari,Species,fish,Aetobatus narinari,spotted_eagle_ray,Hawaii
+squarespot_rockfish,squarespot rockfish,Sebastes hopkinsi,Species,fish,Sebastes hopkinsi,squarespot_rockfish,California
+starry_rockfish,starry rockfish,Sebastes constellatus,Species,fish,Sebastes constellatus,starry_rockfish,California
+striped_killifish,striped killifish,Fundulus majalis,Species,fish,Fundulus majalis,striped_killifish,Connecticut
+tadpole_madtom,tadpole madtom,Noturus gyrinus,Species,fish,Noturus gyrinus,tadpole_madtom,New York
+tahoe_sucker,tahoe sucker,Catostomus tahoensis,Species,fish,Catostomus tahoensis,tahoe_sucker,California
+tench,tench,Tinca tinca,Species,fish,Tinca tinca,tench,Connecticut
+thorny_skate,thorny skate,Amblyraja radiata,Species,fish,Amblyraja radiata,thorny_skate,Federal - Northeast and Mid-Atlantic
+giant_tiger_prawn,giant tiger prawn,Penaeus monodon,Species,shellfish,Penaeus monodon,giant_tiger_prawn,Georgia
+tubenose_goby,tubenose goby,Proterorhinus marmoratus,Species,fish,Proterorhinus marmoratus,tubenose_goby,Pennsylvania
+walleye_pollock,walleye pollock,Gadus chalcogrammus,Species,fish,Gadus chalcogrammus,walleye_pollock,Alaska
+sheatfish,sheatfish,Silurus glanis,Species,fish,Silurus glanis,sheatfish,Alabama
+white_hake,white hake,Urophycis tenuis,Species,fish,Urophycis tenuis,white_hake,Federal - Northeast and Mid-Atlantic
+white_mullet,white mullet,Mugil curema,Species,fish,Mugil curema,white_mullet,North Carolina
+whitetip_reef_shark,whitetip reef shark,Triaenodon obesus,Species,fish,Triaenodon obesus,whitetip_reef_shark,Hawaii
+winter_skate,winter skate,Leucoraja ocellata,Species,fish,Leucoraja ocellata,winter_skate,Federal - Northeast and Mid-Atlantic
+yellow_crab,yellow crab,Cancer anthonyi,Species,shellfish,Cancer anthonyi,yellow_crab|rock_crabs,California
+yellowedge_grouper,yellowedge grouper,Epinephelus flavolimbatus,Species,fish,Epinephelus flavolimbatus,yellowedge_grouper,Mississippi
+yellowfin_goby,yellowfin goby,Acanthogobius flavimanus,Species,fish,Acanthogobius flavimanus,yellowfin_goby,California
+yellowfin_grouper,yellowfin grouper,Mycteroperca venenosa,Species,fish,Mycteroperca venenosa,yellowfin_grouper,Mississippi
+yellowmouth_grouper,yellowmouth grouper,Mycteroperca interstitialis,Species,fish,Mycteroperca interstitialis,yellowmouth_grouper,Mississippi
+pikeperch,pikeperch,Sander lucioperca,Species,fish,Sander lucioperca,pikeperch,Alabama
+non_fish,no fish,,,,a scene with no fish,,

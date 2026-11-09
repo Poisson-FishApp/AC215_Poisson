@@ -1,0 +1,171 @@
+{
+  "model": "hf-hub:imageomics/bioclip-2",
+  "prompt": "a photo of {}.",
+  "data_dir": "data/combined_latest_test",
+  "split": "test",
+  "source": "inaturalist",
+  "images": 21785,
+  "classes": 77,
+  "classes_offered": "dataset",
+  "descriptions": {
+    "albacore": "Thunnus alalunga (albacore)",
+    "alewife": "Alosa pseudoharengus (alewife)",
+    "american_eel": "Anguilla rostrata (american eel)",
+    "american_plaice": "Hippoglossoides platessoides (american plaice)",
+    "american_shad": "Alosa sapidissima (american shad)",
+    "arctic_charr": "Salvelinus alpinus (arctic charr)",
+    "atlantic_bonito": "Sarda sarda (atlantic bonito)",
+    "atlantic_cod": "Gadus morhua (atlantic cod)",
+    "atlantic_mackerel": "Scomber scombrus (atlantic mackerel)",
+    "atlantic_sturgeon": "Acipenser oxyrinchus (atlantic sturgeon)",
+    "atlantic_wolffish": "Anarhichas lupus (atlantic wolffish)",
+    "bigeye_tuna": "Thunnus obesus (bigeye tuna)",
+    "black_crappie": "Pomoxis nigromaculatus (black crappie)",
+    "black_sea_bass": "Centropristis striata (black sea bass)",
+    "black_sea_sprat": "Clupeonella cultriventris (black sea sprat)",
+    "blue_marlin": "Makaira nigricans (blue marlin)",
+    "bluefin_tuna": "Thunnus thynnus (bluefin tuna)",
+    "bluefish": "Pomatomus saltatrix (bluefish)",
+    "bluegill": "Lepomis macrochirus (bluegill)",
+    "bowfin": "Amia calva (bowfin)",
+    "brook_trout": "Salvelinus fontinalis (brook trout)",
+    "brown_bullhead": "Ameiurus nebulosus (brown bullhead)",
+    "brown_trout": "Salmo trutta (brown trout)",
+    "burbot": "Lota lota (burbot)",
+    "chain_pickerel": "Esox niger (chain pickerel)",
+    "channel_catfish": "Ictalurus punctatus (channel catfish)",
+    "chinook_salmon": "Oncorhynchus tshawytscha (chinook salmon)",
+    "coho_salmon": "Oncorhynchus kisutch (coho salmon)",
+    "common_carp": "Cyprinus carpio (common carp)",
+    "escolar": "Lepidocybium flavobrunneum (escolar)",
+    "false_albacore": "Euthynnus alletteratus (false albacore)",
+    "gilt_head_bream": "Sparus aurata (gilt-head bream)",
+    "great_barracuda": "Sphyraena barracuda (great barracuda)",
+    "haddock": "Melanogrammus aeglefinus (haddock)",
+    "horse_mackerel": "Trachurus trachurus (horse mackerel)",
+    "lake_trout": "Salvelinus namaycush (lake trout)",
+    "lake_whitefish": "Coregonus clupeaformis (lake whitefish)",
+    "landlocked_atlantic_salmon": "Salmo salar (landlocked atlantic salmon)",
+    "largemouth_bass": "Micropterus salmoides (largemouth bass)",
+    "mahi_mahi": "Coryphaena hippurus (mahi-mahi)",
+    "monkfish": "Lophius americanus (monkfish)",
+    "muskellunge": "Esox masquinongy (muskellunge)",
+    "non_fish": "a scene with no fish",
+    "northern_pike": "Esox lucius (northern pike)",
+    "ocean_pout": "Zoarces americanus (ocean pout)",
+    "oilfish": "Ruvettus pretiosus (oilfish)",
+    "opah": "Lampris guttatus (opah)",
+    "pollock": "Pollachius virens (pollock)",
+    "pumpkinseed": "Lepomis gibbosus (pumpkinseed)",
+    "rainbow_smelt": "Osmerus mordax (rainbow smelt)",
+    "rainbow_trout": "Oncorhynchus mykiss (rainbow trout)",
+    "red_mullet": "Mullus barbatus (red mullet)",
+    "red_sea_bream": "Pagrus major (red sea bream)",
+    "rock_bass": "Ambloplites rupestris (rock bass)",
+    "sailfish": "Istiophorus platypterus (sailfish)",
+    "sauger": "Sander canadensis (sauger)",
+    "scup": "Stenotomus chrysops (scup)",
+    "sea_bass": "Dicentrarchus labrax (European sea bass)",
+    "shark": "a shark",
+    "shortbill_spearfish": "Tetrapturus angustirostris (shortbill spearfish)",
+    "shrimp": "a shrimp",
+    "skipjack_tuna": "Katsuwonus pelamis (skipjack tuna)",
+    "smallmouth_bass": "Micropterus dolomieu (smallmouth bass)",
+    "striped_bass": "Morone saxatilis (striped bass)",
+    "striped_marlin": "Kajikia audax (striped marlin)",
+    "striped_red_mullet": "Mullus surmuletus (striped red mullet)",
+    "summer_flounder": "Paralichthys dentatus (summer flounder)",
+    "swordfish": "Xiphias gladius (swordfish)",
+    "tautog": "Tautoga onitis (tautog)",
+    "wahoo": "Acanthocybium solandri (wahoo)",
+    "walleye": "Sander vitreus (walleye)",
+    "weakfish": "Cynoscion regalis (weakfish)",
+    "white_perch": "Morone americana (white perch)",
+    "windowpane_flounder": "Scophthalmus aquosus (windowpane flounder)",
+    "winter_flounder": "Pseudopleuronectes americanus (winter flounder)",
+    "yellow_perch": "Perca flavescens (yellow perch)",
+    "yellowfin_tuna": "Thunnus albacares (yellowfin tuna)"
+  },
+  "accuracy": 0.8287353683727335,
+  "top_3_accuracy": 0.9376635299518017,
+  "macro_accuracy": 0.746119312522615,
+  "thresholds": [
+    {
+      "threshold": 0.0,
+      "coverage": 1.0,
+      "accuracy": 0.8287353683727335
+    },
+    {
+      "threshold": 0.3,
+      "coverage": 0.9718613725040165,
+      "accuracy": 0.8466370678254298
+    },
+    {
+      "threshold": 0.5,
+      "coverage": 0.8810190498049116,
+      "accuracy": 0.895951649038712
+    },
+    {
+      "threshold": 0.7,
+      "coverage": 0.7556575625430342,
+      "accuracy": 0.9481836957842303
+    },
+    {
+      "threshold": 0.9,
+      "coverage": 0.5888914390635759,
+      "accuracy": 0.9861251851274456
+    }
+  ],
+  "top_confusions": [
+    {
+      "label": "brown_trout",
+      "predicted": "landlocked_atlantic_salmon",
+      "images": 269
+    },
+    {
+      "label": "coho_salmon",
+      "predicted": "chinook_salmon",
+      "images": 163
+    },
+    {
+      "label": "alewife",
+      "predicted": "american_shad",
+      "images": 76
+    },
+    {
+      "label": "lake_trout",
+      "predicted": "arctic_charr",
+      "images": 72
+    },
+    {
+      "label": "rainbow_trout",
+      "predicted": "chinook_salmon",
+      "images": 61
+    },
+    {
+      "label": "shark",
+      "predicted": "striped_marlin",
+      "images": 54
+    },
+    {
+      "label": "summer_flounder",
+      "predicted": "winter_flounder",
+      "images": 53
+    },
+    {
+      "label": "brown_trout",
+      "predicted": "chinook_salmon",
+      "images": 52
+    },
+    {
+      "label": "brook_trout",
+      "predicted": "arctic_charr",
+      "images": 50
+    },
+    {
+      "label": "walleye",
+      "predicted": "sauger",
+      "images": 49
+    }
+  ]
+}
