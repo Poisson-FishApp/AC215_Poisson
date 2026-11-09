@@ -52,6 +52,10 @@ services:
                           count: all
                           capabilities: [gpu]
 
+    location-service:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
     zero-shot-cli:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null

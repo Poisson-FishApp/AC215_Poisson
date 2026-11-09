@@ -1,5 +1,9 @@
 """Which regulatory jurisdiction a point is in, from jurisdictions.geojson (jurisdictions.py).
 
+This file is in two places, src/zero-shot/locate.py and src/location-service/locate.py: keep them
+identical (zero-shot builds the boundaries and evaluates with it; location-service locates anglers).
+location-service's tests/test_location_service.py checks that they match.
+
 Self-contained (shapely only), so location-service can copy this file and load the same
 jurisdictions.geojson as the classifier's release:
 
@@ -12,6 +16,9 @@ jurisdictions.geojson as the classifier's release:
     federal     a council region ("Federal - Gulf", ...), with the nearest state, whose rules apply on
                 landing
     none        outside US jurisdiction (or a US territory): "none", no location prior
+
+    Locator(...).nearby(27.98, -83.0, radius_km=3) -> ["Federal - Gulf", "Florida"]
+    (every state and federal region within the GPS's uncertainty, for the angler to choose between)
 """
 
 # -- IMPORTS ----------------------------------------------
@@ -19,6 +26,7 @@ import json
 import math
 
 import shapely
+import shapely.affinity
 from shapely.geometry import Point, shape
 from shapely.ops import nearest_points
 from shapely.strtree import STRtree
@@ -66,3 +74,14 @@ class Locator:
             if self._distance_km(point, state) < self._distance_km(point, "Canada"):
                 return {"jurisdiction": state, "kind": "state", "nearest_state": state}
         return {"jurisdiction": "none", "kind": "none", "nearest_state": None}
+
+    def nearby(self, lat, lon, radius_km):
+        """The states and federal regions within radius_km of the point (a circle, roughly: degrees
+        scaled by latitude), e.g. both sides of the 3 or 9 nm line when the GPS is uncertain."""
+        if radius_km <= 0:
+            return []
+        dlat = radius_km / 111.0
+        dlon = dlat / max(math.cos(math.radians(lat)), 0.05)
+        circle = shapely.affinity.scale(Point(lon, lat).buffer(1.0, 32), dlon, dlat)
+        hits = [self.properties[i] for i in self.tree.query(circle, predicate="intersects")]
+        return sorted({p["name"] for p in hits if p["kind"] in ("state", "federal")})

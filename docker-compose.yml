@@ -8,6 +8,8 @@
 #   docker compose run --rm zero-shot-cli zero-shot (BioCLIP 2) pipeline shell (or: sh src/zero-shot/docker-shell.sh)
 #   docker compose --profile zero-shot up --build zero-shot-deploy
 #                                         zero-shot server on its own (http://localhost:8002); not wired into the app
+#   docker compose --profile location up --build location-service
+#                                         where and when a fish was caught (http://localhost:8003); not wired in yet
 #   docker compose run --rm cnn-training  train the CNN (head + fine-tuning); add arguments to override, e.g.
 #                                         docker compose run --rm cnn-training python cnn_training.py --head-epochs 1 --ft-epochs 1
 #
@@ -94,6 +96,26 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             # MODEL_RELEASE: release_<timestamp>   # pin a release; default "latest"
             # CONFIDENCE_THRESHOLD: "0.7"          # default: the release's
+
+    location-service:
+        image: poisson-location-service
+        build: ./src/location-service
+        container_name: poisson-location-service
+        # Not part of the app yet: started on its own with
+        #   docker compose --profile location up --build location-service
+        # Later it serves api-service, which passes its answer to zero-shot-deploy and llm-rag
+        profiles: ["location"]
+        # Downloads jurisdictions.geojson from the same zero-shot release as zero-shot-deploy
+        ports:
+            - 8003:8003
+        volumes:
+            - ../secrets:/secrets
+            - location-cache:/tmp/poisson-location
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/data-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
+            # MODEL_RELEASE: release_<timestamp>   # pin, and keep the same as zero-shot-deploy's
 
     chromadb:
         # Same version as the chromadb client in src/llm-rag/uv.lock; the client
@@ -225,3 +247,5 @@ services:
 volumes:
     # zero-shot-deploy's download cache (docker volume rm poisson_zero-shot-cache to clear it)
     zero-shot-cache:
+    # location-service's download cache (the release's jurisdictions.geojson)
+    location-cache:
