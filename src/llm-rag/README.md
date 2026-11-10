@@ -2,6 +2,18 @@
 
 Downloads federal and state fishing regulations, splits them into chunks, embeds them with Gemini, loads them into ChromaDB, and answers questions from the command line with cited sources. The API service (`src/api-service`) doesn't call this yet; `/chat` there still returns placeholders.
 
+## Tuning the RAG
+
+Every tunable setting is in [`rag_config.py`](rag_config.py): the Gemini models and temperature, the system instruction, chunk sizes, embedding model, dimension and batching, the ChromaDB collection, and how many chunks `--query` and `--chat` retrieve (and what share of them must be tagged with the species). The repo is mounted into the container, so an edit applies on the next `python cli.py ...` without a rebuild.
+
+| You change | Then run |
+|---|---|
+| Chunking (`CHUNK_CHARS`, `OVERLAP_CHARS`, `MIN_CHARS`, `TABLE_ROWS`, `SECTION_LEVELS`, `SEPARATORS`) | `python cli.py --pipeline`; only chunks that changed are re-embedded |
+| `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION`, `DOCUMENT_TASK_TYPE` / `QUERY_TASK_TYPE` | `python cli.py --embed --load`; every file is re-embedded (Vertex AI cost) |
+| Retrieval (`QUERY_N_RESULTS`, `CHAT_N_RESULTS`, `SPECIES_FRACTION`) or generation (`GENERATIVE_MODEL`, `TEMPERATURE`, `SYSTEM_INSTRUCTION`) | Nothing: used on the next `--query` / `--chat` |
+
+Download settings stay with their downloaders (e.g. `TITLE50_PARTS` in `regs_data_input/title50download.py`), and the discovery agent's limits in `regs_data_input/discover_*.py`.
+
 ## 0. Input Data
 
 The documents live in the GCS bucket `gs://rag-regulation-docs/docs/` and are versioned with DVC (see [Data Versioning with DVC](#2-data-versioning-with-dvc)). They are not stored in git.
@@ -124,7 +136,7 @@ This will:
 - Save the chunks, with `state`, `title`, `link` and `section` columns, as JSONL files in `outputs/`
 - Leave chunk files that didn't change untouched, and delete chunk and embedding files of documents that no longer exist
 
-Sizes and limits are constants at the top of `chunking.py`.
+Sizes and limits are in `rag_config.py` (see [Tuning the RAG](#tuning-the-rag)).
 
 ### Extract Species Names
 
@@ -212,7 +224,7 @@ This will:
 - Retry a batch with growing waits (5–80 s) on API errors (e.g. rate limits) and dropped connections
 - Skip files that are already embedded, so a rerun after a crash picks up where it stopped. A file is redone when its chunks changed, or when it was embedded with a different model, dimension or task type (recorded in each file's `embedding_config` column).
 
-Model and dimension are constants at the top of `cli.py`.
+Model, dimension and batching are in `rag_config.py`.
 
 ### Load Embeddings into Vector Database
 
@@ -242,7 +254,7 @@ This will:
 - Ask for a question (press Enter for the default: "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?")
 - Search ChromaDB, **filtered by state**: if the question names a state (or territory), only chunks from that state and federal documents are searched (`Federal` for Title 50, plus the federal guides in `regional_regulations.csv`, e.g. `Federal - Atlantic`). If the question names no state, all documents are searched.
 - **Prefer chunks about the species**, if the question names one from `species/species.csv` ("largemouth bass") or you give its `class_key` with `--species largemouth_bass`, as the classifier will: up to half the results are chunks tagged with it by `--load`, and the rest come from the same search without the tags, so rules that never name the species (licenses, gear, closed waters) still come through. States without tags (outside the `--extract-species` run) and federal documents just get the usual search.
-- Print the 5 closest chunks with their state, title, section, link and distance
+- Print the 5 closest chunks (`QUERY_N_RESULTS`) with their state, title, section, link and distance
 
 State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
 
@@ -259,14 +271,14 @@ python cli.py --chat
 This will:
 
 - Ask for a question (same default as `--query`)
-- Retrieve the 10 most relevant chunks, with the same state and species filters as `--query`. With `--species`, the prompt also tells the LLM which fish the angler's photo shows
+- Retrieve the 10 most relevant chunks (`CHAT_N_RESULTS`), with the same state and species filters as `--query`. With `--species`, the prompt also tells the LLM which fish the angler's photo shows
 - Send the question and the chunks to `gemini-3.1-flash-lite` (temperature 0.2), each numbered and labeled with its state, title, section and link:
   ```
   [3] Federal – 50 CFR PART 622—FISHERIES OF THE CARIBBEAN, GULF OF AMERICA, AND SOUTH ATLANTIC | Section: § 622.37 Size limits.
   Link: https://www.ecfr.gov/current/title-50/section-622.37
   All size limits in this section are minimum size limits ...
   ```
-- Ask the LLM (via the system instruction in `cli.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
+- Ask the LLM (via `SYSTEM_INSTRUCTION` in `rag_config.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
 - If the question names a state with no documents (e.g. Florida), tell the LLM so; it then says so instead of borrowing another state's rules
 - Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited
 

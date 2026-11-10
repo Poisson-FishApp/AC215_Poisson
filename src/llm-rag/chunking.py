@@ -12,13 +12,8 @@ import re
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-# Sizes are in characters; Gemini averages roughly 4 characters per token,
-# so a 1600-character chunk is about 400 tokens
-CHUNK_CHARS = 1600
-OVERLAP_CHARS = 200
-MIN_CHARS = 200        # chunks shorter than this are merged into a neighbour
-TABLE_ROWS = 20        # max table rows per chunk (the header row is repeated in each)
-SECTION_LEVELS = 2     # how many heading levels to show in each chunk's "Section:" line
+# Chunk sizes and limits: tune them in rag_config.py
+from rag_config import CHUNK_CHARS, OVERLAP_CHARS, MIN_CHARS, TABLE_ROWS, SECTION_LEVELS, SEPARATORS
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
@@ -33,7 +28,7 @@ EMPHASIS_RE = re.compile(r"\*\*|__|(?<!\w)_(?=\S)|(?<=\S)_(?!\w)")
 text_splitter = RecursiveCharacterTextSplitter(
     chunk_size=CHUNK_CHARS,
     chunk_overlap=OVERLAP_CHARS,
-    separators=["\n\n", "\n", ". ", "; ", " ", ""],
+    separators=SEPARATORS,
     length_function=len,
 )
 

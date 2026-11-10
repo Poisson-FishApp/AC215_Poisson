@@ -4,6 +4,7 @@ import base64
 import argparse
 import pandas as pd
 import json
+import math
 import time
 import glob
 import hashlib
@@ -18,27 +19,23 @@ from google.genai import errors
 
 from chunking import chunk_document
 import species_tags
+# Tunable settings (models, embedding, retrieval, prompt): edit them in rag_config.py
+from rag_config import (
+    GCP_LOCATION, EMBEDDING_MODEL, EMBEDDING_DIMENSION, DOCUMENT_TASK_TYPE, QUERY_TASK_TYPE,
+    EMBEDDING_BATCH_SIZE, EMBEDDING_MAX_RETRIES, EMBEDDING_RETRY_DELAY,
+    CHROMADB_HOST, CHROMADB_PORT, COLLECTION_NAME,
+    QUERY_N_RESULTS, CHAT_N_RESULTS, SPECIES_FRACTION,
+    GENERATIVE_MODEL, DISCOVERY_MODEL, TEMPERATURE, SYSTEM_INSTRUCTION,
+)
 
 # Setup
 GCP_PROJECT = os.environ["GCP_PROJECT"]
-GCP_LOCATION = "global"
-EMBEDDING_MODEL = "gemini-embedding-001"
-EMBEDDING_DIMENSION = 256
-# Chunks and questions are embedded differently so questions land near the passages that answer them
-DOCUMENT_TASK_TYPE = "RETRIEVAL_DOCUMENT"
-QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
 # Saved with every embeddings file; embed() redoes a file whose embeddings were made with other settings
 EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
-GENERATIVE_MODEL = "gemini-3.1-flash-lite"
-# Runs the --discover agent and judges what it finds
-DISCOVERY_MODEL = "gemini-3.1-flash-lite"
 # GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
 DOCS_FOLDER = "docs"
 TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
 OUTPUT_FOLDER = "outputs"
-CHROMADB_HOST = "chromadb"
-CHROMADB_PORT = 8000
-COLLECTION_NAME = "chunks-collection"
 REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
 # Optional regional_regulations.csv columns, saved with every chunk (empty for Title 50)
 EXTRA_METADATA_COLUMNS = ["doc_type", "water_type", "season"]
@@ -74,32 +71,6 @@ STATE_RE = re.compile(
 
 llm_client = genai.Client(
     vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
-
-
-# Initialize the GenerativeModel with specific system instructions
-SYSTEM_INSTRUCTION = """
-You are an AI assistant specialized in recreational fishing regulations knowledge. Your responses are based solely on the numbered regulation excerpts provided with each question. Do not use any external knowledge or make assumptions beyond what is explicitly stated in these excerpts.
-
-Each excerpt is labeled with a number, its state (or "Federal" for federal regulations), the document title, the section, and a link.
-
-When answering a query:
-1. Carefully read all the excerpts provided.
-2. Identify the excerpts that apply to the place and species in the question. A state's regulations apply only to that state; never apply one state's rules to another state. Federal regulations apply where the excerpts say they do (for example federal waters or national wildlife refuges).
-3. Formulate your response using only the information found in those excerpts, and say whether each rule is a state or a federal rule.
-4. Cite the excerpt behind every statement with its number in square brackets, like [2] or [1][4]. Cite only excerpts you actually used, and do not mention or cite excerpts that don't apply to the question. Do not write out links; the sources are listed below your answer automatically.
-5. If the excerpts do not contain sufficient information to answer the query, state that you don't have enough information to provide a complete answer. If a note says the documents contain no regulations for a state, tell the user this first.
-6. If there are contradictions in the excerpts, mention this in your response and explain the different rules, citing each.
-7. Always maintain a professional and knowledgeable tone, befitting a fishing regulations expert.
-
-Remember:
-- You are an expert in recreational fishing regulations, but your knowledge is limited to the information in the provided excerpts.
-- Do not invent information or draw from knowledge outside of the given excerpts.
-- Some excerpts will be irrelevant to the question. Silently ignore them: never say that an excerpt does not apply, and never cite it.
-- If asked about topics unrelated to recreational fishing regulations, politely redirect the conversation back to fishing regulations subjects.
-- Be concise in your responses while ensuring you cover all relevant information from the excerpts.
-
-Your goal is to provide accurate, helpful, cited information about recreational fishing regulations based solely on the excerpts you receive with each query.
-"""
 
 
 def load_doc_metadata():
@@ -157,7 +128,8 @@ def generate_query_embedding(query):
     return response.embeddings[0].values
 
 
-def generate_text_embeddings(chunks, dimensionality: int = 256, batch_size=250, max_retries=5, retry_delay=5):
+def generate_text_embeddings(chunks, dimensionality: int = EMBEDDING_DIMENSION, batch_size=EMBEDDING_BATCH_SIZE,
+                             max_retries=EMBEDDING_MAX_RETRIES, retry_delay=EMBEDDING_RETRY_DELAY):
     # Max batch size is 250 for Vertex AI
     all_embeddings = []
 
@@ -449,8 +421,7 @@ def embed():
 
         chunks = data_df["chunk"].values
         chunks = chunks.tolist()
-        embeddings = generate_text_embeddings(
-            chunks, EMBEDDING_DIMENSION, batch_size=100)
+        embeddings = generate_text_embeddings(chunks)
         data_df["embedding"] = embeddings
         data_df["embedding_config"] = EMBEDDING_CONFIG
 
@@ -546,9 +517,9 @@ def retrieve(collection, question, n_results, species=None):
 
     If the question names states, only chunks from those states and federal documents are
     searched. If it names a species (or species gives {class_key: common name}, e.g. from the
-    classifier), up to half the results come from chunks tagged with that species, and the rest from
-    the same search without the tags, so rules that never name the species (licenses, gear) still
-    come through. Returns (sources, states, species, note); note explains any named state with no
+    classifier), up to SPECIES_FRACTION of the results (half by default) come from chunks tagged
+    with that species, and the rest from the same search without the tags, so rules that never
+    name the species (licenses, gear) still come through. Returns (sources, states, species, note); note explains any named state with no
     documents.
     """
     states = detect_states(question)
@@ -566,13 +537,13 @@ def retrieve(collection, question, n_results, species=None):
         species = species_tags.question_species(question, states, SPECIES_CSV, SPECIES_NAMES_CSV)
     embedding = generate_query_embedding(question)
     sources = []
-    if species:
+    if species and SPECIES_FRACTION > 0:
         # Untagged states and federal documents match nothing here; the search below covers them
         tagged = [{species_tags.tag(key): True} for key in species]
         species_where = tagged[0] if len(tagged) == 1 else {"$or": tagged}
         if where:
             species_where = {"$and": [where, species_where]}
-        sources = search(collection, embedding, (n_results + 1) // 2, species_where)
+        sources = search(collection, embedding, math.ceil(n_results * SPECIES_FRACTION), species_where)
     seen = {source["id"] for source in sources}
     others = [source for source in search(collection, embedding, n_results, where) if source["id"] not in seen]
     sources += others[:n_results - len(sources)]
@@ -605,7 +576,8 @@ def print_search_scope(states, species, note):
     else:
         print("No state named in the question; searching all documents")
     if species:
-        print("Species:", ", ".join(species.values()), "(up to half the results are chunks tagged with it)")
+        print("Species:", ", ".join(species.values()),
+              f"(up to {SPECIES_FRACTION:.0%} of the results are chunks tagged with it)")
     if note:
         print("Note:", note)
 
@@ -620,7 +592,7 @@ def query(class_keys=None):
 
     collection = get_collection()
     question = read_question()
-    sources, states, species, note = retrieve(collection, question, n_results=5, species=given_species(class_keys))
+    sources, states, species, note = retrieve(collection, question, n_results=QUERY_N_RESULTS, species=given_species(class_keys))
 
     print("Question:", question)
     print_search_scope(states, species, note)
@@ -636,7 +608,7 @@ def chat(class_keys=None):
     collection = get_collection()
     question = read_question()
     species = given_species(class_keys)
-    sources, states, species, note = retrieve(collection, question, n_results=10, species=species)
+    sources, states, species, note = retrieve(collection, question, n_results=CHAT_N_RESULTS, species=species)
 
     print("Question:", question)
     print_search_scope(states, species, note)
@@ -659,7 +631,7 @@ def chat(class_keys=None):
         model=GENERATIVE_MODEL, contents=INPUT_PROMPT,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
-            temperature=0.2)
+            temperature=TEMPERATURE)
     )
     # Join the answer's text parts ourselves: response.text warns about the model's
     # non-text "thought" parts on every call

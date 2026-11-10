@@ -243,7 +243,7 @@ Set directly in `docker-compose.yml`:
 | `LOCATION_SERVICE_URL` (api-service) | `http://location-service:8003`: where `/locate`, `/locate/photo` and `/jurisdictions` forward |
 | `MODEL_EXPERIMENT`, `MODEL_NAME` (cnn-deploy) | Commented out, so the newest `experiment_*` and `MobileNetV2_finetuning` are served. Uncomment to pin a model. |
 
-Model settings (Gemini models, embedding size, chunk sizes, which Title 50 Parts to download) are constants at the top of the relevant files in `src/llm-rag`; see its README.
+RAG settings (Gemini models, temperature, system instruction, chunk sizes, embedding size, number of chunks retrieved) are all in `src/llm-rag/rag_config.py`; see [Tuning the RAG](src/llm-rag/README.md#tuning-the-rag). Which Title 50 Parts to download is set in `src/llm-rag/regs_data_input/title50download.py`.
 
 ## Data and versioning
 
