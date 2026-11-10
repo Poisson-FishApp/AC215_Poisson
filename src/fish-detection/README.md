@@ -65,6 +65,12 @@ uv run python train.py --epochs 35 --upload
 `DETECTOR_MODEL` value. The upload is inert: nothing loads these weights until
 the serving container is started with that env var.
 
+Training logs to the `ac215-poisson` Weights & Biases project (same as
+cnn-training) when a key is available — `WANDB_API_KEY` or
+`secrets/wandb.txt`; without one, training runs untracked. The two runs below
+predate this and were recreated in W&B by `wandb_backfill.py` from their GCS
+metrics and console logs.
+
 ## Serving
 
 The trained detector is served by [`detector-service`](../detector-service/),

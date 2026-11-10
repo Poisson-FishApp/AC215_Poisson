@@ -37,6 +37,7 @@ __pycache__
 # Fish detection: generated YOLO dataset, training runs, pretrained checkpoints
 /src/fish-detection/data/
 /src/fish-detection/runs/
+/src/fish-detection/wandb/
 /src/fish-detection/*.pt
 
 # ZERO-SHOT

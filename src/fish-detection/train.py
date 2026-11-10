@@ -22,6 +22,32 @@ PROJECT_ID = os.environ.get("GCP_PROJECT", "ac215-poisson")
 BUCKET = os.environ.get("GCS_BUCKET", "poisson-app")
 GCS_PREFIX = "models/fish-detector"
 
+# Same W&B project and key file as cnn-training
+WANDB_PROJECT = os.environ.get("WANDB_PROJECT", "ac215-poisson")
+WANDB_SECRETS = os.environ.get("WANDB_SECRETS", "../../../secrets/wandb.txt")
+
+
+def setup_wandb(run_name, config):
+    """Start a W&B run when a key is available (WANDB_API_KEY, secrets/wandb.txt, or
+    WANDB_MODE=offline); otherwise train without tracking. Ultralytics' own W&B callback
+    then logs the per-epoch losses and mAP into this run."""
+    import wandb
+    from ultralytics import settings
+
+    key = os.environ.get("WANDB_API_KEY")
+    if not key and os.path.exists(WANDB_SECRETS):
+        with open(WANDB_SECRETS) as f:
+            key = f.read().strip()
+    if not key and os.environ.get("WANDB_MODE") != "offline":
+        print("No W&B key (WANDB_API_KEY or secrets/wandb.txt): not logging this run")
+        settings.update({"wandb": False})
+        return None
+    if key:
+        wandb.login(key=key)
+    settings.update({"wandb": True})
+    return wandb.init(project=WANDB_PROJECT, name=run_name, config=config,
+                      job_type="detector-training", tags=["fish-detector"])
+
 
 def main(args):
     from ultralytics import YOLO
@@ -29,7 +55,12 @@ def main(args):
     # Absolute path: ultralytics otherwise nests this under its global runs_dir
     runs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
     last = sorted(glob.glob(os.path.join(runs, "*", "weights", "last.pt")), key=os.path.getmtime)
-    if args.resume and last:
+    resuming = args.resume and last
+    name = (os.path.basename(os.path.dirname(os.path.dirname(last[-1])))
+            if resuming else f"fish_{int(time.time())}")
+    wandb_run = setup_wandb(name, vars(args))
+
+    if resuming:
         # Continue an interrupted run (e.g. spot VM preemption) with its saved args
         model = YOLO(last[-1])
         model.train(resume=True)
@@ -43,7 +74,7 @@ def main(args):
             fraction=args.fraction,
             device=args.device or None,
             project=runs,
-            name=f"fish_{int(time.time())}",
+            name=name,
             single_cls=True,
         )
     best = model.trainer.best  # runs/<name>/weights/best.pt
@@ -74,10 +105,19 @@ def main(args):
         run = f"{GCS_PREFIX}/run_{int(time.time())}"
         bucket = storage.Client(project=PROJECT_ID).bucket(BUCKET)
         for path in [best, onnx, metrics_path]:
-            name = f"{run}/{os.path.basename(path)}"
-            bucket.blob(name).upload_from_filename(path)
-            print(f"Uploaded gs://{BUCKET}/{name}")
-        print(f"\nTo enable auto-crop in cnn-deploy:\n  DETECTOR_MODEL={run}/best.onnx")
+            blob = f"{run}/{os.path.basename(path)}"
+            bucket.blob(blob).upload_from_filename(path)
+            print(f"Uploaded gs://{BUCKET}/{blob}")
+        print(f"\nTo enable auto-crop:\n  DETECTOR_MODEL={run}/best.onnx")
+        summary["gcs_model"] = f"gs://{BUCKET}/{run}/best.onnx"
+
+    if wandb_run is not None:
+        import wandb
+
+        # Ultralytics' callback finishes the run when training ends; reopen it to
+        # record the standalone val metrics (and the GCS path, when uploaded)
+        with wandb.init(project=WANDB_PROJECT, id=wandb_run.id, resume="allow") as r:
+            r.summary.update(summary)
 
 
 if __name__ == "__main__":
