@@ -22,7 +22,8 @@ PROJECT_ID = os.environ.get("GCP_PROJECT", "ac215-poisson")
 BUCKET = os.environ.get("GCS_BUCKET", "poisson-app")
 GCS_PREFIX = "models/fish-detector"
 
-# Same W&B project and key file as cnn-training
+# Same W&B team, project and key file as cnn-training
+WANDB_ENTITY = os.environ.get("WANDB_ENTITY", "amanjon-poisson")
 WANDB_PROJECT = os.environ.get("WANDB_PROJECT", "ac215-poisson")
 WANDB_SECRETS = os.environ.get("WANDB_SECRETS", "../../../secrets/wandb.txt")
 
@@ -45,8 +46,8 @@ def setup_wandb(run_name, config):
     if key:
         wandb.login(key=key)
     settings.update({"wandb": True})
-    return wandb.init(project=WANDB_PROJECT, name=run_name, config=config,
-                      job_type="detector-training", tags=["fish-detector"])
+    return wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT, name=run_name,
+                      config=config, job_type="detector-training", tags=["fish-detector"])
 
 
 def main(args):
@@ -116,7 +117,8 @@ def main(args):
 
         # Ultralytics' callback finishes the run when training ends; reopen it to
         # record the standalone val metrics (and the GCS path, when uploaded)
-        with wandb.init(project=WANDB_PROJECT, id=wandb_run.id, resume="allow") as r:
+        with wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT,
+                        id=wandb_run.id, resume="allow") as r:
             r.summary.update(summary)
 
 

@@ -18,6 +18,7 @@ import re
 
 PROJECT_ID = os.environ.get("GCP_PROJECT", "ac215-poisson")
 BUCKET = os.environ.get("GCS_BUCKET", "poisson-app")
+WANDB_ENTITY = os.environ.get("WANDB_ENTITY", "amanjon-poisson")
 WANDB_PROJECT = os.environ.get("WANDB_PROJECT", "ac215-poisson")
 WANDB_SECRETS = os.environ.get("WANDB_SECRETS", "../../../secrets/wandb.txt")
 
@@ -100,7 +101,8 @@ def main(args):
         config = {k: metrics[k] for k in ("model", "epochs", "imgsz", "fraction")}
         config["gcs_model"] = f"gs://{BUCKET}/{gcs_dir}/best.onnx"
 
-        run = wandb.init(project=WANDB_PROJECT, name=spec["name"], config=config,
+        run = wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT,
+                         name=spec["name"], config=config,
                          notes=spec["notes"], job_type="detector-training",
                          tags=["fish-detector", "backfill"])
         if spec["log"]:
