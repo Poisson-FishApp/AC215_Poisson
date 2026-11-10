@@ -2,7 +2,7 @@
 
 The Poisson web app: plain HTML, CSS and JavaScript, no build step. Adapted from https://github.com/dlops-io/cheese-app-v1/tree/main/src/frontend-simple
 
-Talks to the API service in `src/api-service`. Photo identification goes through to the zero-shot identifier (`src/zero-shot-deploy`, or the CNN with `CLASSIFIER=cnn`), and the location of the catch to `src/location-service`. **Chat answers are still placeholders** until the RAG pipeline is connected to the API.
+Talks to the API service in `src/api-service`. Photo identification goes through to the zero-shot identifier (`src/zero-shot-deploy`, or the CNN with `CLASSIFIER=cnn`), and the location of the catch to `src/location-service`. Chat answers come from the regulation documents, through the API to `rag-service` (`src/llm-rag`).
 
 ## Run it
 

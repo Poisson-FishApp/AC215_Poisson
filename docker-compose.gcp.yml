@@ -32,6 +32,10 @@ services:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null
 
+    rag-service:
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: !reset null
+
     image-preprocessing-cli:
         environment:
             GOOGLE_APPLICATION_CREDENTIALS: !reset null

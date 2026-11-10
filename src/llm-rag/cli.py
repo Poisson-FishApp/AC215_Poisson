@@ -4,7 +4,6 @@ import base64
 import argparse
 import pandas as pd
 import json
-import math
 import time
 import glob
 import hashlib
@@ -12,7 +11,6 @@ import chromadb
 import httpx
 
 # Vertex AI
-from google import genai
 from google.genai import types
 from google.genai.types import Content, Part, GenerationConfig, ToolConfig
 from google.genai import errors
@@ -21,11 +19,16 @@ from chunking import chunk_document
 import species_tags
 # Tunable settings (models, embedding, retrieval, prompt): edit them in rag_config.py
 from rag_config import (
-    GCP_LOCATION, EMBEDDING_MODEL, EMBEDDING_DIMENSION, DOCUMENT_TASK_TYPE, QUERY_TASK_TYPE,
+    EMBEDDING_MODEL, EMBEDDING_DIMENSION, DOCUMENT_TASK_TYPE,
     EMBEDDING_BATCH_SIZE, EMBEDDING_MAX_RETRIES, EMBEDDING_RETRY_DELAY,
     CHROMADB_HOST, CHROMADB_PORT, COLLECTION_NAME,
-    QUERY_N_RESULTS, CHAT_N_RESULTS, SPECIES_FRACTION,
-    GENERATIVE_MODEL, DISCOVERY_MODEL, TEMPERATURE, SYSTEM_INSTRUCTION,
+    QUERY_N_RESULTS, SPECIES_FRACTION,
+    GENERATIVE_MODEL, DISCOVERY_MODEL,
+)
+# Retrieval and answers, shared with rag_service.py (the app's /chat)
+from chat import (
+    llm_client, get_collection, retrieve, source_label, chunk_body, answer,
+    SPECIES_FOLDER, SPECIES_CSV, SPECIES_NAMES_CSV,
 )
 
 # Setup
@@ -43,35 +46,13 @@ DISCOVER_TRACES_FOLDER = os.path.join(OUTPUT_FOLDER, "discover")
 # --extract-species: Gemini's answers per document (a cache, not versioned)
 SPECIES_MENTIONS_FOLDER = os.path.join(OUTPUT_FOLDER, "species")
 # Species lists, versioned with DVC (species.dvc); --upload-species copies them to gs://<bucket>/species/
-SPECIES_FOLDER = "species"
 SPECIES_PREFIX = "species"
 SPECIES_MENTIONS_CSV = os.path.join(SPECIES_FOLDER, "species_mentions.csv")
 # --resolve-species: the class list, the names that need a decision, and the hand-checked aliases
-SPECIES_CSV = os.path.join(SPECIES_FOLDER, "species.csv")
-SPECIES_NAMES_CSV = os.path.join(SPECIES_FOLDER, "species_names.csv")
 SPECIES_REVIEW_CSV = os.path.join(SPECIES_FOLDER, "species_review.csv")
 SPECIES_ALIASES_CSV = os.path.join("regs_data_input", "species_aliases.csv")
 ITIS_CACHE = os.path.join(SPECIES_MENTIONS_FOLDER, "itis_cache.json")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
-
-US_STATES = [
-    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
-    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
-    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi",
-    "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
-    "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania",
-    "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
-    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
-    "Puerto Rico", "U.S. Virgin Islands", "Guam", "American Samoa", "Northern Mariana Islands",
-]
-STATE_RE = re.compile(
-    r"\b(" + "|".join(re.escape(st) for st in sorted(US_STATES, key=len, reverse=True)) + r")\b",
-    re.IGNORECASE)
-
-
-llm_client = genai.Client(
-    vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
-
 
 def load_doc_metadata():
     """Map each document name to its state, title, link and EXTRA_METADATA_COLUMNS.
@@ -113,19 +94,6 @@ def default_doc_metadata(doc_name):
     if doc_name.startswith("section-"):
         return {"state": "Federal", "title": TITLE50_TITLE, "link": ""}
     return {"state": "", "title": doc_name, "link": ""}
-
-
-def generate_query_embedding(query):
-    kwargs = {
-        "task_type": QUERY_TASK_TYPE,
-        "output_dimensionality": EMBEDDING_DIMENSION
-    }
-    response = llm_client.models.embed_content(
-        model=EMBEDDING_MODEL,
-        contents=query,
-        config=types.EmbedContentConfig(**kwargs)
-    )
-    return response.embeddings[0].values
 
 
 def generate_text_embeddings(chunks, dimensionality: int = EMBEDDING_DIMENSION, batch_size=EMBEDDING_BATCH_SIZE,
@@ -478,96 +446,9 @@ def load():
         load_text_embeddings(data_df, collection, chunk_species.get(doc_name))
 
 
-def get_collection():
-    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
-    return client.get_collection(name=COLLECTION_NAME)
-
-
 def read_question():
     question = input("Ask a question about fishing regulations: ").strip()
     return question or DEFAULT_QUESTION
-
-
-def detect_states(question):
-    """States named in the question, in the order they appear (canonical spelling)."""
-    canonical = {st.lower(): st for st in US_STATES}
-    states = []
-    for match in STATE_RE.findall(question):
-        state = canonical[match.lower()]
-        if state not in states:
-            states.append(state)
-    return states
-
-
-def federal_states():
-    """State labels of federal documents: "Federal" (Title 50) plus federal guides in the regional CSV."""
-    regional = pd.read_csv(REGIONAL_CSV, encoding="utf-8-sig")
-    return sorted({"Federal"} | {str(st).strip() for st in regional["state"] if str(st).startswith("Federal")})
-
-
-def search(collection, embedding, n_results, where):
-    results = collection.query(query_embeddings=[embedding], n_results=n_results, where=where)
-    return [{"id": id_, "text": doc, "distance": dist, **(meta or {})}
-            for id_, doc, meta, dist in zip(results["ids"][0], results["documents"][0],
-                                            results["metadatas"][0], results["distances"][0])]
-
-
-def retrieve(collection, question, n_results, species=None):
-    """Find the chunks closest to the question.
-
-    If the question names states, only chunks from those states and federal documents are
-    searched. If it names a species (or species gives {class_key: common name}, e.g. from the
-    classifier), up to SPECIES_FRACTION of the results (half by default) come from chunks tagged
-    with that species, and the rest from the same search without the tags, so rules that never
-    name the species (licenses, gear) still come through. Returns (sources, states, species, note); note explains any named state with no
-    documents.
-    """
-    states = detect_states(question)
-    where, note = None, ""
-    if states:
-        available = [st for st in states if collection.get(where={"state": st}, limit=1)["ids"]]
-        missing = [st for st in states if st not in available]
-        if missing:
-            searched = f"{', '.join(available)} and federal" if available else "federal"
-            note = (f"The documents contain no regulations for {', '.join(missing)}, "
-                    f"so only {searched} regulations were searched.")
-        where = {"state": {"$in": available + federal_states()}}
-
-    if species is None:
-        species = species_tags.question_species(question, states, SPECIES_CSV, SPECIES_NAMES_CSV)
-    embedding = generate_query_embedding(question)
-    sources = []
-    if species and SPECIES_FRACTION > 0:
-        # Untagged states and federal documents match nothing here; the search below covers them
-        tagged = [{species_tags.tag(key): True} for key in species]
-        species_where = tagged[0] if len(tagged) == 1 else {"$or": tagged}
-        if where:
-            species_where = {"$and": [where, species_where]}
-        sources = search(collection, embedding, math.ceil(n_results * SPECIES_FRACTION), species_where)
-    seen = {source["id"] for source in sources}
-    others = [source for source in search(collection, embedding, n_results, where) if source["id"] not in seen]
-    sources += others[:n_results - len(sources)]
-    return sources, states, species, note
-
-
-def source_label(number, source):
-    """e.g. "[3] Georgia – Hunting and Fishing Regulations | Section: Bass Limits" plus a link line."""
-    state, title = source.get("state", ""), source.get("title") or source.get("doc", "")
-    label = f"[{number}] {state} – {title}" if state else f"[{number}] {title}"
-    if source.get("section"):
-        label += f" | Section: {source['section']}"
-    if source.get("link"):
-        label += f"\nLink: {source['link']}"
-    return label
-
-
-def chunk_body(source):
-    """The chunk text without its "State – Title / Section:" prefix, which the label already shows."""
-    text = source["text"]
-    title = source.get("title", "")
-    if title and "\n\n" in text and title in text.split("\n", 1)[0]:
-        return text.split("\n\n", 1)[1]
-    return text
 
 
 def print_search_scope(states, species, note):
@@ -607,46 +488,25 @@ def chat(class_keys=None):
 
     collection = get_collection()
     question = read_question()
-    species = given_species(class_keys)
-    sources, states, species, note = retrieve(collection, question, n_results=CHAT_N_RESULTS, species=species)
+    # Checks the --species keys exist (the app's rag_keys come from the classifier instead)
+    given_species(class_keys)
+    # The same answer() the app's /chat uses (rag_service.py); a species given with --species is
+    # told to the LLM as the fish identified in the angler's photo
+    result = answer(question, rag_keys=class_keys, collection=collection)
 
     print("Question:", question)
-    print_search_scope(states, species, note)
+    print_search_scope(result["states"], result["species"], result["note"])
     print("Retrieved sources:")
-    for number, source in enumerate(sources, 1):
+    for number, source in enumerate(result["retrieved"], 1):
         print(source_label(number, source).split("\n")[0])
 
-    # Number and label every excerpt so the LLM can tell states apart and cite them
-    excerpts = "\n\n".join(f"{source_label(number, source)}\n{chunk_body(source)}"
-                             for number, source in enumerate(sources, 1))
-    INPUT_PROMPT = f"Question: {question}\n\n"
-    # A species given with --species (later, the classifier's answer) isn't in the question's text
-    if class_keys:
-        INPUT_PROMPT += f"Fish identified in the angler's photo: {', '.join(species.values())}\n\n"
-    if note:
-        INPUT_PROMPT += f"Note: {note}\n\n"
-    INPUT_PROMPT += f"Retrieved regulation excerpts:\n\n{excerpts}"
+    print("\nLLM Response:", result["answer"])
 
-    response = llm_client.models.generate_content(
-        model=GENERATIVE_MODEL, contents=INPUT_PROMPT,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            temperature=TEMPERATURE)
-    )
-    # Join the answer's text parts ourselves: response.text warns about the model's
-    # non-text "thought" parts on every call
-    parts = response.candidates[0].content.parts if response.candidates and response.candidates[0].content else []
-    generated_text = "".join(part.text for part in parts or [] if part.text and not part.thought)
-
-    print("\nLLM Response:", generated_text)
-
-    # List the sources the answer cites ([2], [1][4] or [1, 4]) with their links
-    cited = sorted({int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", generated_text)
-                    for n in re.split(r"\s*,\s*", group)} & set(range(1, len(sources) + 1)))
-    if cited:
+    # The sources the answer cites, renumbered [1], [2], ... in the order the answer cites them
+    if result["sources"]:
         print("\nSources:")
-        for number in cited:
-            print(source_label(number, sources[number - 1]))
+        for number, source in enumerate(result["sources"], 1):
+            print(source_label(number, source))
     else:
         print("\n(The answer cites no sources.)")
 

@@ -7,8 +7,10 @@ What a change needs before it takes effect:
 - Chunking: rerun `--pipeline` (chunk -> embed -> load); only chunks that changed are re-embedded.
 - EMBEDDING_MODEL, EMBEDDING_DIMENSION or the task types: rerun `--embed` and `--load`; every
   file is re-embedded (Vertex AI calls).
-- Retrieval and generation: nothing; used on the next `--query` / `--chat`.
+- Retrieval, conversation and generation: nothing for `--query` / `--chat`; restart rag-service
+  for the app (`docker compose restart rag-service`).
 """
+import os
 
 # --- Vertex AI ---
 GCP_LOCATION = "global"            # location for Gemini and the embedding model
@@ -39,8 +41,9 @@ EMBEDDING_RETRY_DELAY = 5          # seconds before the first retry; doubles on 
 
 
 # --- Vector database ---
-CHROMADB_HOST = "chromadb"
-CHROMADB_PORT = 8000
+# Overridable from the environment, for a ChromaDB that isn't the compose service "chromadb"
+CHROMADB_HOST = os.environ.get("CHROMADB_HOST", "chromadb")
+CHROMADB_PORT = int(os.environ.get("CHROMADB_PORT", "8000"))
 COLLECTION_NAME = "chunks-collection"
 
 
@@ -51,6 +54,11 @@ CHAT_N_RESULTS = 10                # chunks given to the LLM by --chat
 # The rest come from the same search without the species filter, so general rules
 # (licenses, gear, closed waters) still come through. 0 turns the species search off.
 SPECIES_FRACTION = 0.5
+
+
+# --- Conversation (the app's chat, through rag_service.py) ---
+HISTORY_TURNS = 6                  # earlier messages given to the LLM for follow-up questions; 0: none
+HISTORY_TURN_CHARS = 1000          # each earlier message is cut to this many characters
 
 
 # --- Generation ---

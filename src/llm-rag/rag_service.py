@@ -1,0 +1,139 @@
+"""Regulation chat server: api-service's /chat forwards here.
+
+Endpoints:
+- GET  /health   liveness, and whether ChromaDB's collection is reachable (and how many chunks it holds)
+- POST /chat     answer a regulations question with cited sources (chat.answer())
+
+Run (inside the llm-rag image; the root docker-compose.yml starts it as rag-service on port 8005):
+    uvicorn rag_service:app --host 0.0.0.0 --port 8005
+
+Needs GCP_PROJECT and credentials for Vertex AI (Gemini embeddings and answers), and a ChromaDB
+loaded by `python cli.py --pipeline` (CHROMADB_HOST / CHROMADB_PORT, default chromadb:8000).
+
+Species lists: once, at startup, it downloads species.csv and species_names.csv from
+gs://$GCS_BUCKET_NAME/species/ (written by `cli.py --upload-species`) if they're not already in
+species/ (`dvc pull species` or --resolve-species puts them there). Questions read them from memory
+(species_tags.read_species_csv), never from the bucket. Without them, questions still work, but
+chunks tagged with the species can't be preferred.
+"""
+import logging
+import os
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+import chat
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("rag-service")
+
+GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME")
+SPECIES_FILES = [chat.SPECIES_CSV, chat.SPECIES_NAMES_CSV]
+
+
+def download_species_files():
+    """Copy the species lists that are missing locally from gs://<bucket>/species/ (startup only)."""
+    missing = [path for path in SPECIES_FILES if not os.path.exists(path)]
+    if not missing:
+        log.info("Using the species lists in %s/", chat.SPECIES_FOLDER)
+        return
+    if not GCS_BUCKET_NAME:
+        log.warning("No species lists in %s/ and GCS_BUCKET_NAME is not set; species tags won't be used",
+                    chat.SPECIES_FOLDER)
+        return
+    try:
+        from google.cloud import storage
+        bucket = storage.Client(project=chat.GCP_PROJECT).bucket(GCS_BUCKET_NAME)
+        os.makedirs(chat.SPECIES_FOLDER, exist_ok=True)
+        for path in missing:
+            bucket.blob(f"species/{os.path.basename(path)}").download_to_filename(path)
+            log.info("Downloaded gs://%s/species/%s", GCS_BUCKET_NAME, os.path.basename(path))
+    except Exception as error:  # a missing list only turns off species tags; keep serving
+        log.warning("Could not download the species lists (%s); species tags won't be used", error)
+
+
+def collection():
+    """The ChromaDB collection, looked up per request (a quick local call): `cli.py --load` deletes
+    and recreates it, which would break a handle kept from startup, and ChromaDB can start later."""
+    return chat.get_collection()
+
+
+@asynccontextmanager
+async def lifespan(app):
+    download_species_files()
+    yield
+
+
+app = FastAPI(title="Poisson regulation chat", lifespan=lifespan)
+
+
+class ChatTurn(BaseModel):
+    role: Literal["user", "bot"]
+    text: str
+
+
+class Location(BaseModel):
+    jurisdiction: str                            # a state, "Federal - <region>", or "none"
+    kind: Literal["state", "federal", "none"]
+    nearest_state: str | None = None             # federal waters: the state the angler lands in
+    catch_date: str | None = None                # YYYY-MM-DD
+
+
+class ChatRequest(BaseModel):
+    question: str | None = None   # None: the first answer after a photo (then species or rag_keys is needed)
+    species: str | None = None    # the identified fish's display name
+    rag_keys: list[str] = []      # its class keys from the classifier: the species tags to prefer
+    location: Location | None = None
+    history: list[ChatTurn] = []
+
+
+class Source(BaseModel):
+    state: str
+    title: str
+    section: str = ""
+    link: str = ""
+
+
+class ChatResponse(BaseModel):
+    answer: str                   # cites sources as [1], [2], ... in the order of `sources`
+    sources: list[Source] = []
+
+
+@app.get("/health")
+def health():
+    try:
+        chunks = collection().count()
+    except Exception as error:
+        log.warning("ChromaDB not reachable: %s", error)
+        return {"status": "ok", "chromadb": False, "chunks": None}
+    return {"status": "ok", "chromadb": True, "chunks": chunks}
+
+
+@app.post("/chat", response_model=ChatResponse)
+def chat_endpoint(request: ChatRequest):
+    if request.question is None and not (request.species or request.rag_keys):
+        raise HTTPException(status_code=400, detail="Send a question or a species")
+    try:
+        db = collection()
+    except Exception as error:
+        log.error("ChromaDB not reachable: %s", error)
+        raise HTTPException(status_code=503, detail="The regulation documents are not available right now")
+
+    try:
+        result = chat.answer(
+            question=request.question, species=request.species, rag_keys=request.rag_keys,
+            location=request.location.model_dump() if request.location else None,
+            history=[turn.model_dump() for turn in request.history], collection=db,
+        )
+    except Exception:
+        log.exception("Answering failed")
+        raise HTTPException(status_code=502, detail="Could not answer from the regulation documents")
+
+    log.info("chat: states=%s species=%s retrieved=%d cited=%d",
+             result["states"], list(result["species"]), len(result["retrieved"]), len(result["sources"]))
+    sources = [Source(state=s.get("state", ""), title=s.get("title") or s.get("doc", ""),
+                      section=s.get("section", ""), link=s.get("link", ""))
+               for s in result["sources"]]
+    return ChatResponse(answer=result["answer"], sources=sources)

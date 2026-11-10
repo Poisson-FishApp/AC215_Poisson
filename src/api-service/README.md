@@ -3,7 +3,7 @@
 FastAPI backend that the frontend (`src/frontend`) talks to:
 - **`/predict`** forwards the photo and its location to the fish identifier: `src/zero-shot-deploy` (BioCLIP 2), or the CNN server (`src/cnn-deploy`) with `CLASSIFIER=cnn`.
 - **The location endpoints** forward to `src/location-service`: where and when the fish was caught.
-- **`/chat` still returns placeholder answers**; the RAG pipeline (`src/llm-rag`) is not connected yet. It already takes the confirmed location, which the RAG will use to pick the state's or federal rules and the season.
+- **`/chat`** forwards the question, the identified species and its `rag_keys`, the confirmed location and the conversation to `rag-service` (`src/llm-rag/rag_service.py`), which answers from the regulation documents in ChromaDB with Gemini and cites its sources.
 
 ## Run it
 
@@ -34,7 +34,7 @@ To run it together with the frontend, use `sh docker-shell.sh` in `src/frontend`
 - They forward to `location-service` at `LOCATION_SERVICE_URL` (default `http://location-service:8003`, set in the root `docker-compose.yml`). Its answers pass through unchanged.
 - **The `LocationContext`** (`jurisdiction`, `kind`, `nearest_state`, `label`, rounded `latitude`/`longitude`, `alternatives`, `catch_date`, `date_source`, `photo_taken_at`, `photo_age_days`, `source`, `needs_confirmation`, ...) is described in [`src/location-service/README.md`](../location-service/README.md).
 - **Errors:** its `400`/`422` errors (an unknown jurisdiction, impossible coordinates, an unreadable photo) are passed on with its message. If it isn't reachable the API returns `503` "The location service is not available right now", and the app carries on without a location.
-- **`/chat`'s `location`** is the confirmed location (`kind` is `state`, `federal` or `none`). For now it only changes the placeholder text ("for mahi mahi in federal waters (Gulf), off Florida on 2026-11-08"); `llm-rag` will use it to filter the regulations.
+- **`/chat`'s `location`** is the confirmed location (`kind` is `state`, `federal` or `none`). `rag-service` searches that state's documents (in federal waters: the federal ones and the state the angler lands in), and gives the LLM the catch date for seasons.
 
 `/predict`:
 
@@ -52,14 +52,24 @@ To run it together with the frontend, use `sh docker-shell.sh` in `src/frontend`
   - **Location:** the optional form field `jurisdiction` (the confirmed location: a state or `Federal - <region>`; left out or `none` when unknown or outside US waters) is sent along as `state`, so species found there are favoured.
   - **Response:** `species` (the class key, e.g. `dolphin`), `confidence`, `common_name`, `scientific_name`, `confirmed`, `rag_keys`, `tier` and `top_k` (`species`, `common_name`, `scientific_name`, `confidence`, `tier` for each guess), and `model`.
   - **`confirmed: false`** (below the 0.7 cutoff, or no fish): the frontend shows `top_k` as guesses instead of naming a species.
-  - **`rag_keys`** are what `llm-rag` will search for; they're empty for species no regulation covers.
+  - **`rag_keys`** are the species tags `rag-service` prefers when searching; they're empty for species no regulation covers.
 - **`cnn`** (kept for now; start the app with `--profile cnn`): forwards to `cnn-deploy` (`CNN_DEPLOY_URL`, default `http://cnn-deploy:8001`). It returns only `species` (a class name from the model's `labels.json`, e.g. `mahi_mahi`, `non_fish`) and `confidence`, and ignores `jurisdiction`.
 
 `/chat`:
 
 - `message: null` is the first answer after a photo: species plus its regulations. It needs a `species` (`400` otherwise).
-- `answer` cites sources as `[1]`, `[2]`, ... in the order of `sources`, like `src/llm-rag/cli.py --chat`.
-- For now the answer and the single source are placeholders, clearly marked as such.
+- It forwards to `rag-service` at `RAG_SERVICE_URL` (default `http://rag-service:8005`, set in the root `docker-compose.yml`), sending `message` as `question`, with `species`, `rag_keys`, `location` and `history`. How `rag-service` uses each one is in [`src/llm-rag/README.md`](../llm-rag/README.md#chat-server-the-apps-chat).
+- `answer` cites sources as `[1]`, `[2]`, ... in the order of `sources`; only the cited sources are returned.
+
+| Situation | Status |
+|---|---|
+| Answered | `200` |
+| Neither a `message` nor a `species` | `400` |
+| `rag-service` isn't reachable | `503` "The regulations assistant is not available right now" |
+| ChromaDB isn't reachable (`rag-service` answers 503) | `503` "The regulation documents are not available right now" |
+| Gemini failed, or any other error | `502` |
+
+Answers take a few seconds (an embedding call, ChromaDB, then Gemini); the API waits up to `RAG_TIMEOUT` seconds (default 90).
 
 The request and response models are in `api/main.py`.
 
@@ -70,11 +80,12 @@ Browsers only let the frontend call a different port if the API allows it. Allow
 ## Tests
 
 `tests/test_api.py` checks that each endpoint:
-- returns the shapes the frontend expects (including `/chat` with a location);
+- returns the shapes the frontend expects;
+- forwards `/chat`'s question, species, `rag_keys`, location and history to `rag-service`, and maps its errors (`400`, `503`, `502`);
 - rejects bad input;
 - passes `location-service` errors on;
 - sends the jurisdiction to the zero-shot identifier (and nothing for an unknown location or outside US waters), and keeps the CNN's response to `species` and `confidence` with `CLASSIFIER=cnn`;
-- returns `503` when the identifier (zero-shot or CNN) or `location-service` is down (the calls to them are stubbed, so no other server is needed);
+- returns `503` when the identifier (zero-shot or CNN), `location-service` or `rag-service` is down (the calls to them are stubbed, so no other server is needed);
 - allows CORS from the frontend. From this folder:
 
 ```bash
@@ -84,7 +95,3 @@ docker build -t poisson-api-service .
 ```bash
 docker run --rm poisson-api-service pytest -q
 ```
-
-## Next steps
-
-- `/chat`: use the llm-rag retrieval and prompt (`retrieve()`, labeled excerpts, cited sources) against ChromaDB, which is already on the same Docker network as this service.

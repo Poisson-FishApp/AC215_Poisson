@@ -27,11 +27,11 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 | Component | Folder | Status |
 |---|---|---|
 | Web app | `src/frontend` | Working UI: photo upload or skip → where and when it was caught (from the photo, the device, or a list) → species → chat. Calls the API service. |
-| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions` and `/health`. `/predict` forwards the photo and its location to `zero-shot-deploy` (or `cnn-deploy` with `CLASSIFIER=cnn`). **`/chat` returns placeholder answers**: not yet connected to the RAG pipeline. |
+| API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions` and `/health`. `/predict` forwards the photo and its location to `zero-shot-deploy` (or `cnn-deploy` with `CLASSIFIER=cnn`). `/chat` forwards the question, species, location and conversation to `rag-service` and returns its cited answer. |
 | Zero-shot classifier pipeline | `src/zero-shot` | Working: BioCLIP 2 choosing between ~1,970 species, built from the regulations' species and the species GBIF records near anglers in each state and federal-waters region, with location tiers. Data versioned with DVC (`zero_shot_data_v*`); publishes releases to `gs://poisson-app/models/zero-shot/`. **77.5% on iNaturalist test photos at their real location** (68.9% without). |
 | Fish identifier | `src/zero-shot-deploy` | Working container: serves the newest zero-shot release (`POST /predict` with an optional jurisdiction); the app's default identifier. Uses an NVIDIA GPU on the VM. |
 | Location service | `src/location-service` | Working container: the regulatory jurisdiction (state, federal waters, or outside US waters) and catch date, from the photo's GPS, the device's GPS or the angler's choice. |
-| Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions from the command line with state filtering and citations. |
+| Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions with state and species filtering and citations, from the command line and for the app (`rag-service`, port 8005). |
 | Image data pipeline | `src/image-preprocessing` | Working: builds the training dataset (25 classes, 57,627 crops), uploaded to GCS and versioned with DVC (`dataset_v2`). |
 | CNN training | `src/cnn-training` | Working container: MobileNetV2 transfer learning (head, then fine-tuning) on the dataset in `gs://poisson-app/combined`, tracked with Weights & Biases. Uploads each run to `gs://poisson-app/models/`. First full run: **60.5% test accuracy**, overfitting; next steps in its README. |
 | CNN deployment | `src/cnn-deploy` | Working container, **kept but no longer the default**: loads the newest trained CNN from the bucket and serves `POST /predict` when the app runs with `CLASSIFIER=cnn --profile cnn`. |
@@ -50,13 +50,14 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
                           └─────────┬──────────┘
                                     │ /locate* (photo, GPS or choice)  /predict (photo + location)  /chat
                           ┌─────────▼──────────┐
-                          │ api-service :9000  │  FastAPI (/chat placeholder answers for now)
+                          │ api-service :9000  │  FastAPI
                           └─┬──────────┬─────┬─┘
-                   /locate* │ /predict │     │ (to connect: question, species keys, location, date)
+                   /locate* │ /predict │     │ /chat: question, rag_keys, location, date, history
   ┌─────────────────────────▼┐ ┌───────▼─────────────────┐ ┌─▼─────────────────────────────────┐
-  │ location-service :8003   │ │ zero-shot-deploy :8002  │ │ ChromaDB :8000 + Gemini (llm-rag) │
-  │ jurisdiction + catch date│ │ BioCLIP 2, ~1,970 classes│ └─▲─────────────────────────────────┘
-  └─────────────▲────────────┘ └───────▲─────────────────┘   │ loaded by
+  │ location-service :8003   │ │ zero-shot-deploy :8002  │ │ rag-service :8005 (llm-rag)       │
+  │ jurisdiction + catch date│ │ BioCLIP 2, ~1,970 classes│ │ → ChromaDB :8000 + Gemini         │
+  └─────────────▲────────────┘ └───────▲─────────────────┘ └─────────────▲─────────────────────┘
+                │                       │                                │ ChromaDB loaded by
                 │ jurisdictions.geojson │ classes, text features, weights
                 └──── gs://poisson-app/models/zero-shot/<release>/, models/bioclip-2/
                                         │ published by
@@ -70,7 +71,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
   Kept for now (CLASSIFIER=cnn --profile cnn): image-preprocessing → cnn-training → cnn-deploy :8001
 ```
 
-The data pipelines run on demand. The frontend, API service, fish identifier (`zero-shot-deploy`), location service and ChromaDB are the long-running app.
+The data pipelines run on demand. The frontend, API service, fish identifier (`zero-shot-deploy`), location service, regulation chat (`rag-service`) and ChromaDB are the long-running app.
 
 ## Repository structure
 
@@ -139,6 +140,7 @@ This builds and starts:
 | `api-service` | http://localhost:9000 | Interactive docs at http://localhost:9000/docs, health check at `/health` |
 | `zero-shot-deploy` | http://localhost:8002 | The fish identifier `api-service`'s `/predict` forwards to: BioCLIP 2 with the newest zero-shot release. Needs `data-service-account.json` and a published release in `gs://poisson-app/models/zero-shot/` |
 | `location-service` | http://localhost:8003 | Where and when the fish was caught, for `/locate*`. Uses the same release's `jurisdictions.geojson` |
+| `rag-service` | http://localhost:8005 | The regulation chat `api-service`'s `/chat` forwards to: retrieval from ChromaDB plus a Gemini answer with cited sources (`src/llm-rag/rag_service.py`). Needs `llm-service-account.json` and a ChromaDB index built with `python cli.py --pipeline` |
 | `chromadb` | http://localhost:8000 | Vector database (`chromadb/chroma:1.1.0`), data in `src/llm-rag/docker-volumes/chromadb` |
 
 - **Mounted folders:** the frontend and API folders are mounted into their containers, so frontend edits show up on page reload and API code edits restart the server automatically. The model servers aren't mounted: rebuild them (`docker compose up --build`) after changing their code.
@@ -296,7 +298,7 @@ The ChromaDB index (`src/llm-rag/docker-volumes/`) and the chunk/embedding files
 | `POST /chat` | JSON `{"message", "species", "history", "location", "rag_keys"}` (`message: null` = first answer after a photo) | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `answer` cites sources as `[1]`, `[2]`, ... |
 | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions` | the photo; the device's GPS or a chosen jurisdiction; nothing | a `LocationContext` (jurisdiction, nearest state, catch date, ...) from `location-service`; the list of jurisdictions |
 
-Next step: back `/chat` with the llm-rag retrieval and prompt.
+`/chat` forwards to `rag-service` (`RAG_SERVICE_URL`, default `http://rag-service:8005`); see [its README section](src/llm-rag/README.md#chat-server-the-apps-chat).
 
 **`src/llm-rag`**: [README](src/llm-rag/README.md). Downloads regulations into the GCS bucket (Markdown, with headings and tables kept), versions them with DVC, and splits them into section- and table-aware chunks, each starting with `State – Title`. It embeds them with `gemini-embedding-001` (256 dimensions, `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY` task types) into ChromaDB. `--chat` searches only the state named in the question plus federal rules, and answers with `gemini-3.1-flash-lite`, citing numbered sources.
 

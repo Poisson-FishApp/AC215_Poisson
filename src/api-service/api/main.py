@@ -6,14 +6,14 @@ Endpoints:
                        confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
 - POST /detect         find the fish in a photo without classifying (the auto-crop preview,
                        forwarded to the detector-service; enabled is false when it's off or down)
-- POST /chat           answer a fishing-regulations question (future: llm-rag retrieval + Gemini)
+- POST /chat           answer a fishing-regulations question with cited sources (forwarded to the
+                       rag-service: llm-rag retrieval from ChromaDB + Gemini)
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
 - GET  /jurisdictions  the choices for picking a location by hand
   (the /locate endpoints forward to the location-service)
 
-/chat still returns placeholder answers, in the shape the frontend expects
-(see src/frontend/api.js), until llm-rag is wired in.
+Response shapes are the ones the frontend expects (see src/frontend/api.js).
 """
 import os
 from typing import Any, Literal
@@ -40,6 +40,11 @@ DETECTOR_URL = os.environ.get("DETECTOR_URL", "http://detector-service:8004")
 
 # The location-service (src/location-service), set in the root docker-compose.yml
 LOCATION_SERVICE_URL = os.environ.get("LOCATION_SERVICE_URL", "http://location-service:8003")
+
+# The regulation chat behind /chat (src/llm-rag/rag_service.py), set in the root docker-compose.yml
+RAG_SERVICE_URL = os.environ.get("RAG_SERVICE_URL", "http://rag-service:8005")
+# Retrieval plus a Gemini answer usually takes a few seconds; allow for a slow model call
+RAG_TIMEOUT = float(os.environ.get("RAG_TIMEOUT", "90"))
 
 app = FastAPI(title="Poisson API")
 
@@ -91,7 +96,8 @@ class ChatTurn(BaseModel):
 
 class Location(BaseModel):
     """Where and when the fish was caught: the fields of location-service's LocationContext the
-    regulations depend on (future: llm-rag picks the state or federal rules, and the season)."""
+    regulations depend on: rag-service searches that state's (or the federal) rules and tells the
+    LLM the catch date, for seasons."""
     jurisdiction: str                            # a state, "Federal - <region>", or "none"
     kind: Literal["state", "federal", "none"]
     nearest_state: str | None = None             # federal waters: the state the angler lands in
@@ -178,45 +184,31 @@ async def detect(file: UploadFile = File(...)):
         raise
 
 
-def describe(location: Location | None) -> str:
-    """Where and when, for the placeholder answers: "in Florida on 2026-11-08"."""
-    if location is None:
-        return ""
-    if location.kind == "state":
-        where = f" in {location.jurisdiction}"
-    elif location.kind == "federal":
-        region = location.jurisdiction.removeprefix("Federal - ")
-        where = f" in federal waters ({region})" + (f", off {location.nearest_state}" if location.nearest_state else "")
-    else:
-        where = " outside US waters"
-    return where + (f" on {location.catch_date}" if location.catch_date else "")
-
-
 @app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest):
-    # Placeholder until llm-rag is connected; never real regulations
-    species = request.species
-    where = describe(request.location)
-    if request.message is None:
-        if not species:
-            raise HTTPException(status_code=400, detail="Send a message or a species")
-        if request.location and request.location.kind == "none":
-            ending = "US fishing regulations don't apply outside US waters; check the local rules."
-        elif request.location:
-            ending = f"Showing the rules for a catch{where}."
-        else:
-            ending = "Which state are you fishing in?"
-        answer = (f"Species identified: {species}\n\n"
-                  f"Regulations (placeholder from the API): once Poisson is connected, the size limits, "
-                  f"bag limits and seasons for {species.lower()}{where} will appear here, with sources [1].\n\n"
-                  f"{ending}")
-    else:
-        about = f" about {species.lower()}" if species else ""
-        answer = (f"(Placeholder answer from the API{about}{where}) You asked: \"{request.message}\". "
-                  f"Once Poisson is connected, the answer will come from the fishing regulation "
-                  f"documents, with sources [1].")
-
-    return ChatResponse(answer=answer, sources=[PLACEHOLDER_SOURCE])
+async def chat(request: ChatRequest):
+    """Forward the question, the identified species (and its rag_keys), the location and the
+    conversation to rag-service, which answers from the regulation documents with cited sources."""
+    if request.message is None and not request.species:
+        raise HTTPException(status_code=400, detail="Send a message or a species")
+    payload = {
+        "question": request.message,
+        "species": request.species,
+        "rag_keys": request.rag_keys,
+        "location": request.location.model_dump() if request.location else None,
+        "history": [turn.model_dump() for turn in request.history],
+    }
+    try:
+        async with httpx.AsyncClient(timeout=RAG_TIMEOUT) as client:
+            response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="The regulations assistant is not available right now")
+    if response.status_code in (400, 422):
+        raise HTTPException(status_code=400, detail=response.json().get("detail", "Bad request"))
+    if response.status_code == 503:
+        raise HTTPException(status_code=503, detail="The regulation documents are not available right now")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="The regulations assistant returned an error")
+    return response.json()
 
 
 # Location: forwarded to location-service, whose answers (LocationContext) pass through unchanged
@@ -261,10 +253,3 @@ async def locate(request: dict[str, Any] = Body(...)):
 async def jurisdictions():
     return await location_service("GET", "/jurisdictions")
 
-
-PLACEHOLDER_SOURCE = Source(
-    state="Example",
-    title="Placeholder regulation document",
-    section="Size and bag limits",
-    link="https://www.ecfr.gov/current/title-50",
-)

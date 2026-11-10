@@ -1,6 +1,6 @@
 # RAG Pipeline for answering questions about recreational fishing regulations in the US
 
-Downloads federal and state fishing regulations, splits them into chunks, embeds them with Gemini, loads them into ChromaDB, and answers questions from the command line with cited sources. The API service (`src/api-service`) doesn't call this yet; `/chat` there still returns placeholders.
+Downloads federal and state fishing regulations, splits them into chunks, embeds them with Gemini, loads them into ChromaDB, and answers questions with cited sources: from the command line (`cli.py --chat`), and for the app through a small server (`rag_service.py`, compose service `rag-service`) that the API service's `/chat` forwards to. See [Chat server](#chat-server-the-apps-chat).
 
 ## Tuning the RAG
 
@@ -10,7 +10,7 @@ Every tunable setting is in [`rag_config.py`](rag_config.py): the Gemini models 
 |---|---|
 | Chunking (`CHUNK_CHARS`, `OVERLAP_CHARS`, `MIN_CHARS`, `TABLE_ROWS`, `SECTION_LEVELS`, `SEPARATORS`) | `python cli.py --pipeline`; only chunks that changed are re-embedded |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION`, `DOCUMENT_TASK_TYPE` / `QUERY_TASK_TYPE` | `python cli.py --embed --load`; every file is re-embedded (Vertex AI cost) |
-| Retrieval (`QUERY_N_RESULTS`, `CHAT_N_RESULTS`, `SPECIES_FRACTION`) or generation (`GENERATIVE_MODEL`, `TEMPERATURE`, `SYSTEM_INSTRUCTION`) | Nothing: used on the next `--query` / `--chat` |
+| Retrieval (`QUERY_N_RESULTS`, `CHAT_N_RESULTS`, `SPECIES_FRACTION`), conversation (`HISTORY_TURNS`, `HISTORY_TURN_CHARS`) or generation (`GENERATIVE_MODEL`, `TEMPERATURE`, `SYSTEM_INSTRUCTION`) | Nothing: used on the next `--query` / `--chat`. `rag-service` runs with `--reload`, so it restarts itself when the file is saved |
 
 Download settings stay with their downloaders (e.g. `TITLE50_PARTS` in `regs_data_input/title50download.py`), and the discovery agent's limits in `regs_data_input/discover_*.py`.
 
@@ -280,9 +280,34 @@ This will:
   ```
 - Ask the LLM (via `SYSTEM_INSTRUCTION` in `rag_config.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
 - If the question names a state with no documents (e.g. Florida), tell the LLM so; it then says so instead of borrowing another state's rules
-- Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited
+- Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited, renumbered [1], [2], ... in the order the answer cites them
+
+The retrieval and answer code is in `chat.py` (`retrieve()`, `answer()`), shared with the chat server below, so the command line and the app answer the same way.
 
 Example runs are in `logs/`: `pipeline_run.log` (a full `--pipeline` run) and `retrieval_example1.log` / `retrieval_example2.log` (`--chat` sessions).
+
+### Chat server (the app's /chat)
+
+`rag_service.py` serves `answer()` over HTTP for the app. The root `docker-compose.yml` starts it as `rag-service` on port 8005 with `docker compose up` (same image as `llm-rag-cli`, without the gcsfuse mount), and `api-service`'s `/chat` forwards to it. It answers from the ChromaDB index built by `python cli.py --pipeline`, so build that first.
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `GET /health` | | `{"status": "ok", "chromadb": true, "chunks": 18344}`; `chromadb: false` while ChromaDB is down or empty |
+| `POST /chat` | JSON `{"question", "species", "rag_keys", "location", "history"}` | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `400` with neither a question nor a species, `503` if ChromaDB is unreachable, `502` if Gemini fails |
+
+What it does with each field:
+- **`question`**: the angler's question; `null` for the first answer after a photo, which asks whether the identified fish can be kept and its size limits, bag limits and seasons
+- **`rag_keys`** (the classifier's keys from `/predict`, e.g. `["dolphin"]`): up to `SPECIES_FRACTION` of the chunks are ones tagged with that species, and the LLM is told which fish the photo shows. Without keys, a `species` name is matched like a name in a question
+- **`location`** (location-service's `jurisdiction`, `kind`, `nearest_state`, `catch_date`): a state searches that state's and the federal documents; federal waters search the federal documents and the state the angler lands in; outside US waters returns a fixed answer without calling Gemini. A state named in the question wins over the location ("what about Georgia?"). The catch date goes into the prompt, for seasons
+- **`history`**: the last `HISTORY_TURNS` messages go into the prompt, so follow-ups ("and the size limit?") make sense
+
+Only the sources the answer cites are returned, renumbered to match the answer. Species lists: at startup it downloads `species.csv` and `species_names.csv` from `gs://rag-regulation-docs/species/` unless `species/` already has them; questions read them from memory, not from the bucket.
+
+Try it (with `docker compose up` running):
+
+```bash
+curl -s localhost:8005/chat -H 'Content-Type: application/json' -d '{"question": null, "species": "dolphin", "rag_keys": ["dolphin"], "location": {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida", "catch_date": "2026-11-08"}}'
+```
 
 ## 2. Data Versioning with DVC
 
@@ -353,7 +378,7 @@ To get an old version without touching the current one: `dvc get . species --rev
 
 ## 3. Tests
 
-`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download. Gemini and the websites are faked, so the tests need no credentials. Inside the container:
+`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, change detection in the regional download, and the chat (`test_chat.py`: state and species filtering, location handling, citation renumbering, and the `rag_service.py` endpoints). Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container:
 
 ```bash
 pytest -q                          # offline tests; HTTP is faked, takes a few seconds

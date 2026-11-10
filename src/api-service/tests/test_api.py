@@ -121,19 +121,44 @@ def test_predict_rejects_non_images():
     assert response.status_code == 400
 
 
-def test_chat_first_answer_after_photo():
-    response = client.post("/chat", json={"message": None, "species": "Largemouth bass", "history": []})
+# /chat: forwarded to rag-service; stand in for it so the tests need no ChromaDB or Gemini
+RAG_ANSWER = {"answer": "Mahi-mahi must be at least 20 inches [1]; the bag limit is 10 [2].",
+              "sources": [{"state": "Federal", "title": "50 CFR Part 622", "section": "622.37 Size limits",
+                           "link": "https://www.ecfr.gov/current/title-50/section-622.37"},
+                          {"state": "Florida", "title": "Saltwater regulations", "section": "Dolphin",
+                           "link": ""}]}
+
+
+def fake_rag(sent, status=200, body=RAG_ANSWER):
+    async def fake_post(self, url, **kwargs):
+        sent.update(url=url, **kwargs)
+        return FakeResponse(status, body)
+    return fake_post
+
+
+def test_chat_first_answer_after_photo_forwards_everything(monkeypatch):
+    sent = {}
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_rag(sent))
+    location = {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida",
+                "catch_date": "2026-11-08"}
+    response = client.post("/chat", json={"message": None, "species": "dolphin", "rag_keys": ["dolphin"],
+                                          "history": [], "location": location})
     assert response.status_code == 200
-    body = response.json()
-    assert "Largemouth bass" in body["answer"]
-    assert set(body["sources"][0]) == {"state", "title", "section", "link"}
+    assert response.json() == RAG_ANSWER
+    assert sent["url"].endswith(":8005/chat")
+    assert sent["json"] == {"question": None, "species": "dolphin", "rag_keys": ["dolphin"],
+                            "location": location, "history": []}
 
 
-def test_chat_question_with_history():
+def test_chat_question_with_history(monkeypatch):
+    sent = {}
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_rag(sent))
     history = [{"role": "bot", "text": "Hi!"}, {"role": "user", "text": "Hello"}]
     response = client.post("/chat", json={"message": "What is the bag limit?", "species": None, "history": history})
     assert response.status_code == 200
-    assert "What is the bag limit?" in response.json()["answer"]
+    assert set(response.json()["sources"][0]) == {"state", "title", "section", "link"}
+    assert sent["json"]["question"] == "What is the bag limit?"
+    assert sent["json"]["history"] == history and sent["json"]["location"] is None
 
 
 def test_chat_needs_message_or_species():
@@ -141,21 +166,22 @@ def test_chat_needs_message_or_species():
     assert response.status_code == 400
 
 
-def test_chat_first_answer_with_location():
-    location = {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida",
-                "catch_date": "2026-11-08"}
-    response = client.post("/chat", json={"message": None, "species": "Mahi mahi", "history": [],
-                                          "location": location})
-    assert response.status_code == 200
-    answer = response.json()["answer"]
-    assert "federal waters (Gulf), off Florida on 2026-11-08" in answer
-    assert "Which state are you fishing in?" not in answer
+def test_chat_503_when_rag_service_is_down(monkeypatch):
+    async def fake_post(self, url, **kwargs):
+        raise httpx.ConnectError("rag-service is down")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post("/chat", json={"message": "Bag limit for red snapper in Texas?"})
+    assert response.status_code == 503
 
 
-def test_chat_outside_us_waters():
-    response = client.post("/chat", json={"message": None, "species": "Cod", "history": [],
-                                          "location": {"jurisdiction": "none", "kind": "none"}})
-    assert "don't apply outside US waters" in response.json()["answer"]
+def test_chat_passes_on_rag_service_errors(monkeypatch):
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_rag({}, 503, {"detail": "ChromaDB down"}))
+    assert client.post("/chat", json={"message": "Hi"}).status_code == 503
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_rag({}, 502, {"detail": "Gemini failed"}))
+    assert client.post("/chat", json={"message": "Hi"}).status_code == 502
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_rag({}, 400, {"detail": "Send a question or a species"}))
+    assert client.post("/chat", json={"message": "Hi"}).status_code == 400
 
 
 def test_chat_rejects_unknown_location_kind():

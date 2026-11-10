@@ -62,7 +62,7 @@ async function identifyFish(imageFile, location = null, crop = true) {
 }
 
 /**
- * Ask a question about fishing regulations (future: llm-rag chat).
+ * Ask a question about fishing regulations (answered by llm-rag's rag-service, through the API).
  * @param {{message: string, species: string|null, history: Array<{role: string, text: string}>,
  *          location: object|null, ragKeys: string[]}} request  location: the confirmed LocationContext,
  *          if any; ragKeys: the species' keys for the regulations search (from identifyFish)

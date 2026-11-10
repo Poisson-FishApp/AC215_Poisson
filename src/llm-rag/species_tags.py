@@ -11,6 +11,7 @@ import glob
 import json
 import os
 import re
+from functools import lru_cache
 
 import pandas as pd
 
@@ -22,6 +23,19 @@ TAG_PREFIX = "sp_"
 
 def tag(class_key):
     return f"{TAG_PREFIX}{class_key}"
+
+
+def read_species_csv(path):
+    """A species list, read once and kept in memory until the file changes on disk.
+
+    The chat server looks species up on every question; this saves rereading the CSVs each time.
+    Don't modify the returned table: later calls share it."""
+    return _read_csv(path, os.path.getmtime(path))
+
+
+@lru_cache(maxsize=8)
+def _read_csv(path, mtime):
+    return pd.read_csv(path, dtype=str, keep_default_na=False)
 
 
 def chunk_species(mentions_folder, names_csv, output_folder):
@@ -67,7 +81,7 @@ def species_by_key(species_csv, class_keys):
     """{class_key: common name} for class keys given by hand (or, later, by the classifier)."""
     if not os.path.exists(species_csv):
         raise SystemExit(f"No {species_csv}; run --resolve-species, or `dvc pull species`")
-    species = pd.read_csv(species_csv, dtype=str, keep_default_na=False)
+    species = read_species_csv(species_csv)
     common = dict(zip(species["class_key"], species["common_name"]))
     unknown = [key for key in class_keys if key not in common]
     if unknown:
@@ -83,7 +97,7 @@ def question_species(question, states, species_csv, names_csv):
     them, so "king" is king salmon only in a question about Alaska."""
     if not os.path.exists(species_csv):
         return {}
-    species = pd.read_csv(species_csv, dtype=str, keep_default_na=False)
+    species = read_species_csv(species_csv)
     common = dict(zip(species["class_key"], species["common_name"]))
     names = {}
     for row in species.to_dict("records"):
@@ -91,7 +105,7 @@ def question_species(question, states, species_csv, names_csv):
             if name == row["common_name"] or " " in name.strip():
                 names.setdefault(words(name), set()).add(row["class_key"])
     if os.path.exists(names_csv):
-        for row in pd.read_csv(names_csv, dtype=str, keep_default_na=False).to_dict("records"):
+        for row in read_species_csv(names_csv).to_dict("records"):
             if row["state"] in states and row["class_key"] in common:
                 names.setdefault(words(row["name"]), set()).add(row["class_key"])
 

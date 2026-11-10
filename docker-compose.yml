@@ -3,7 +3,8 @@
 #   docker compose up --build             app: ChromaDB, fish identifier (zero-shot BioCLIP 2, http://localhost:8002),
 #                                         location service (http://localhost:8003), fish detector for the
 #                                         confirm-crop step (http://localhost:8004; DETECTOR_ENABLED=false turns
-#                                         it off), API (http://localhost:9000), frontend (http://localhost:8080)
+#                                         it off), regulation chat (http://localhost:8005), API (http://localhost:9000),
+#                                         frontend (http://localhost:8080)
 #   CLASSIFIER=cnn docker compose --profile cnn up --build
 #                                         the app with the CNN instead (cnn-deploy, http://localhost:8001)
 #   docker compose run --rm llm-rag-cli   RAG pipeline shell (or: sh src/llm-rag/docker-shell.sh)
@@ -57,8 +58,10 @@ services:
             DETECTOR_URL: http://detector-service:8004
             # Where /locate, /locate/photo and /jurisdictions forward to (the location-service below)
             LOCATION_SERVICE_URL: http://location-service:8003
+            # Where /chat forwards to (the rag-service below: llm-rag retrieval + Gemini)
+            RAG_SERVICE_URL: http://rag-service:8005
         depends_on:
-            chromadb:
+            rag-service:
                 condition: service_started
             zero-shot-deploy:
                 condition: service_started
@@ -170,6 +173,34 @@ services:
             GCS_BUCKET: ${IMAGE_BUCKET_NAME:-poisson-app}
             # The same release as zero-shot-deploy's
             MODEL_RELEASE: ${ZERO_SHOT_RELEASE:-latest}
+
+    rag-service:
+        # The regulation chat: api-service's /chat forwards here. Same image as llm-rag-cli, running
+        # rag_service.py instead of the pipeline shell (no gcsfuse mount, so not privileged). Answers
+        # from the ChromaDB index built by `python cli.py --pipeline` in llm-rag-cli. Downloads the
+        # species lists from gs://rag-regulation-docs/species/ at startup unless src/llm-rag/species/
+        # has them. Needs llm-service-account.json in ../secrets (Vertex AI + the bucket)
+        image: llm-rag-cli
+        build: ./src/llm-rag
+        container_name: poisson-rag-service
+        user: app
+        entrypoint: []
+        # --reload: edits to src/llm-rag/*.py (rag_config.py included) apply without restarting
+        command: ["uvicorn", "rag_service:app", "--host", "0.0.0.0", "--port", "8005", "--reload"]
+        working_dir: /app
+        ports:
+            - 8005:8005
+        volumes:
+            - ../secrets:/secrets
+            - ./src/llm-rag:/app
+        environment:
+            GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+            GCP_PROJECT: ${GCP_PROJECT:-ac215-poisson}
+            GCS_BUCKET_NAME: ${RAG_BUCKET_NAME:-rag-regulation-docs}
+            CHROMADB_HOST: chromadb
+            CHROMADB_PORT: 8000
+        depends_on:
+            - chromadb
 
     chromadb:
         # Same version as the chromadb client in src/llm-rag/uv.lock; the client

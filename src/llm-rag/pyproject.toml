@@ -17,6 +17,8 @@ dependencies = [
     "requests>=2.34.2",
     "trafilatura>=2.2.0",
     "google-cloud-storage>=3.17.1",
+    "fastapi>=0.115.0",          # rag_service.py: the chat server api-service calls
+    "uvicorn[standard]>=0.34.0",
 ]
 
 [tool.pytest.ini_options]

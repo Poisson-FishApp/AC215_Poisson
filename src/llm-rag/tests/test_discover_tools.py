@@ -51,8 +51,8 @@ def test_seed_rows_are_complete():
 
 
 def test_seed_covers_every_state_cli_knows():
-    # Read US_STATES from cli.py without importing it (importing needs GCP credentials)
-    tree = ast.parse((LLM_RAG / "cli.py").read_text(encoding="utf-8"))
+    # Read US_STATES from chat.py without importing it (importing needs GCP credentials)
+    tree = ast.parse((LLM_RAG / "chat.py").read_text(encoding="utf-8"))
     us_states = next(ast.literal_eval(node.value) for node in tree.body
                      if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "US_STATES")
     assert set(us_states) <= set(load_agencies())
