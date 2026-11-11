@@ -7,8 +7,13 @@ Endpoints:
 Run (inside the llm-rag image; the root docker-compose.yml starts it as rag-service on port 8005):
     uvicorn rag_service:app --host 0.0.0.0 --port 8005
 
-Needs GCP_PROJECT and credentials for Vertex AI (Gemini embeddings and answers), and a ChromaDB
-loaded by `python cli.py --pipeline` (CHROMADB_HOST / CHROMADB_PORT, default chromadb:8000).
+Needs GCP_PROJECT and credentials for Vertex AI (Gemini embeddings and answers), and the index:
+- ChromaDB server (default; docker compose): loaded by `python cli.py --pipeline`
+  (CHROMADB_HOST / CHROMADB_PORT, default chromadb:8000)
+- Embedded (Cloud Run, Kubernetes; CHROMADB_PATH set): at startup it downloads RAG_INDEX ("latest"
+  or index_<timestamp>) from gs://$GCS_BUCKET_NAME/chromadb/, published by `python cli.py
+  --publish-index`, into CHROMADB_PATH and opens it in-process. It refuses to start if the index was
+  built with another chromadb version or other embedding settings (see rag_index.py).
 
 Species lists: once, at startup, it downloads species.csv and species_names.csv from
 gs://$GCS_BUCKET_NAME/species/ (written by `cli.py --upload-species`) if they're not already in
@@ -25,6 +30,8 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 import chat
+import rag_index
+from rag_config import CHROMADB_PATH, RAG_INDEX
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("rag-service")
@@ -54,6 +61,29 @@ def download_species_files():
         log.warning("Could not download the species lists (%s); species tags won't be used", error)
 
 
+def prepare_index():
+    """Embedded mode: download the published index into CHROMADB_PATH (startup only).
+
+    Errors stop the server from starting, so a deploy with a missing or mismatched index fails
+    at once instead of answering every question with an error."""
+    if not CHROMADB_PATH:
+        log.info("Using the ChromaDB server at %s:%s", chat.CHROMADB_HOST, chat.CHROMADB_PORT)
+        return None
+    if not GCS_BUCKET_NAME:
+        metadata = rag_index.local_metadata(CHROMADB_PATH)
+        if metadata is None:
+            raise RuntimeError(f"CHROMADB_PATH={CHROMADB_PATH} has no index and GCS_BUCKET_NAME is not set")
+        rag_index.check(metadata)
+    else:
+        from google.cloud import storage
+        bucket = storage.Client(project=chat.GCP_PROJECT).bucket(GCS_BUCKET_NAME)
+        metadata = rag_index.fetch(bucket, RAG_INDEX, CHROMADB_PATH)
+    log.info("Using embedded index %s in %s: %s chunks, built %s from docs %s",
+             metadata["name"], CHROMADB_PATH, metadata["chunks"], metadata["created"],
+             metadata.get("docs_version") or "?")
+    return metadata
+
+
 def collection():
     """The ChromaDB collection, looked up per request (a quick local call): `cli.py --load` deletes
     and recreates it, which would break a handle kept from startup, and ChromaDB can start later."""
@@ -63,6 +93,7 @@ def collection():
 @asynccontextmanager
 async def lifespan(app):
     download_species_files()
+    app.state.index = prepare_index()
     yield
 
 
@@ -108,7 +139,8 @@ def health():
     except Exception as error:
         log.warning("ChromaDB not reachable: %s", error)
         return {"status": "ok", "chromadb": False, "chunks": None}
-    return {"status": "ok", "chromadb": True, "chunks": chunks}
+    index = getattr(app.state, "index", None)
+    return {"status": "ok", "chromadb": True, "chunks": chunks, **({"index": index["name"]} if index else {})}
 
 
 @app.post("/chat", response_model=ChatResponse)

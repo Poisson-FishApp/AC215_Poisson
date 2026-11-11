@@ -10,6 +10,7 @@ Every tunable setting is in [`rag_config.py`](rag_config.py): the Gemini models 
 |---|---|
 | Chunking (`CHUNK_CHARS`, `OVERLAP_CHARS`, `MIN_CHARS`, `TABLE_ROWS`, `SECTION_LEVELS`, `SEPARATORS`) | `python cli.py --pipeline`; only chunks that changed are re-embedded |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION`, `DOCUMENT_TASK_TYPE` / `QUERY_TASK_TYPE` | `python cli.py --embed --load`; every file is re-embedded (Vertex AI cost) |
+| Anything that changes the index (chunking, embedding, new documents or species tags) | Also `python cli.py --publish-index`, so the deployed `rag-service` picks it up on its next start |
 | Retrieval (`QUERY_N_RESULTS`, `CHAT_N_RESULTS`, `SPECIES_FRACTION`), conversation (`HISTORY_TURNS`, `HISTORY_TURN_CHARS`) or generation (`GENERATIVE_MODEL`, `TEMPERATURE`, `SYSTEM_INSTRUCTION`) | Nothing: used on the next `--query` / `--chat`. `rag-service` runs with `--reload`, so it restarts itself when the file is saved |
 
 Download settings stay with their downloaders (e.g. `TITLE50_PARTS` in `regs_data_input/title50download.py`), and the discovery agent's limits in `regs_data_input/discover_*.py`.
@@ -303,6 +304,31 @@ What it does with each field:
 
 Only the sources the answer cites are returned, renumbered to match the answer. Species lists: at startup it downloads `species.csv` and `species_names.csv` from `gs://rag-regulation-docs/species/` unless `species/` already has them; questions read them from memory, not from the bucket.
 
+#### Embedded index (Cloud Run, Kubernetes)
+
+Cloud Run keeps no disk between restarts, so a ChromaDB server can't hold the index there. Instead `rag-service` can open the index **in-process** from a local folder: set `CHROMADB_PATH`, and at startup it downloads the published index from the bucket into that folder. The index is read-only to the app (it only changes when the pipeline runs again), so every instance can hold its own copy and scale freely.
+
+1. **Publish** the index after `--pipeline` (inside the llm-rag container):
+   ```bash
+   python cli.py --publish-index
+   ```
+   This builds the index from `outputs/embeddings-*.jsonl` with the same chromadb library `rag-service` reads it with (about 2.5 minutes), copies it to `outputs/index/`, and uploads it:
+   ```
+   gs://rag-regulation-docs/chromadb/index_<timestamp>/index.tar.gz   the index (~150 MB unpacked)
+   gs://rag-regulation-docs/chromadb/index_<timestamp>/index.json     chromadb version, embedding settings, chunk count, species-tagged chunks, docs.dvc hash
+   gs://rag-regulation-docs/chromadb/LATEST                           the newest index's name
+   ```
+   Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run it where `outputs/species/` has the `--extract-species` answers, or the index has no species tags (it warns).
+2. **Serve** it: run `rag-service` with `CHROMADB_PATH` (e.g. `/tmp/chromadb`) and `RAG_INDEX` (`latest`, or a pinned `index_<timestamp>` for anything users see). It logs the index it loaded, `/health` reports it, and it **refuses to start** if the index was built with another chromadb version or other embedding settings, instead of failing on the first question.
+
+Uses about 300 MB of memory. Without `CHROMADB_PATH` it uses the ChromaDB server as before (`docker compose up`).
+
+To try embedded mode locally with `outputs/index/` (no bucket, no ChromaDB server):
+
+```bash
+docker run --rm --entrypoint "" -u app -w /app -p 8005:8005 -v "$(pwd)/src/llm-rag:/app" -v "$(pwd)/../secrets:/secrets:ro" -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/llm-service-account.json -e GCP_PROJECT=ac215-poisson -e CHROMADB_PATH=/app/outputs/index llm-rag-cli uvicorn rag_service:app --host 0.0.0.0 --port 8005
+```
+
 Try it (with `docker compose up` running):
 
 ```bash
@@ -378,7 +404,7 @@ To get an old version without touching the current one: `dvc get . species --rev
 
 ## 3. Tests
 
-`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, change detection in the regional download, and the chat (`test_chat.py`: state and species filtering, location handling, citation renumbering, and the `rag_service.py` endpoints). Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container:
+`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, change detection in the regional download, the chat (`test_chat.py`: state and species filtering, location handling, citation renumbering, and the `rag_service.py` endpoints), and the embedded index (`test_rag_index.py`: publish and fetch with a stand-in bucket, querying a real in-process ChromaDB, refusing mismatched versions and unsafe archives). Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container:
 
 ```bash
 pytest -q                          # offline tests; HTTP is faked, takes a few seconds

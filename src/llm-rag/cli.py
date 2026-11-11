@@ -4,6 +4,8 @@ import base64
 import argparse
 import pandas as pd
 import json
+import shutil
+import tempfile
 import time
 import glob
 import hashlib
@@ -33,8 +35,9 @@ from chat import (
 
 # Setup
 GCP_PROJECT = os.environ["GCP_PROJECT"]
-# Saved with every embeddings file; embed() redoes a file whose embeddings were made with other settings
-EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
+# Saved with every embeddings file (and published index); embed() redoes a file whose embeddings were
+# made with other settings
+from rag_index import EMBEDDING_CONFIG
 # GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
 DOCS_FOLDER = "docs"
 TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
@@ -401,14 +404,18 @@ def embed():
             json_file.write(data_df.to_json(orient='records', lines=True))
 
 
-def load():
+def load(client=None):
+    """Load outputs/embeddings-*.jsonl into a fresh collection; returns (chunks, species-tagged chunks).
+
+    client: the ChromaDB server by default; --publish-index passes an embedded one."""
     print("load()")
 
-    # Clear Cache
-    chromadb.api.client.SharedSystemClient.clear_system_cache()
+    if client is None:
+        # Clear Cache
+        chromadb.api.client.SharedSystemClient.clear_system_cache()
 
-    # Connect to chroma DB
-    client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
+        # Connect to chroma DB
+        client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
 
     collection_name = COLLECTION_NAME
     print("Creating collection:", collection_name)
@@ -444,6 +451,49 @@ def load():
         # Load data
         doc_name = os.path.basename(jsonl_file)[len("embeddings-"):-len(".jsonl")]
         load_text_embeddings(data_df, collection, chunk_species.get(doc_name))
+
+    tagged = sum(len(chunks) for chunks in chunk_species.values())
+    print(f"Loaded {collection.count()} chunks ({tagged} tagged with species) into '{collection_name}'")
+    return collection.count(), tagged
+
+
+def publish_index():
+    """Build the index in-process from outputs/embeddings-*.jsonl and upload it to
+    gs://$GCS_BUCKET_NAME/chromadb/, where rag-service's embedded mode (CHROMADB_PATH) downloads it.
+
+    Built with the same chromadb library rag-service reads it with, so the versions always match.
+    Without GCS_BUCKET_NAME it only builds outputs/index/ (to try embedded mode locally)."""
+    print("publish_index()")
+    import rag_index
+    from chat import embedded_client
+
+    folder = os.path.join(OUTPUT_FOLDER, "index")
+    # Build on the container's own disk: SQLite's many small synced writes are very slow on the
+    # bind-mounted repo (Docker Desktop), then copy the finished index out in one go
+    build_folder = tempfile.mkdtemp(prefix="rag-index-")
+    chunks, tagged = load(embedded_client(build_folder))
+    # Close the embedded database so everything is written to disk before it's copied and packed
+    chromadb.api.client.SharedSystemClient.clear_system_cache()
+    if os.path.exists(folder):
+        shutil.rmtree(folder)
+    shutil.copytree(build_folder, folder)
+    shutil.rmtree(build_folder)
+
+    metadata = rag_index.build_metadata(rag_index.new_name(), chunks, tagged)
+    with open(os.path.join(folder, rag_index.METADATA), "w", encoding="utf-8") as f:
+        json.dump(metadata, f, indent=2)
+    print(f"Built {metadata['name']} in {folder}: {chunks} chunks, {tagged} tagged with species")
+    if not tagged:
+        print("WARNING: no species tags (no --extract-species answers in outputs/species/); "
+              "questions about a species won't prefer its chunks")
+
+    bucket_name = os.environ.get("GCS_BUCKET_NAME")
+    if not bucket_name:
+        print("GCS_BUCKET_NAME not set, skipping upload")
+        return
+    from google.cloud import storage
+    bucket = storage.Client(project=GCP_PROJECT).bucket(bucket_name)
+    print("Published", rag_index.publish(bucket, folder, metadata), "and pointed chromadb/LATEST at it")
 
 
 def read_question():
@@ -561,6 +611,9 @@ def main(args=None):
     if args.load:
         load()
 
+    if args.publish_index:
+        publish_index()
+
     if args.query:
         query(args.species)
 
@@ -630,6 +683,12 @@ if __name__ == "__main__":
         "--load",
         action="store_true",
         help="Load embeddings to vector db",
+    )
+    parser.add_argument(
+        "--publish-index",
+        action="store_true",
+        help="Build the index from outputs/ in-process and upload it to gs://<bucket>/chromadb/ for "
+             "rag-service's embedded mode (Cloud Run); run after --pipeline",
     )
     parser.add_argument(
         "--query",

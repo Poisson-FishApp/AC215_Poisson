@@ -19,7 +19,7 @@ from google.genai import types
 import species_tags
 from rag_config import (
     GCP_LOCATION, EMBEDDING_MODEL, EMBEDDING_DIMENSION, QUERY_TASK_TYPE,
-    CHROMADB_HOST, CHROMADB_PORT, COLLECTION_NAME,
+    CHROMADB_HOST, CHROMADB_PORT, CHROMADB_PATH, COLLECTION_NAME,
     CHAT_N_RESULTS, SPECIES_FRACTION, HISTORY_TURNS, HISTORY_TURN_CHARS,
     GENERATIVE_MODEL, TEMPERATURE, SYSTEM_INSTRUCTION,
 )
@@ -64,7 +64,27 @@ def generate_query_embedding(query):
     return response.embeddings[0].values
 
 
+_embedded_client = None
+
+
+def embedded_client(path):
+    """A ChromaDB opened in-process from a local folder (no server), shared by every request.
+
+    Telemetry is off: it would only send anonymous usage pings from inside Cloud Run."""
+    from chromadb.config import Settings
+    return chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
+
+
 def get_collection():
+    """The collection, embedded from CHROMADB_PATH if it's set, otherwise from the ChromaDB server.
+
+    The server is looked up on every call (`cli.py --load` deletes and recreates the collection);
+    the embedded index is read-only, so its client is opened once and kept."""
+    global _embedded_client
+    if CHROMADB_PATH:
+        if _embedded_client is None:
+            _embedded_client = embedded_client(CHROMADB_PATH)
+        return _embedded_client.get_collection(name=COLLECTION_NAME)
     client = chromadb.HttpClient(host=CHROMADB_HOST, port=CHROMADB_PORT)
     return client.get_collection(name=COLLECTION_NAME)
 

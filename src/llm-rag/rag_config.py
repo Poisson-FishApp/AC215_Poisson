@@ -41,9 +41,15 @@ EMBEDDING_RETRY_DELAY = 5          # seconds before the first retry; doubles on 
 
 
 # --- Vector database ---
-# Overridable from the environment, for a ChromaDB that isn't the compose service "chromadb"
+# Two ways to reach the index, chosen from the environment:
+# - ChromaDB server (default; docker compose): CHROMADB_HOST / CHROMADB_PORT
+# - Embedded (Cloud Run, Kubernetes): CHROMADB_PATH, a local folder rag-service opens in-process.
+#   rag-service fills it at startup with the RAG_INDEX that `cli.py --publish-index` uploaded to
+#   gs://<bucket>/chromadb/ ("latest", or a pinned index_<timestamp>)
 CHROMADB_HOST = os.environ.get("CHROMADB_HOST", "chromadb")
 CHROMADB_PORT = int(os.environ.get("CHROMADB_PORT", "8000"))
+CHROMADB_PATH = os.environ.get("CHROMADB_PATH") or None
+RAG_INDEX = os.environ.get("RAG_INDEX", "latest")
 COLLECTION_NAME = "chunks-collection"
 
 

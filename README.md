@@ -234,6 +234,8 @@ Settings live in `docker-compose.yml`. The project and bucket names can be overr
 | `IMAGE_BUCKET_NAME` | `poisson-app` | image-preprocessing (upload target), cnn-training (dataset mounted with gcsfuse, models uploaded), cnn-deploy (models downloaded) |
 | `ALLOWED_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080` | api-service, only with `docker-compose.gcp.yml`: browser origins allowed to call the API (CORS) |
 | `CLASSIFIER` | `zero-shot` | api-service: the fish identifier `/predict` uses, `zero-shot` or `cnn` (then also `--profile cnn`) |
+| `CHROMADB_PATH` | unset | rag-service: set it (e.g. `/tmp/chromadb`) to open the regulation index in-process instead of calling the ChromaDB server; it's downloaded at startup (Cloud Run, Kubernetes). See [Embedded index](src/llm-rag/README.md#embedded-index-cloud-run-kubernetes) |
+| `RAG_INDEX` | `latest` | rag-service with `CHROMADB_PATH`: the published index to serve (`index_<timestamp>`, from `cli.py --publish-index`); pin it for anything users see |
 | `ZERO_SHOT_RELEASE` | `latest` | zero-shot-deploy and location-service: the zero-shot release to serve (`release_<timestamp>`); pin it for anything users see |
 
 Set directly in `docker-compose.yml`:
@@ -256,6 +258,7 @@ RAG settings (Gemini models, temperature, system instruction, chunk sizes, embed
 | `gs://poisson-app/models/experiment_<timestamp>/` | Trained CNNs, one folder per `cnn-training` run: `MobileNetV2_{head_only,finetuning}.keras`, `labels.json`, metrics, training curves, `data_details.json` |
 | `gs://rag-regulation-docs/docs/` | Latest regulation documents: `title50/`, `regional_regulations/` (with `manifest.csv`) |
 | `gs://rag-regulation-docs/dvc_store/` | DVC versions of the regulation documents |
+| `gs://rag-regulation-docs/chromadb/index_<timestamp>/` | Published regulation indexes for rag-service's embedded mode (`cli.py --publish-index`); `chromadb/LATEST` names the newest |
 
 Each dataset version is a Git tag pointing at a commit with the matching `.dvc` file:
 
@@ -280,7 +283,7 @@ dvc get https://github.com/Poisson-FishApp/Poisson image-preprocessing/data/proc
 
 The path is where the `.dvc` file was at that tag. Tags made before the move into `src/` (`dataset_v1`, `dataset_v2`, `rag_docs_v2`) use the old paths without `src/`; later tags use `src/...`. Workflows for creating and retrieving versions are in the `src/image-preprocessing` and `src/llm-rag` READMEs.
 
-The ChromaDB index (`src/llm-rag/docker-volumes/`) and the chunk/embedding files (`src/llm-rag/outputs/`) are local only: not in git, GCS or DVC. Rebuild them with `python cli.py --pipeline` in the llm-rag container.
+The ChromaDB server's index (`src/llm-rag/docker-volumes/`) and the chunk/embedding files (`src/llm-rag/outputs/`) are local only: not in git, GCS or DVC. Rebuild them with `python cli.py --pipeline` in the llm-rag container. For deployments, `python cli.py --publish-index` uploads a copy of the index to `gs://rag-regulation-docs/chromadb/`.
 
 ## Components
 
