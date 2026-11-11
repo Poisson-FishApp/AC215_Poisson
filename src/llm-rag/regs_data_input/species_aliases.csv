@@ -219,3 +219,19 @@ Louisiana,redfish,Sciaenops ocellatus,Common name for redfish in NC handbook
 Virginia,redfish,Sciaenops ocellatus,Common name for redfish in VA handbook
 Federal - Northeast and Mid-Atlantic,redfish,Sebastes fasciatus,Acadian redfish in federal groundfish rules
 ,mahimahi,Coryphaena hippurus,Common name for dolphinfish; ITIS lists it as dolphin and dolphinfish
+Alaska,rockfish,Sebastes,"Alaska defines rockfish as all fish of the genus Sebastes; ITIS lists ""rockfish"" as a name for striped bass"
+California,rockfish,Sebastes,"California's groundfish rockfish (genus Sebastes), not striped bass"
+South Carolina,rockfish,Morone saxatilis,"South Carolina law: ""striped bass"" or ""rockfish"" means Morone saxatilis"
+Virginia,rockfish,Morone saxatilis,"Chesapeake name for striped bass (Virginia marine regulations: STRIPED BASS (ROCKFISH))"
+Alaska,herring,Clupea pallasii,"Saltwater herring in Alaska is Pacific herring; ITIS's ""herring"" is Atlantic herring"
+California,herring,Clupea pallasii,"Herring in California's ocean regulations is Pacific herring"
+Pennsylvania,herring,Alosa,"Freshwater herring listed with gizzard shad: river herrings (genus Alosa), not Atlantic herring"
+South Carolina,herring,Alosa,"Freshwater herring listed with American shad: river herrings (genus Alosa), not Atlantic herring"
+,river herring,Alosa,"River herring is alewife plus blueback herring (genus Alosa); ITIS's ""river herring"" is skipjack herring"
+Alaska,smelt,Osmeridae,"Generic saltwater smelt in Alaska's booklets (eulachon, surf smelt and others), not rainbow smelt"
+California,crabs,none,"Generic: rules for all crabs, not one species"
+Hawaii,crabs,none,"Generic: rules for all crabs, not one species"
+New York,crabs,none,"Generic: limits for crabs of any species"
+Pennsylvania,crabs,none,"Generic: crabs as fish bait"
+Texas,crabs,none,"Generic: crabs as bait"
+Delaware,crabs,none,"Generic: shellfish rules for all crabs"

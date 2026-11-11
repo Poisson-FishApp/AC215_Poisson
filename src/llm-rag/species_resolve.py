@@ -355,11 +355,18 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
             suggestion["suggested_scientific_name"] = taxon["name"]
             suggestion["candidates"] = suggestion["candidates"] or f"from \"{written}\""
 
+    # Names that mean different taxa in different states ("rockfish": striped bass in South Carolina,
+    # the genus Sebastes in Alaska); a class isn't named after one if it has an unambiguous name
+    taxa_of_name = {}
+    for _, name, tsn in state_names:
+        taxa_of_name.setdefault(name, set()).add(tsn)
+
     species_rows = []
     used_keys = set()
     for entry in sorted(kept.values(), key=lambda e: -sum(e["names"].values())):
         taxon, names = entry["taxon"], entry["names"]
-        common_name = names.most_common(1)[0][0]
+        unambiguous = [name for name, _ in names.most_common() if taxa_of_name.get(name, {taxon["tsn"]}) == {taxon["tsn"]}]
+        common_name = unambiguous[0] if unambiguous else names.most_common(1)[0][0]
         # A half-name found with its group's name: "white" in a list of sharks is the white shark.
         # A plural found as its singular: "blue crabs" is the blue crab
         found_singular = next((s for s in singulars(common_name) if s in entry["full_names"]), None)
@@ -371,7 +378,11 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
         # or, for a species found only through aliases, a misspelling or short form ("redporgy", "hooligan")
         if match_key(common_name) == match_key(taxon["name"]) or (
                 "itis" not in entry["sources"] and taxon["rank"] == "Species"):
-            common_name = itis.english_name(taxon["tsn"]) or common_name
+            itis_name = itis.english_name(taxon["tsn"])
+            # ...unless ITIS's name is one the regulations use for another taxon too: ITIS's first
+            # English name for striped bass is "rockfish", Alaska's word for the genus Sebastes
+            if itis_name and taxa_of_name.get(itis_name, {taxon["tsn"]}) == {taxon["tsn"]}:
+                common_name = itis_name
         class_key = snake(common_name)
         if class_key in used_keys:
             class_key = f"{class_key}_{taxon['tsn']}"
