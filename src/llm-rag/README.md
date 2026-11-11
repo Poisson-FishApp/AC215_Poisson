@@ -156,7 +156,7 @@ This will:
   - whether the name is a group, and the members the text lists for it. Table rows like "Pickerel | Chain, Grass and/or Redfin" give the group with its members' full names ("Chain Pickerel"); when combining, each member also counts as a mention with the group's context, since Gemini doesn't reliably list them on their own
   - the context: `regulated` (a limit, season, gear rule or release requirement for it in that state), `invasive` (named as a banned or invasive species, as Alaska does with largemouth bass) or `other` (definitions, bait lists, records)
 - Retry a batch whose answer is cut off or malformed as two smaller batches
-- Save each document's answers to `outputs/species/mentions-<doc>.json`, and skip documents whose chunks and prompt haven't changed since
+- Save each document's answers to `species/mentions/mentions-<doc>.json`, with a **fingerprint of the chunk texts** they were made from, and skip documents whose chunks and prompt haven't changed since (compared by fingerprint, not file dates, so it works after `dvc pull` or a copy from another machine). Answers saved before fingerprints existed get one recorded, without Gemini calls, if they're newer than their chunk file; otherwise they're redone
 - Combine every document extracted so far into `species/species_mentions.csv`, one row per name (lowercased, asides in parentheses dropped, table order like "trout, brook" or "sole - dover" turned into "brook trout", footnote marks like "Sandbar+" and brackets dropped, plurals kept), most widespread first: the spellings seen, states (all, and those where it's regulated or named as invasive), counts, any scientific names given, group members and documents
 
 Names aren't merged or resolved here: "dolphin" and "mahi mahi" stay separate rows. That's the next step.
@@ -182,7 +182,7 @@ This will (`species_resolve.py`):
 - Write `species/species.csv`, one row per species regulated somewhere, or banned somewhere as an invasive fish: `class_key`, common and scientific name, ITIS TSN, `kind` (fish or shellfish), the states regulating it or banning it, every name the regulations use for it, the groups it belongs to (for the RAG's group rules, e.g. "black bass") and how it was resolved
 - Write `species/species_names.csv`: the species each state's names resolved to (Alaska's "king" is king salmon), which `--load` uses to tag the chunks
 - Write `species/species_review.csv`: the names that need a decision, in this order: several species share the name (with the candidates), no ITIS match, only a genus or family matches, invasive invertebrates (a zebra mussel is only kept if you add it as an alias), aliases suggested by the regulations ("SABLEFISH (BLACK COD)" suggests "black cod"), and last, names dropped as not fish or shellfish (deer, ducks: check them only if something looks wrong)
-- Cache every ITIS answer in `outputs/species/itis_cache.json`. A first run makes about 1,200 calls (a few minutes); later runs take seconds
+- Cache every ITIS answer in `outputs/species/itis_cache.json` (a cache, not versioned). A first run makes about 1,200 calls (a few minutes); later runs take seconds
 
 **Reviewing.** Don't edit `species.csv`: every run rewrites it. Add rows to `regs_data_input/species_aliases.csv` instead and rerun:
 
@@ -239,7 +239,7 @@ This will:
 
 - Create the collection `chunks-collection` (cosine distance), clearing it if it exists
 - Load the embeddings and their metadata (`doc`, `state`, `title`, `link`, `section`) into it
-- Tag each regional chunk with the species it names, one key per species (`sp_largemouth_bass: true`; the keys are `species.csv`'s `class_key`, the classifier's classes). The tags come from `--extract-species`'s answers in `outputs/species/` and `species/species_names.csv` from `--resolve-species` (or `dvc pull species`). Without them the chunks load untagged, with a warning; a document whose chunks changed after `--extract-species` gets no tags until it's rerun
+- Tag each regional chunk with the species it names, one key per species (`sp_largemouth_bass: true`; the keys are `species.csv`'s `class_key`, the classifier's classes). The tags come from `--extract-species`'s answers in `species/mentions/` (which chunk names which species) and `species/species_names.csv` from `--resolve-species`; `dvc pull species` gets both. Without them the chunks load untagged, with a warning. A document's answers are used only if their chunks fingerprint matches its current chunks (mentions point at chunks by position); otherwise it gets no tags until `--extract-species` is rerun for it
 - Write the data to `docker-volumes/chromadb`, which is bind-mounted into the ChromaDB container at `/data`. The index survives restarting or rebuilding the container, so you don't have to re-run chunk → embed → load every time.
 
 ### Query the Vector Database
@@ -318,7 +318,7 @@ Cloud Run keeps no disk between restarts, so a ChromaDB server can't hold the in
    gs://rag-regulation-docs/chromadb/index_<timestamp>/index.json     chromadb version, embedding settings, chunk count, species-tagged chunks, docs.dvc hash
    gs://rag-regulation-docs/chromadb/LATEST                           the newest index's name
    ```
-   Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run it where `outputs/species/` has the `--extract-species` answers, or the index has no species tags (it warns).
+   Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run `dvc pull species` first (or `--extract-species`), so `species/mentions/` has answers matching the current chunks, or the index has no species tags (it warns).
 2. **Serve** it: run `rag-service` with `CHROMADB_PATH` (e.g. `/tmp/chromadb`) and `RAG_INDEX` (`latest`, or a pinned `index_<timestamp>` for anything users see). It logs the index it loaded, `/health` reports it, and it **refuses to start** if the index was built with another chromadb version or other embedding settings, instead of failing on the first question.
 
 Uses about 300 MB of memory. Without `CHROMADB_PATH` it uses the ChromaDB server as before (`docker compose up`).
@@ -383,7 +383,7 @@ Tags made before the move into `src/` (`rag_docs_v2`) have `docs.dvc` at `llm-ra
 
 ### Create a new species version
 
-The species lists in `species/` (`species_mentions.csv` from `--extract-species`, and later the reviewed `species.csv`) are versioned the same way, in the same `dvc_store`, with their own tags. After `--extract-species` (or a new reviewed `species.csv`), inside the container:
+The species data in `species/` is versioned the same way, in the same `dvc_store`, with its own tags: the per-document answers in `mentions/` (which chunk names which species, needed by `--load` for species tags), `species_mentions.csv` from `--extract-species`, and the reviewed `species.csv`, `species_names.csv` and `species_review.csv` from `--resolve-species`. After `--extract-species` (or a new reviewed `species.csv`), inside the container:
 
 ```bash
 python cli.py --upload-species   # latest copy in gs://rag-regulation-docs/species/

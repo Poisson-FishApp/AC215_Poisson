@@ -15,7 +15,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from species_extract import normalize_name
+from species_extract import file_fingerprint, normalize_name
 from species_resolve import match_key
 
 TAG_PREFIX = "sp_"
@@ -47,7 +47,7 @@ def chunk_species(mentions_folder, names_csv, output_folder):
     for row in pd.read_csv(names_csv, dtype=str, keep_default_na=False).to_dict("records"):
         lookup.setdefault((row["state"], match_key(row["name"])), set()).add(row["class_key"])
 
-    tags = {}
+    tags, changed, unverified = {}, [], []
     for path in glob.glob(os.path.join(mentions_folder, "mentions-*.json")):
         with open(path, encoding="utf-8") as f:
             result = json.load(f)
@@ -55,10 +55,13 @@ def chunk_species(mentions_folder, names_csv, output_folder):
         chunks_path = os.path.join(output_folder, f"chunks-{doc}.jsonl")
         if not os.path.exists(chunks_path):
             continue
-        # Mentions point at chunks by position, which a rechunk can shift
-        if os.path.getmtime(path) < os.path.getmtime(chunks_path):
-            print(f"Species mentions are older than the chunks of {doc}; no species tags for it "
-                  f"(run --extract-species)")
+        # Mentions point at chunks by position, so they're used only for exactly the chunks they
+        # were made from (a fingerprint of the chunk texts, not file dates, which `dvc pull` resets)
+        if "chunks_fingerprint" not in result:
+            unverified.append(doc)
+            continue
+        if result["chunks_fingerprint"] != file_fingerprint(chunks_path):
+            changed.append(doc)
             continue
         by_chunk = tags.setdefault(doc, {})
         for mention in result["mentions"]:
@@ -68,6 +71,12 @@ def chunk_species(mentions_folder, names_csv, output_folder):
                 if keys:
                     by_chunk.setdefault(mention["chunk_index"], set()).update(keys)
 
+    if changed:
+        print(f"No species tags for {len(changed)} documents whose chunks changed since --extract-species "
+              f"(rerun it): {', '.join(sorted(changed)[:5])}{' ...' if len(changed) > 5 else ''}")
+    if unverified:
+        print(f"No species tags for {len(unverified)} documents whose mentions predate chunk fingerprints; "
+              f"run --extract-species to record them (no Gemini calls for documents that are up to date)")
     print(f"Species tags for {sum(len(c) for c in tags.values())} chunks in {len(tags)} documents")
     return {doc: {i: sorted(keys) for i, keys in by_chunk.items()} for doc, by_chunk in tags.items()}
 

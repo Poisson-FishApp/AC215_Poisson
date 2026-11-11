@@ -5,7 +5,8 @@ tags on the chunks in ChromaDB. For each regional document chunked by `cli.py --
 1. its chunks are sent to Gemini in batches, numbered so each name can be traced to its chunk
 2. Gemini lists every species or species group the chunks name, as written, with a scientific
    name only where the text prints one (names are resolved to species later, against ITIS)
-3. the answers are saved per document, so reruns skip documents whose chunks haven't changed
+3. the answers are saved per document in species/mentions/ (versioned with DVC, with a fingerprint
+   of the chunks they were made from), so reruns skip documents whose chunks haven't changed
 Then every document's answers are combined into one CSV, one row per name, for review.
 
 Title 50 is skipped: most of its sections are about birds, marine mammals and endangered-species
@@ -142,12 +143,45 @@ def extract_batch(client, model, state, title, batch):
     return mentions
 
 
+def chunks_fingerprint(chunk_texts):
+    """A fingerprint of a document's chunk texts, in order.
+
+    Mentions point at chunks by position, so they only apply to exactly the chunks they were made
+    from. Saved in each mentions file and compared by --extract-species and --load; unlike file
+    dates, it survives `dvc pull`, copies between machines and rechunking in any order."""
+    digest = hashlib.sha256()
+    for text in chunk_texts:
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\x00")
+    return digest.hexdigest()[:16]
+
+
+def file_fingerprint(chunks_path):
+    """chunks_fingerprint() of a chunks-<doc>.jsonl file."""
+    return chunks_fingerprint(pd.read_json(chunks_path, lines=True)["chunk"].tolist())
+
+
 def already_extracted(mentions_path, chunks_path, extract_config):
-    """True if this document's answers are newer than its chunks and used the same model and prompt."""
-    if not os.path.exists(mentions_path) or os.path.getmtime(mentions_path) < os.path.getmtime(chunks_path):
+    """True if this document's answers were made from exactly its current chunks, with the same model and prompt.
+
+    Answers saved before fingerprints existed are checked the old way once (newer than the chunk
+    file), and get the fingerprint recorded, so updating them needs no Gemini calls."""
+    if not os.path.exists(mentions_path):
         return False
     with open(mentions_path, encoding="utf-8") as f:
-        return json.load(f).get("extract_config") == extract_config
+        result = json.load(f)
+    if result.get("extract_config") != extract_config:
+        return False
+    fingerprint = file_fingerprint(chunks_path)
+    if "chunks_fingerprint" in result:
+        return result["chunks_fingerprint"] == fingerprint
+    if os.path.getmtime(mentions_path) < os.path.getmtime(chunks_path):
+        return False
+    result["chunks_fingerprint"] = fingerprint
+    with open(mentions_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=1, ensure_ascii=False)
+    print("Recorded the chunks fingerprint for", os.path.basename(mentions_path))
+    return True
 
 
 def extract_document(client, model, chunks_path, mentions_path, extract_config):
@@ -162,6 +196,7 @@ def extract_document(client, model, chunks_path, mentions_path, extract_config):
 
     with open(mentions_path, "w", encoding="utf-8") as f:
         json.dump({"doc": doc, "state": state, "title": title, "extract_config": extract_config,
+                   "chunks_fingerprint": chunks_fingerprint(data_df["chunk"].tolist()),
                    "mentions": mentions}, f, indent=1, ensure_ascii=False)
 
 

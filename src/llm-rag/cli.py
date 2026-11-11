@@ -46,15 +46,17 @@ REGIONAL_CSV = os.path.join("regs_data_input", "regional_regulations.csv")
 # Optional regional_regulations.csv columns, saved with every chunk (empty for Title 50)
 EXTRA_METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 DISCOVER_TRACES_FOLDER = os.path.join(OUTPUT_FOLDER, "discover")
-# --extract-species: Gemini's answers per document (a cache, not versioned)
-SPECIES_MENTIONS_FOLDER = os.path.join(OUTPUT_FOLDER, "species")
+# --extract-species: Gemini's answers per document (which chunk names which species), versioned with
+# the species lists (species.dvc) because --load builds each chunk's species tags from them
+SPECIES_MENTIONS_FOLDER = os.path.join(SPECIES_FOLDER, "mentions")
 # Species lists, versioned with DVC (species.dvc); --upload-species copies them to gs://<bucket>/species/
 SPECIES_PREFIX = "species"
 SPECIES_MENTIONS_CSV = os.path.join(SPECIES_FOLDER, "species_mentions.csv")
 # --resolve-species: the class list, the names that need a decision, and the hand-checked aliases
 SPECIES_REVIEW_CSV = os.path.join(SPECIES_FOLDER, "species_review.csv")
 SPECIES_ALIASES_CSV = os.path.join("regs_data_input", "species_aliases.csv")
-ITIS_CACHE = os.path.join(SPECIES_MENTIONS_FOLDER, "itis_cache.json")
+# --resolve-species: ITIS answers (a cache, not versioned)
+ITIS_CACHE = os.path.join(OUTPUT_FOLDER, "species", "itis_cache.json")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
 def load_doc_metadata():
@@ -243,7 +245,7 @@ def resolve_species():
     import species_resolve
     if not os.path.exists(SPECIES_MENTIONS_CSV):
         raise SystemExit(f"No {SPECIES_MENTIONS_CSV}; run --extract-species first")
-    os.makedirs(SPECIES_MENTIONS_FOLDER, exist_ok=True)
+    os.makedirs(os.path.dirname(ITIS_CACHE), exist_ok=True)
     species_resolve.resolve(SPECIES_MENTIONS_CSV, SPECIES_ALIASES_CSV, ITIS_CACHE, SPECIES_CSV,
                             SPECIES_NAMES_CSV, SPECIES_REVIEW_CSV)
 
@@ -484,7 +486,8 @@ def publish_index():
         json.dump(metadata, f, indent=2)
     print(f"Built {metadata['name']} in {folder}: {chunks} chunks, {tagged} tagged with species")
     if not tagged:
-        print("WARNING: no species tags (no --extract-species answers in outputs/species/); "
+        print(f"WARNING: no species tags (no --extract-species answers in {SPECIES_MENTIONS_FOLDER}/ that match "
+              "the current chunks: `dvc pull species`, or run --extract-species); "
               "questions about a species won't prefer its chunks")
 
     bucket_name = os.environ.get("GCS_BUCKET_NAME")
