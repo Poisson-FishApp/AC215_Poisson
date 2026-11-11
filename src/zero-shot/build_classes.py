@@ -6,7 +6,7 @@ BioCLIP 2 chooses between, so run it after this.
 
 The species list is the one the RAG tags its chunks with, pinned to a DVC tag so that rebuilding the
 RAG doesn't change the classifier. From the repo root:
-    dvc get . src/llm-rag/species/species.csv --rev species_v1.1 -o src/zero-shot/species/species_v1.1.csv
+    dvc get . src/llm-rag/species/species.csv --rev species_v1.2 -o src/zero-shot/species/species_v1.2.csv
 
 Every species is a class. A group (a genus, family or order some state regulates as one, like
 porgies) is a class only if no species in the list belongs to it; otherwise its species would
@@ -21,7 +21,7 @@ rag_groups.csv lists every group, kept as a class or not, so gbif_pools.py can g
 the keys of the groups it belongs to (longspine porgy -> porgies).
 
 Usage:
-    uv run python build_classes.py [species/species_v1.1.csv]
+    uv run python build_classes.py [species/species_v1.2.csv]
 """
 
 # -- IMPORTS ----------------------------------------------
@@ -39,7 +39,7 @@ from regions import split
 
 # -- CONFIG -----------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_SPECIES_CSV = os.path.join(HERE, "species", "species_v1.1.csv")
+DEFAULT_SPECIES_CSV = os.path.join(HERE, "species", "species_v1.2.csv")
 RAG_CLASSES_CSV = os.path.join(HERE, "rag_classes.csv")
 RAG_GROUPS_CSV = os.path.join(HERE, "rag_groups.csv")
 # ITIS lineages, cached so rebuilds make no calls
