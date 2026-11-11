@@ -1,7 +1,9 @@
 class_key,scientific_name,rank,states,is_class
-smelts,Osmeridae,Family,Maine,no
+smelts,Osmeridae,Family,Alaska|Maine,no
+rockfish,Sebastes,Genus,Alaska|California,no
+river_herring,Alosa,Genus,Delaware|Maine|New York|North Carolina|Pennsylvania|South Carolina|Virginia,no
 sturgeon,Acipenser,Genus,Georgia,no
-spiny_lobster_97647,Panulirus,Genus,Hawaii,no
+spiny_lobster,Panulirus,Genus,Hawaii,no
 squid,Teuthida,Order,Alaska,no
 octopus,Octopoda,Order,Alaska,yes
 tilapia,Oreochromis,Genus,Texas,yes
