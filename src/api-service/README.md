@@ -1,9 +1,6 @@
 # Poisson API Service
 
-FastAPI backend that the frontend (`src/frontend`) talks to:
-- **`/predict`** forwards the photo and its location to the fish identifier: `src/zero-shot-deploy` (BioCLIP 2), or the CNN server (`src/cnn-deploy`) with `CLASSIFIER=cnn`.
-- **The location endpoints** forward to `src/location-service`: where and when the fish was caught.
-- **`/chat`** forwards the question, the identified species and its `rag_keys`, the confirmed location and the conversation to `rag-service` (`src/llm-rag/rag_service.py`), which answers from the regulation documents in ChromaDB with Gemini and cites its sources.
+The FastAPI backend the web app (`src/frontend`) calls. It forwards each request to the service that answers it: photos to the fish identifier (`src/zero-shot-deploy`, or `src/cnn-deploy` with `CLASSIFIER=cnn`) and the detector (`src/detector-service`), locations to `src/location-service`, and questions to `rag-service` (`src/llm-rag`).
 
 ## Run it
 
@@ -13,80 +10,82 @@ From this folder:
 sh docker-shell.sh
 ```
 
-This runs `docker compose up --build api-service` with the root `docker-compose.yml`: it builds the image, mounts this folder into it, and serves the API at http://localhost:9000 with auto-reload, so code edits apply on save. ChromaDB, `zero-shot-deploy` and `location-service` start too (they need `data-service-account.json` in `../secrets` and a published zero-shot release in the bucket; see the root README). Stop it with Ctrl+C.
-
-Interactive API docs (try the endpoints in the browser): http://localhost:9000/docs
-
-To run it together with the frontend, use `sh docker-shell.sh` in `src/frontend` instead (or `docker compose up --build` from the repo root) and open http://localhost:8080.
+This runs `docker compose up --build api-service` from the root `docker-compose.yml`, with the services it calls, and serves the API at http://localhost:9000 (interactive docs at `/docs`). This folder is mounted with auto-reload, so code edits apply on save. For the whole app, run `docker compose up --build` from the repo root and open http://localhost:8080.
 
 ## Endpoints
 
 | Method | Path | Request | Response |
 |---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` |
-| `POST` | `/predict` | form data, field `file`: the fish photo; optional `jurisdiction` | `{"species", "confidence", "common_name", "scientific_name", "confirmed", "rag_keys", "tier", "top_k", "model"}` (CNN: `{"species", "confidence"}`) |
-| `POST` | `/chat` | JSON `{"message": str or null, "species": str or null, "history": [{"role": "user" or "bot", "text": str}], "location": {"jurisdiction", "kind", "nearest_state", "catch_date"} or null}` | `{"answer": str, "sources": [{"state", "title", "section", "link"}]}` |
-| `POST` | `/locate/photo` | form data: `file` (the original photo), optional `client_date` (`YYYY-MM-DD`, the device's date) | location-service's `LocationContext` (below) |
-| `POST` | `/locate` | JSON: `{"latitude", "longitude", "accuracy_m"}` (device GPS) or `{"jurisdiction", "nearest_state"}` (the angler's choice); optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` |
+| `POST` | `/predict` | form data: `file` (the photo), optional `jurisdiction` (a state or `Federal - <region>`; leave it out or send `none` when unknown or outside US waters); query `crop=false` makes the CNN skip its own crop | `{"species", "confidence", "common_name", "scientific_name", "confirmed", "rag_keys", "tier", "top_k", "model"}`; CNN: `{"species", "confidence"}` |
+| `POST` | `/detect` | form data: `file` | `{"enabled", "found", "width", "height", "box", "confidence"}`; `enabled: false` when the detector is off or down |
+| `POST` | `/chat` | JSON `{"message": str or null, "species": str or null, "rag_keys": [str], "history": [{"role": "user" or "bot", "text": str}], "location": {"jurisdiction", "kind", "nearest_state", "catch_date"} or null}` | `{"answer": str, "sources": [{"state", "title", "section", "link"}]}` |
+| `POST` | `/locate/photo` | form data: `file` (the original photo), optional `client_date` (`YYYY-MM-DD`) | a `LocationContext` |
+| `POST` | `/locate` | JSON: `{"latitude", "longitude", "accuracy_m"}` (device GPS) or `{"jurisdiction", "nearest_state"}` (the angler's choice); optional `catch_date`, `photo_taken_at`, `client_date` | a `LocationContext` |
 | `GET` | `/jurisdictions` | | `{"states": [...], "federal": [...], "outside": "Outside US waters"}` |
-
-**Location** (`/locate/photo`, `/locate`, `/jurisdictions`):
-- They forward to `location-service` at `LOCATION_SERVICE_URL` (default `http://location-service:8003`, set in the root `docker-compose.yml`). Its answers pass through unchanged.
-- **The `LocationContext`** (`jurisdiction`, `kind`, `nearest_state`, `label`, rounded `latitude`/`longitude`, `alternatives`, `catch_date`, `date_source`, `photo_taken_at`, `photo_age_days`, `source`, `needs_confirmation`, ...) is described in [`src/location-service/README.md`](../location-service/README.md).
-- **Errors:** its `400`/`422` errors (an unknown jurisdiction, impossible coordinates, an unreadable photo) are passed on with its message. If it isn't reachable the API returns `503` "The location service is not available right now", and the app carries on without a location.
-- **`/chat`'s `location`** is the confirmed location (`kind` is `state`, `federal` or `none`). `rag-service` searches that state's documents (in federal waters: the federal ones and the state the angler lands in), and gives the LLM the catch date for seasons.
-
-`/predict`:
-
-| Situation | Status |
-|---|---|
-| Prediction succeeded | `200` (fields below) |
-| The upload isn't an image (by content type) or is empty | `400` |
-| The identifier couldn't decode the image, or doesn't know the `jurisdiction` | `400`, with its message |
-| The identifier isn't reachable (still loading the model, or down) | `503` "The fish identifier is not available right now" |
-| The identifier returned any other error | `502` |
-
-**Which identifier:** `CLASSIFIER`, set in the root `docker-compose.yml` (default `zero-shot`):
-
-- **`zero-shot`:** forwards to `zero-shot-deploy` (`ZERO_SHOT_DEPLOY_URL`, default `http://zero-shot-deploy:8002`), BioCLIP 2 choosing between ~1,970 species.
-  - **Location:** the optional form field `jurisdiction` (the confirmed location: a state or `Federal - <region>`; left out or `none` when unknown or outside US waters) is sent along as `state`, so species found there are favoured.
-  - **Response:** `species` (the class key, e.g. `dolphin`), `confidence`, `common_name`, `scientific_name`, `confirmed`, `rag_keys`, `tier` and `top_k` (`species`, `common_name`, `scientific_name`, `confidence`, `tier` for each guess), and `model`.
-  - **`confirmed: false`** (below the 0.7 cutoff, or no fish): the frontend shows `top_k` as guesses instead of naming a species.
-  - **`rag_keys`** are the species tags `rag-service` prefers when searching; they're empty for species no regulation covers.
-- **`cnn`** (kept for now; start the app with `--profile cnn`): forwards to `cnn-deploy` (`CNN_DEPLOY_URL`, default `http://cnn-deploy:8001`). It returns only `species` (a class name from the model's `labels.json`, e.g. `mahi_mahi`, `non_fish`) and `confidence`, and ignores `jurisdiction`.
-
-`/chat`:
-
-- `message: null` is the first answer after a photo: species plus its regulations. It needs a `species` (`400` otherwise).
-- It forwards to `rag-service` at `RAG_SERVICE_URL` (default `http://rag-service:8005`, set in the root `docker-compose.yml`), sending `message` as `question`, with `species`, `rag_keys`, `location` and `history`. How `rag-service` uses each one is in [`src/llm-rag/README.md`](../llm-rag/README.md#chat-server-the-apps-chat).
-- `answer` cites sources as `[1]`, `[2]`, ... in the order of `sources`; only the cited sources are returned.
-
-| Situation | Status |
-|---|---|
-| Answered | `200` |
-| Neither a `message` nor a `species` | `400` |
-| `rag-service` isn't reachable | `503` "The regulations assistant is not available right now" |
-| ChromaDB isn't reachable (`rag-service` answers 503) | `503` "The regulation documents are not available right now" |
-| Gemini failed, or any other error | `502` |
-
-Answers take a few seconds (an embedding call, ChromaDB, then Gemini); the API waits up to `RAG_TIMEOUT` seconds (default 90).
 
 The request and response models are in `api/main.py`.
 
-## CORS
+**`/predict`:**
+- With the zero-shot identifier, `jurisdiction` is sent along so the species found there are favoured. `species` is the class key (e.g. `dolphin`); `confirmed: false` (below the 0.7 cutoff, or no fish) means the app shows `top_k` as guesses; `rag_keys` are the species tags `rag-service` prefers, empty for species no regulation covers.
+- The CNN (`CLASSIFIER=cnn`, kept for now) ignores the location and returns only `species` and `confidence`.
+- Errors: `400` if the upload isn't a non-empty image, or the identifier can't decode it or doesn't know the jurisdiction (with its message); `503` "The fish identifier is not available right now" if it isn't reachable (e.g. still loading); `502` for any other error.
 
-Browsers only let the frontend call a different port if the API allows it. Allowed origins come from `ALLOWED_ORIGINS` (comma-separated), set in the root `docker-compose.yml` to `http://localhost:8080,http://127.0.0.1:8080`. When the app runs somewhere else (e.g. a GCP VM), set `ALLOWED_ORIGINS` to the address the page is opened from; `docker-compose.gcp.yml` reads it from a `.env` file at the repo root.
+**`/chat`:**
+- `message: null` asks for the first answer after a photo (the species' regulations) and needs a `species`. The rest is forwarded to `rag-service` as is (`message` as `question`); how it uses each field is in [its README](../llm-rag/README.md#chat-server-the-apps-chat).
+- `answer` cites sources as `[1]`, `[2]`, ... in the order of `sources`; only cited sources are returned. Answers take a few seconds; the API waits up to `RAG_TIMEOUT` (90 s).
+- Errors: `400` without a message or species; `422` and `429` from the [limits](#limits); `503` if `rag-service` or its documents aren't available; `502` if Gemini fails.
+
+**Location:** forwarded to `location-service`, and its answers and `400`/`422` errors pass through unchanged. The `LocationContext` (jurisdiction, nearest state, catch date, alternatives, ...) is described in [its README](../location-service/README.md). If it isn't reachable: `503`, and the app carries on without a location.
+
+## Example calls
+
+Locally `API=http://localhost:9000`; on Cloud Run:
+
+```bash
+API=$(gcloud run services describe api-service --project ac215-poisson --region us-central1 --format 'value(status.url)')
+```
+
+```bash
+curl -s -X POST "$API/chat" -H "Content-Type: application/json" -d '{"message": "What is the size and bag limit?", "species": "striped bass", "rag_keys": ["striped_bass"], "location": {"jurisdiction": "Virginia", "kind": "state"}}'
+```
+
+Returns e.g. `{"answer": "... the minimum size is 28 inches [1] ...", "sources": [{"state": "Virginia", "title": "Virginia's Recreational Fishing Regulations For Marine Waters", "section": "", "link": "..."}]}`.
+
+```bash
+curl -s -X POST "$API/predict" -F "file=@../../pipeline/sample_input/mahi_mahi.jpg" -F "jurisdiction=Federal - Gulf"
+```
+
+```bash
+curl -s -X POST "$API/locate" -H "Content-Type: application/json" -d '{"jurisdiction": "Florida"}'
+```
+
+## Limits
+
+`/chat` spends Gemini calls and the API is public, so (`api/limits.py`):
+- **Sizes:** a question up to 1,000 characters, a species name up to 100, up to 20 `rag_keys` and 20 history turns of up to 8,000 characters. Anything bigger gets `422` before reaching `rag-service` (which has the same limits). The web app caps its chat box and sends only the last 20 messages.
+- **Rate:** each client (IP address) gets `CHAT_RATE_LIMIT` questions a minute (default 10; `0` turns it off), then `429` with `Retry-After`. Counted in memory, per instance.
+
+## Logging
+
+Every request except `/health` is logged as one JSON line (`api/monitoring.py`): `method`, `path`, `status`, `latency_ms`, each call to another service (`calls`), and what the endpoint noted (e.g. `/predict`'s `species` and `confidence`, `/chat`'s `jurisdiction` and number of `sources`). Never the question's text, the photo or the caller's IP. On Cloud Run each line is a structured Cloud Logging entry (`ERROR` for 5xx, `WARNING` for 429), and unexpected errors carry their stack trace to Error Reporting; how to search them is in the root README's [Monitoring](../../README.md#monitoring). Locally: `docker compose logs api-service`.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `CLASSIFIER` | `zero-shot` | `/predict`'s identifier: `zero-shot` or `cnn` |
+| `ZERO_SHOT_DEPLOY_URL`, `CNN_DEPLOY_URL`, `DETECTOR_URL`, `LOCATION_SERVICE_URL`, `RAG_SERVICE_URL` | `http://<service>:<port>` (docker compose) | The services it calls. On Cloud Run, `deploy.sh` sets them to the services' `https://` URLs |
+| `ALLOWED_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080` | Browser origins allowed to call the API (CORS). On a VM, set it in the root `.env`; on Cloud Run, `deploy.sh frontend` sets it to the frontend's addresses |
+| `CHAT_RATE_LIMIT` | `10` | Questions per client per minute |
+| `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
+| `GCP_PROJECT` | | On Cloud Run: groups each log entry with Cloud Run's log of the request |
+
+**On Cloud Run** the API is public and the services it calls are private: every request to an `https://` service carries a Google ID token for it, fetched as the API's service account and reused for 50 minutes (`api/service_auth.py`). The image listens on `PORT` (Cloud Run's 8080), or 9000.
 
 ## Tests
 
-`tests/test_api.py` checks that each endpoint:
-- returns the shapes the frontend expects;
-- forwards `/chat`'s question, species, `rag_keys`, location and history to `rag-service`, and maps its errors (`400`, `503`, `502`);
-- rejects bad input;
-- passes `location-service` errors on;
-- sends the jurisdiction to the zero-shot identifier (and nothing for an unknown location or outside US waters), and keeps the CNN's response to `species` and `confidence` with `CLASSIFIER=cnn`;
-- returns `503` when the identifier (zero-shot or CNN), `location-service` or `rag-service` is down (the calls to them are stubbed, so no other server is needed);
-- allows CORS from the frontend. From this folder:
+From this folder:
 
 ```bash
 docker build -t poisson-api-service .
@@ -95,3 +94,12 @@ docker build -t poisson-api-service .
 ```bash
 docker run --rm poisson-api-service pytest -q
 ```
+
+The services it calls are stubbed, so no other server is needed.
+
+| File | Checks |
+|---|---|
+| `tests/test_api.py` | Each endpoint's response shape; what `/chat` and `/predict` forward (the jurisdiction only when known); error mapping (`400`, `502`, `503` when a service is down); input validation; CORS |
+| `tests/test_limits.py` | Each size limit (`422`, and the largest allowed request still goes through); the per-client rate limit (`429`, `Retry-After`, the one-minute window); which IP address counts |
+| `tests/test_service_auth.py` | ID tokens for `https://` services only, reused, refreshed when expired; `503` without one |
+| `tests/test_monitoring.py` | One log entry per request with its calls and fields (never the question's text); `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |

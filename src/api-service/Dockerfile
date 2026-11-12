@@ -31,5 +31,6 @@ COPY --chown=app:app . ./
 
 EXPOSE 9000
 
-# Serve the API on port 9000, or on the port Cloud Run sets in PORT (8080)
-CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-9000}"]
+# Serve the API on port 9000, or on the port Cloud Run sets in PORT (8080). No uvicorn access log:
+# api/monitoring.py logs each request as structured JSON instead
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-9000} --no-access-log"]

@@ -18,8 +18,11 @@ Response shapes are the ones the frontend expects (see src/frontend/api.js).
 
 On Cloud Run the services are private, so every forwarded request carries an ID token
 (service_auth.py); in docker compose they're reached over plain http:// without one.
+
+Every request is logged as one structured entry for Cloud Logging (monitoring.py).
 """
 import os
+import time
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -27,8 +30,10 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from api import limits
+from api import limits, monitoring
 from api.service_auth import auth_headers
+
+monitoring.configure()
 
 # Browser origins allowed to call the API (the frontend's address), comma-separated
 ALLOWED_ORIGINS = os.environ.get(
@@ -61,6 +66,8 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+# Added last, so it's the outermost: it logs every response, CORS errors included
+app.middleware("http")(monitoring.log_requests)
 
 
 # Request and response shapes
@@ -141,20 +148,24 @@ def health():
     return {"status": "ok"}
 
 
-async def _forward_photo(url, file, params=None, timeout=60.0):
+async def _forward_photo(service, url, file, params=None, timeout=60.0):
     """Validate an uploaded photo and forward it to a model service, returning its JSON response."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")
     image = await file.read()
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    monitoring.note(image_kb=round(len(image) / 1024))
 
+    started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.post(url, params=params, headers=auth_headers(url),
                                          files={"file": (file.filename, image, file.content_type)})
     except httpx.HTTPError:
+        monitoring.call(service, None, started)
         raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
+    monitoring.call(service, response.status_code, started)
     if response.status_code == 400:
         # The image couldn't be decoded, or zero-shot-deploy doesn't know the jurisdiction
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Could not read the image"))
@@ -171,11 +182,15 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
     already cropped the photo itself, or the angler asked for the full one)."""
     if CLASSIFIER == "cnn":
         # The CNN doesn't use the location; crop only matters to it (cnn-deploy holds the detector)
-        url, params = f"{CNN_DEPLOY_URL}/predict", {"crop": "true" if crop else "false"}
+        service, url, params = "cnn-deploy", f"{CNN_DEPLOY_URL}/predict", {"crop": "true" if crop else "false"}
     else:
-        url = f"{ZERO_SHOT_DEPLOY_URL}/predict"
+        service, url = "zero-shot-deploy", f"{ZERO_SHOT_DEPLOY_URL}/predict"
         params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
-    result = await _forward_photo(url, file, params=params)
+    monitoring.note(jurisdiction=jurisdiction)
+    result = await _forward_photo(service, url, file, params=params)
+    # What the model answered, to follow its confidence and how often it can't confirm a species
+    monitoring.note(species=result.get("species"), confidence=result.get("confidence"),
+                    confirmed=result.get("confirmed"), tier=result.get("tier"))
 
     # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
     if CLASSIFIER == "cnn":
@@ -189,7 +204,9 @@ async def detect(file: UploadFile = File(...)):
     detector-service is disabled (DETECTOR_ENABLED=false) or not reachable, the feature is
     reported as disabled instead of failing the photo flow."""
     try:
-        return await _forward_photo(f"{DETECTOR_URL}/detect", file, timeout=30.0)
+        result = await _forward_photo("detector-service", f"{DETECTOR_URL}/detect", file, timeout=30.0)
+        monitoring.note(found=result.get("found"), confidence=result.get("confidence"))
+        return result
     except HTTPException as error:
         if error.status_code == 503:
             return {"enabled": False, "found": False, "width": 0, "height": 0}
@@ -203,6 +220,10 @@ async def chat(request: ChatRequest, http_request: Request):
     Each client may ask limits.CHAT_RATE_LIMIT questions a minute (429 beyond that)."""
     if request.message is None and not request.species:
         raise HTTPException(status_code=400, detail="Send a message or a species")
+    # The question's length, never its text
+    monitoring.note(question_chars=len(request.message) if request.message else 0, species=request.species,
+                    jurisdiction=request.location.jurisdiction if request.location else None,
+                    history_turns=len(request.history))
     limits.check_chat_rate(http_request)
     payload = {
         "question": request.message,
@@ -211,23 +232,29 @@ async def chat(request: ChatRequest, http_request: Request):
         "location": request.location.model_dump() if request.location else None,
         "history": [turn.model_dump() for turn in request.history],
     }
+    started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=RAG_TIMEOUT) as client:
             response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload,
                                          headers=auth_headers(RAG_SERVICE_URL))
     except httpx.HTTPError:
+        monitoring.call("rag-service", None, started)
         raise HTTPException(status_code=503, detail="The regulations assistant is not available right now")
+    monitoring.call("rag-service", response.status_code, started)
     if response.status_code in (400, 422):
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Bad request"))
     if response.status_code == 503:
         raise HTTPException(status_code=503, detail="The regulation documents are not available right now")
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail="The regulations assistant returned an error")
-    return response.json()
+    result = response.json()
+    monitoring.note(sources=len(result.get("sources", [])))  # 0: answered without citing anything
+    return result
 
 
 # Location: forwarded to location-service, whose answers (LocationContext) pass through unchanged
 async def location_service(method: str, path: str, **kwargs) -> Any:
+    started = time.perf_counter()
     try:
         headers = auth_headers(LOCATION_SERVICE_URL)
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -236,7 +263,9 @@ async def location_service(method: str, path: str, **kwargs) -> Any:
             else:
                 response = await client.post(f"{LOCATION_SERVICE_URL}{path}", headers=headers, **kwargs)
     except httpx.HTTPError:
+        monitoring.call("location-service", None, started)
         raise HTTPException(status_code=503, detail="The location service is not available right now")
+    monitoring.call("location-service", response.status_code, started)
     if response.status_code in (400, 422):
         # A bad request (unknown jurisdiction, impossible coordinates, unreadable photo): pass it on
         raise HTTPException(status_code=response.status_code, detail=response.json().get("detail", "Bad request"))

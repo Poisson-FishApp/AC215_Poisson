@@ -250,7 +250,8 @@ deploy_api_service() {
     # variable, and api-service's account may invoke it. The others keep their compose defaults
     # (unreachable here), so their endpoints answer 503 until they're deployed and this is rerun.
     # The variables are separated with @, since ALLOWED_ORIGINS holds commas (gcloud's ^@^ escaping)
-    local env="ALLOWED_ORIGINS=$origins"
+    # GCP_PROJECT: monitoring.py links each request's log entry to Cloud Run's log of that request
+    local env="ALLOWED_ORIGINS=$origins@GCP_PROJECT=$PROJECT"
     local service var url
     for pair in rag-service:RAG_SERVICE_URL zero-shot-deploy:ZERO_SHOT_DEPLOY_URL \
                 location-service:LOCATION_SERVICE_URL detector-service:DETECTOR_URL; do

@@ -5,8 +5,12 @@ Fishing species identification and regulations guidance
 
 Poisson helps anglers decide what to do with a fish they've caught. Take a photo, and the app identifies the species and explains the fishing regulations that apply to it, with sources. Then keep asking questions in a chat ("What's the bag limit in Georgia?").
 
+Currently hosted here: https://frontend-rzyudnmtea-uc.a.run.app/
+
+
 ## Contents
 
+- [Changes since Milestone 2](#changes-since-milestone-2)
 - [Current status](#current-status)
 - [How it fits together](#how-it-fits-together)
 - [Repository structure](#repository-structure)
@@ -16,12 +20,42 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [End-to-end pipeline](#end-to-end-pipeline)
 - [Running on a GCP VM](#running-on-a-gcp-vm)
 - [Deploying to Cloud Run](#deploying-to-cloud-run)
+- [Using the deployed API](#using-the-deployed-api)
+- [Monitoring](#monitoring)
 - [Configuration](#configuration)
 - [Data and versioning](#data-and-versioning)
 - [Components](#components)
 - [Testing](#testing)
 - [Troubleshooting](#troubleshooting)
 - [Project proposal](#project-proposal)
+
+## Changes since Milestone 2
+
+**Deployment (Cloud Run).** The whole app now runs on Cloud Run in `us-central1`, deployed with one script (`deploy.sh`; see [Deploying to Cloud Run](#deploying-to-cloud-run)):
+- six services: `frontend` and `api-service` public; `rag-service`, `zero-shot-deploy`, `location-service` and `detector-service` private, called by the API with Google ID tokens (`src/api-service/api/service_auth.py`), each with its own service account and only the roles it needs;
+- images built by Cloud Build and stored in Artifact Registry. New images for Cloud Run: a **CPU-only classifier** (`src/zero-shot-deploy/Dockerfile.cpu`, 1.6 GB instead of 18 GB; Cloud Run has no GPU quota here) and a **server-only chat image** (`src/llm-rag/Dockerfile.rag-service`);
+- the chat index is **embedded in rag-service**: `cli.py --publish-index` builds it and uploads it to `gs://rag-regulation-docs/chromadb/`, and rag-service downloads the pinned version at startup, so no database server is needed;
+- the frontend's API address is set per deployment (`src/frontend/config.js`, written at startup by `serve.sh`).
+
+**Monitoring.** Every API request is logged as a structured Cloud Logging entry (path, status, latency, each downstream call, the model's answer), and unexpected errors go to Error Reporting. See [Monitoring](#monitoring).
+
+**API.**
+- `/chat` is connected to the RAG (`rag-service`), with the identified species, its `rag_keys`, the location and the conversation;
+- new `/detect` (auto-crop preview) and location endpoints (`/locate`, `/locate/photo`, `/jurisdictions`);
+- `/chat` is **size-limited** (questions up to 1,000 characters, at most 20 history turns, ...) and **rate-limited** (10 questions a minute per client), since it spends Gemini calls;
+- 42 tests (`src/api-service/tests/`). Example calls in [Using the deployed API](#using-the-deployed-api).
+
+**Fish identification.**
+- The classifier is now the **zero-shot BioCLIP 2 classifier** (`src/zero-shot`, `src/zero-shot-deploy`) instead of the CNN: ~1,970 species from the regulations plus the species GBIF records near anglers in each state and federal-waters region, weighed by where the fish was caught. 77.5% on iNaturalist test photos at their real location. Data versioned with DVC (`zero_shot_data_v*`), releases published to `gs://poisson-app/models/zero-shot/`.
+- **Location service** (`src/location-service`): the jurisdiction (state, federal waters, outside US waters) and catch date from the photo's GPS, the device or a list.
+- **Auto-crop detector** (`src/fish-detection`, `src/detector-service`): a YOLO fish detector, retrained on iNaturalist angler photos pseudo-labelled with YOLO-World, tracked with Weights & Biases; the app asks the angler to confirm the crop.
+- Image dataset v3: fishnet, large-scale-fish and iNaturalist, 77 classes and 206,617 crops.
+
+**Regulations chat (RAG).**
+- Documents v4 (`rag_docs_v4`): Florida, Texas saltwater, Alabama limits, Georgia 2026–27.
+- Agentic document discovery (`cli.py --discover`): Gemini searches agency sites for new regulation documents, for review.
+- **Species tags:** Gemini lists the species each chunk names, resolved against ITIS into a species list (DVC tags `species_v0` to `species_v1.2`; v1.2 resolves names that mean different fish in different states, e.g. "rockfish"). Chunks are tagged with the classifier's class keys, so a question about the identified fish prefers its rules.
+- All tuning parameters in one file (`src/llm-rag/rag_config.py`); answers use the conversation so far, and cite only the sources they use.
 
 ## Current status
 
@@ -30,14 +64,14 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 | Web app | `src/frontend` | Working UI: photo upload or skip → where and when it was caught (from the photo, the device, or a list) → species → chat. Calls the API service. |
 | API service | `src/api-service` | Working FastAPI service with `/predict`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions` and `/health`. `/predict` forwards the photo and its location to `zero-shot-deploy` (or `cnn-deploy` with `CLASSIFIER=cnn`). `/chat` forwards the question, species, location and conversation to `rag-service` and returns its cited answer. |
 | Zero-shot classifier pipeline | `src/zero-shot` | Working: BioCLIP 2 choosing between ~1,970 species, built from the regulations' species and the species GBIF records near anglers in each state and federal-waters region, with location tiers. Data versioned with DVC (`zero_shot_data_v*`); publishes releases to `gs://poisson-app/models/zero-shot/`. **77.5% on iNaturalist test photos at their real location** (68.9% without). |
-| Fish identifier | `src/zero-shot-deploy` | Working container: serves the newest zero-shot release (`POST /predict` with an optional jurisdiction); the app's default identifier. Uses an NVIDIA GPU on the VM. |
+| Fish identifier | `src/zero-shot-deploy` | Working container: serves the newest zero-shot release (`POST /predict` with an optional jurisdiction); the app's default identifier. Uses an NVIDIA GPU on the VM, and the CPU on Cloud Run (`Dockerfile.cpu`). |
 | Location service | `src/location-service` | Working container: the regulatory jurisdiction (state, federal waters, or outside US waters) and catch date, from the photo's GPS, the device's GPS or the angler's choice. |
 | Regulation RAG pipeline | `src/llm-rag` | Working: downloads regulations, chunks, embeds with Gemini, loads ChromaDB, and answers questions with state and species filtering and citations, from the command line and for the app (`rag-service`, port 8005). |
 | Image data pipeline | `src/image-preprocessing` | Working: builds the training dataset (25 classes, 57,627 crops), uploaded to GCS and versioned with DVC (`dataset_v2`). |
 | CNN training | `src/cnn-training` | Working container: MobileNetV2 transfer learning (head, then fine-tuning) on the dataset in `gs://poisson-app/combined`, tracked with Weights & Biases. Uploads each run to `gs://poisson-app/models/`. First full run: **60.5% test accuracy**, overfitting; next steps in its README. |
 | CNN deployment | `src/cnn-deploy` | Working container, **kept but no longer the default**: loads the newest trained CNN from the bucket and serves `POST /predict` when the app runs with `CLASSIFIER=cnn --profile cnn`. |
 | End-to-end pipeline | `pipeline/` | Working: one `docker compose` command rebuilds the RAG index, runs the zero-shot pipeline (or trains a quick CNN, in the CNN version), starts the app and sends a sample photo, its location and a question through it. |
-| Cloud deployment | `docker-compose.gcp.yml` | The app runs on a GCP VM with the same compose files (see [Running on a GCP VM](#running-on-a-gcp-vm)). Screenshots in `screenshots/`. |
+| Cloud deployment | `deploy.sh` | Working: all six services on Cloud Run, with structured request logging (see [Deploying to Cloud Run](#deploying-to-cloud-run) and [Monitoring](#monitoring)). The app also runs on a GCP VM with the compose files (`docker-compose.gcp.yml`, see [Running on a GCP VM](#running-on-a-gcp-vm)). Screenshots in `screenshots/`. |
 
 **Why the switch from the CNN:** the CNN's 25 classes come from its training datasets (Kaggle market fish and Fishnet longline-vessel species) and miss common recreational species such as largemouth bass. The zero-shot model needs no training data, so its classes can follow where anglers fish. **Known gaps:**
 - photos of a person holding a fish can mislead it: cropping to the fish helps and is to be tested;
@@ -254,6 +288,74 @@ The index is pinned in `deploy.sh`, so publishing a new one with `cli.py --publi
 ```bash
 curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" <service URL>/health
 ```
+
+## Using the deployed API
+
+The API is public; the other services are only reachable through it. Get its URL:
+
+```bash
+API=$(gcloud run services describe api-service --project ac215-poisson --region us-central1 --format 'value(status.url)')
+```
+
+Ask a regulations question (with the species and the location of the catch, as the app sends them):
+
+```bash
+curl -s -X POST "$API/chat" -H "Content-Type: application/json" -d '{"message": "What is the size and bag limit?", "species": "striped bass", "rag_keys": ["striped_bass"], "location": {"jurisdiction": "Virginia", "kind": "state"}}'
+```
+
+Identify the fish in a photo, caught in Georgia:
+
+```bash
+curl -s -X POST "$API/predict" -F "file=@pipeline/sample_input/mahi_mahi.jpg" -F "jurisdiction=Georgia"
+```
+
+The choices for the location, and the jurisdiction of a point (latitude, longitude):
+
+```bash
+curl -s "$API/jurisdictions"
+```
+
+```bash
+curl -s -X POST "$API/locate" -H "Content-Type: application/json" -d '{"latitude": 27.98, "longitude": -83.60}'
+```
+
+Every endpoint, with its request and response fields and error codes, is in [src/api-service/README.md](src/api-service/README.md); the interactive docs are at `$API/docs`. After a while without requests the services scale to zero, so the first photo takes up to a couple of minutes (zero-shot-deploy downloads and loads BioCLIP 2) and the first question up to a minute.
+
+## Monitoring
+
+All services run on Cloud Run, which sends whatever they print to **Cloud Logging** and records request counts, latencies, instance counts, CPU and memory as **metrics**.
+
+| What | Where it comes from | Fields |
+|---|---|---|
+| **Every API request** (except `/health`) | `src/api-service/api/monitoring.py`: one JSON line per request, which Cloud Logging stores as a structured entry | `method`, `path`, `status`, `latency_ms`; `calls`: each service the request went to, with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `tier`, `jurisdiction`, `image_kb`; `/chat`: `species`, `jurisdiction`, `question_chars`, `history_turns`, `sources`. Never the question's text, the photo or the caller's IP |
+| Severity | the same entries | `ERROR` for 5xx (a service down or failing), `WARNING` for 429 (rate limit), `INFO` otherwise |
+| **Unexpected errors** | the same entries, with the stack trace | Grouped in **Error Reporting** |
+| Each chat answer | `rag-service`: one line per question | the states searched, the species, chunks retrieved and cited |
+| Startup | every service | the model, release or index it loaded (e.g. `Using embedded index index_...`, `Loaded release_... on cpu`) |
+| Every HTTP request, every service | Cloud Run itself | status, latency, size; Cloud Run's request log, which the API's entries are grouped under (by trace ID) |
+
+**In the Cloud Console** (project `ac215-poisson`):
+- **Cloud Run** → a service → **Logs**: its recent entries. **Metrics**: request count, latency, instance count (scaling to zero), CPU and memory.
+- **Logging → Logs Explorer**: search across services. For example, failed API requests:
+  ```
+  resource.type="cloud_run_revision"
+  resource.labels.service_name="api-service"
+  jsonPayload.status>=500
+  ```
+  Slow answers: `jsonPayload.path="/chat" AND jsonPayload.latency_ms>10000`. Photos the model couldn't confirm: `jsonPayload.path="/predict" AND jsonPayload.confirmed=false`.
+- **Error Reporting**: unexpected errors, grouped by stack trace, with how often each happens.
+
+**From the terminal:**
+
+```bash
+gcloud run services logs read api-service --project ac215-poisson --region us-central1 --limit 50
+```
+
+```bash
+gcloud logging read 'resource.type="cloud_run_revision" AND jsonPayload.status>=500' --project ac215-poisson --limit 20
+```
+
+Locally, `docker compose logs api-service` shows the same JSON lines.
 
 ## Configuration
 

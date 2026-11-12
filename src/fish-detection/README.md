@@ -1,95 +1,117 @@
 # Fish Detection (auto-crop)
 
-Trains a tiny single-class detector ("fish") that finds the fish in a user's
-photo so the app can crop the scene (boat deck, person holding the fish) down
-to just the fish before classifying it. In the app this powers the confirm-crop
-step: after a photo is uploaded, the frontend calls `/detect`, shows the
-proposed crop, and — if the angler accepts — sends the cropped photo to the
-classifier instead of the full one.
-
-**This is opt-in end to end.** The detector only loads when the serving
-container's `DETECTOR_MODEL` env var is set; `/detect` reports
-`enabled: false` otherwise and the app falls back to classifying the full
-photo. Turning the feature on is a config change; turning it off again is too.
+Trains a small single-class detector ("fish") that finds the fish in a user's
+photo, so the app can offer to crop the scene (boat deck, person holding the
+fish) down to the fish before classifying it. The trained model is served by
+[`detector-service`](../detector-service/README.md): the frontend calls
+api-service's `/detect`, shows the proposed crop, and asks the angler to
+confirm it. See the [root README](../../README.md) for how the services fit
+together.
 
 ## How it works
 
-1. `prepare_data.py` converts the raw FishNet labels (already downloaded by
-   `image-preprocessing` into `data/raw/fishnet/`) into a YOLO dataset:
-   every species collapses to one `fish` class, Human / No fish / Water boxes
-   are dropped, and frames without fish stay in as negatives. Splits are by
-   camera sequence, so near-identical frames never span train/val. Images are
+1. `prepare_data.py` converts the raw FishNet labels (downloaded by
+   [`image-preprocessing`](../image-preprocessing/README.md) into its
+   `data/raw/fishnet/`) into a YOLO dataset in `data/yolo/`: every species
+   collapses to one `fish` class, Human / No fish / Water boxes are dropped,
+   and frames without fish stay in as negatives. One camera sequence in 10
+   goes to val, so near-identical frames never span train/val. Images are
    symlinked, so this costs no extra disk.
 2. `pseudo_label.py` adds angler-style photos. FishNet is all overhead
    longline-deck footage, and a detector trained on it alone failed on
    handheld catch photos (confidence ~0.00–0.16: it cropped pockets and hands,
-   or cut the fish). iNaturalist photos are exactly that style but have no
-   bounding boxes, so a large zero-shot open-vocabulary detector (YOLO-World,
-   prompted with "fish") labels them once, offline. Detections at
-   confidence ≥ 0.35 become training boxes; photos where it finds nothing are
-   dropped rather than kept as negatives (the fish is usually there, just
-   missed). Photos the fish fills edge to edge get a second pass on a padded
-   canvas so the box isn't clipped.
+   or cut the fish). iNaturalist photos are that style but have no boxes, so an
+   open-vocabulary detector (YOLO-World, `yolov8x-worldv2.pt`, prompted with
+   "fish") labels them once, offline. Boxes at confidence ≥ 0.35 (`--conf`)
+   become training labels; photos with no confident box are dropped rather
+   than kept as negatives. Photos the fish fills edge to edge get a second pass
+   on a padded canvas so the box isn't clipped.
 3. `train.py` fine-tunes a pretrained nano YOLO (`yolo11n.pt`, ~2.6M params)
    on the combined dataset (~36k FishNet frames + ~25k pseudo-labeled
-   iNaturalist photos), reports mAP on the mixed val split, and exports ONNX.
-   The ONNX model is served on CPU via onnxruntime — no torch in the serving
-   image.
-4. At serving time, `/detect` returns the most confident fish box, expanded by
-   `DETECTOR_MARGIN` (FishNet boxes are loose, so training crops include
-   context). The frontend crops client-side with that box, so the confirmed
-   crop goes to whichever classifier the app is running. If no detection
-   clears `DETECTOR_CONF`, the full photo is classified — identical to the
-   feature being off.
+   iNaturalist photos), reports mAP on the mixed val split, and exports a
+   fixed 640x640 ONNX model, which `detector-service` runs on CPU with
+   onnxruntime.
 
-## Usage
+## Reproduce a training run
+
+Prerequisites:
+
+- **Data:** the raw FishNet frames from `image-preprocessing`'s download step,
+  and a folder of iNaturalist photos (for example
+  `src/image-preprocessing/data/raw/inaturalist/images/`, written by its
+  `--dataset inaturalist --download`).
+- **W&B key:** `secrets/wandb.txt` in the `secrets` folder next to the repo
+  folder (the default `WANDB_SECRETS=../../../secrets/wandb.txt`, relative to
+  this folder), or `WANDB_API_KEY`. Without either, training runs untracked;
+  `WANDB_MODE=offline` logs locally to sync later.
+- **GCS access** (only for `--upload`): Application Default Credentials or
+  `GOOGLE_APPLICATION_CREDENTIALS` pointing at `data-service-account.json`.
+- A GPU is strongly recommended. Training runs locally (`--device mps` on a
+  Mac, `0` on CUDA) or on the project's GCP VM.
+
+From `src/fish-detection`, build the YOLO dataset. The `--raw` default
+(`../../image-preprocessing/...`) predates the move into `src/`, so pass the
+path:
 
 ```sh
-cd src/fish-detection
+uv run python prepare_data.py --raw ../image-preprocessing/data/raw/fishnet
+```
 
-# 1. Build the YOLO dataset (needs image-preprocessing's raw fishnet data)
-uv run python prepare_data.py
+Pseudo-label the angler photos (downloads the YOLO-World weights on first use):
 
-# 2. Pseudo-label angler-style photos (one-off; downloads YOLO-World weights)
-uv run python pseudo_label.py --images <dir of iNaturalist photos> --out data/yolo
+```sh
+uv run python pseudo_label.py --images ../image-preprocessing/data/raw/inaturalist/images --out data/yolo
+```
 
-# 3. Smoke test (a few minutes; --device mps on a Mac, 0 on CUDA)
+Smoke test (a few minutes):
+
+```sh
 uv run python train.py --epochs 1 --fraction 0.02
+```
 
-# 4. Real training (GPU strongly recommended; ~2 h on an L4)
+Full training (~2 h on an L4; the default is `--epochs 50`, the deployed run used 35):
+
+```sh
 uv run python train.py --epochs 35 --upload
 ```
 
-`--upload` pushes `best.pt`, `best.onnx` and `metrics.json` to
-`gs://poisson-app/models/fish-detector/run_<ts>/` and prints the
-`DETECTOR_MODEL` value. The upload is inert: nothing loads these weights until
-the serving container is started with that env var.
+`--resume` continues the newest interrupted run (e.g. after a spot VM
+preemption). Other flags: `--data` (default `data/yolo/fish.yaml`), `--model`,
+`--imgsz` (640), `--batch` (16), `--device`.
 
-Training logs to the `ac215-poisson` Weights & Biases project (same as
-cnn-training) when a key is available — `WANDB_API_KEY` or
-`secrets/wandb.txt`; without one, training runs untracked. The two runs below
-predate this and were recreated in W&B by `wandb_backfill.py` from their GCS
-metrics and console logs.
+Where results go:
+
+- **Locally:** `runs/fish_<timestamp>/` (`weights/best.pt`, `best.onnx`,
+  `metrics.json`, Ultralytics plots).
+- **W&B:** entity `amanjon-poisson`, project `ac215-poisson`
+  (`WANDB_ENTITY` / `WANDB_PROJECT`), job type `detector-training`, tag
+  `fish-detector`: per-epoch losses and mAP, plus the final val metrics and
+  the GCS path in the run summary.
+- **GCS** (with `--upload`): `best.pt`, `best.onnx` and `metrics.json` in
+  `gs://poisson-app/models/fish-detector/run_<timestamp>/`. The script prints
+  the matching `DETECTOR_MODEL` value.
+
+The two runs below predate W&B logging in `train.py`; `wandb_backfill.py`
+recreated them in W&B from their GCS metrics and console log.
 
 ## Serving
 
-The trained detector is served by [`detector-service`](../detector-service/),
-a small onnxruntime container in the default compose stack (it powers the
-app's confirm-crop step; `DETECTOR_ENABLED=false docker compose up` turns it
-off). `cnn-deploy` also has a built-in copy for server-side cropping on its
-own `/predict` (off unless its `DETECTOR_MODEL` env is set). Both read:
+`detector-service` (port 8004) is on by default and serves
+`models/fish-detector/run_1794104166/best.onnx`. To serve a new run, set
+`DETECTOR_MODEL` to the printed value; `DETECTOR_ENABLED=false` turns the
+feature off. It returns the most confident fish box above `DETECTOR_CONF`
+(0.30), expanded by `DETECTOR_MARGIN` (0.15) on each side because FishNet
+boxes are loose. Details are in its [README](../detector-service/README.md).
 
-```sh
-DETECTOR_MODEL=models/fish-detector/run_<ts>/best.onnx  # blob in the bucket (or a local path)
-DETECTOR_CONF=0.30     # below this, report no fish / classify the whole image
-DETECTOR_MARGIN=0.15   # box expansion on each side
-```
+`cnn-deploy` has its own copy of the detector for server-side cropping on its
+`/predict`, off unless its `DETECTOR_MODEL` is set (`CNN_DETECTOR_MODEL` in
+the root `docker-compose.yml`).
 
 ## Results
 
-- Trained on FishNet only (run_1794008496): mAP50 0.91 on held-out FishNet
-  sequences, but near-useless on handheld angler photos (the domain gap above).
-- Trained on FishNet + iNaturalist pseudo-labels (run_1794104166): mAP50 0.92,
-  precision 0.90, recall 0.85 on the mixed val split; the previously failing
-  angler photos now detect at 0.87–0.94 confidence, and deck-frame performance
-  is preserved.
+- FishNet only (`run_1794008496`): mAP50 0.91 on held-out FishNet sequences,
+  but near-useless on handheld angler photos (the domain gap above).
+- FishNet + iNaturalist pseudo-labels (`run_1794104166`, deployed): mAP50
+  0.92, precision 0.90, recall 0.85 on the mixed val split; the previously
+  failing angler photos now detect at 0.87–0.94 confidence, and deck-frame
+  performance is preserved.

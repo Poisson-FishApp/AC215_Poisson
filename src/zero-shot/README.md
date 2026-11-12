@@ -1,6 +1,6 @@
 # Zero-Shot Fish Classification (BioCLIP 2)
 
-Classifies fish photos with [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) by comparing the image with a text description of each class ("a photo of Sciaenops ocellatus."). No training: the classes are the rows of `classes.csv`.
+Classifies fish photos with [BioCLIP 2](https://huggingface.co/imageomics/bioclip-2) by comparing the image with a text description of each class ("a photo of Sciaenops ocellatus."). No training: the classes are the rows of `classes.csv`. This folder is the pipeline that builds the classes and publishes releases; [`zero-shot-deploy`](../zero-shot-deploy/README.md) serves them.
 
 Runs locally with uv (on the Mac's GPU if available), or in the `zero-shot-cli` container (below; on an NVIDIA GPU on the GCP VM).
 
@@ -10,6 +10,9 @@ The weights (1.7 GB) are a pinned Hugging Face revision (`BIOCLIP_REVISION` in `
 
 ```bash
 uv run python cli.py --fetch-model      # bucket -> models/ (once per machine)
+```
+
+```bash
 uv run python cli.py --upload-model     # Hugging Face -> models/ -> bucket (once per new revision)
 ```
 
@@ -21,7 +24,10 @@ Both need `GOOGLE_APPLICATION_CREDENTIALS=../../../secrets/data-service-account.
 
 ```bash
 sh src/zero-shot/docker-shell.sh              # a shell in the container, at src/zero-shot
-sh src/zero-shot/docker-shell.sh --pipeline   # --fetch-model, --pull-data, --pools, --evaluate, then a shell
+```
+
+```bash
+sh src/zero-shot/docker-shell.sh --pipeline   # cli.py --pipeline, then a shell
 ```
 
 | `cli.py` | Does |
@@ -30,44 +36,47 @@ sh src/zero-shot/docker-shell.sh --pipeline   # --fetch-model, --pull-data, --po
 | `--pull-data` | `dvc pull` of `geo/`, `fishbase/`, `gbif/` at the versions the `.dvc` files name |
 | `--classes [CSV]` | `build_classes.py` (needs the species list in `species/`, see below) |
 | `--waters` | `coastal_regions.py` |
+| `--jurisdictions` | `jurisdictions.py`: `geo/jurisdictions.geojson` (needed by `--publish`) |
 | `--gbif` | `gbif_species.py run`: new GBIF downloads (hours; only after changing the request) |
 | `--pools` | `gbif_pools.py`: `classes.csv` |
-| `--evaluate [--data DIR]` | `evaluate.py` with all classes and the state simulation (skipped by `--pipeline` if there are no test photos) |
-| `--publish` | `release.py`: uploads a release for [`zero-shot-deploy`](../zero-shot-deploy/README.md) (below) |
+| `--evaluate [--data DIR]` | `evaluate.py` on `DIR` (default `data/combined_latest_test`) with `--source inaturalist --classes all --simulate-states`, plus `--locations` once `observation_locations.csv` exists. `--pipeline` skips it if there are no test photos |
+| `--publish` | `release.py`: uploads a release (below) |
 | `--pipeline` | `--fetch-model --pull-data --pools --evaluate`: rebuilds `classes.csv` and its scores from versioned data, with no GBIF requests. Publishing stays a separate decision |
 
 - **Where things come from.** The container mounts the repo (`/poisson`, for DVC and so outputs land in `src/zero-shot`) and `../secrets`. It uses `data-service-account.json` for the bucket and `gbif.txt` only for `--gbif`.
 - **GPU.** The image has PyTorch with CUDA 13, and `bioclip2.py` uses an NVIDIA GPU when the container can see one (CUDA, then the Mac's GPU, then the CPU). `docker-compose.gcp.yml` gives the container the VM's GPUs; the VM needs the NVIDIA driver (>= 580) and the NVIDIA Container Toolkit, which GCP's Deep Learning VM images include.
 - **On a Mac,** Docker has no GPU, so the container runs on CPU. That's fine for everything but encoding many new photos; for that, run `uv run python evaluate.py ...` outside Docker.
-- **Image size.** The image is large (~6 GB, mostly CUDA libraries). Data, weights and caches are kept out of it by `.dockerignore`.
+- **Image size.** The image is large, mostly CUDA libraries. Data, weights and caches are kept out of it by `.dockerignore`.
 
-### Publishing a release for `zero-shot-deploy`
+### Publishing a release
 
 `cli.py --publish` builds `releases/release_<timestamp>/` and uploads it to `gs://poisson-app/models/zero-shot/release_<timestamp>/`. The release contains:
 - `classes.csv`;
 - `text_features.pt`, the class embeddings, computed once so the server never encodes text;
-- `release.json`, recording the BioCLIP revision, prompt, tier weights, the 0.7 confidence cutoff (`CONFIDENCE_THRESHOLD` in `release.py`), git commit, the `zero_shot_data` tag and DVC hashes, and the test scores. Scores are only included if `results/` was computed with these classes and this model.
+- `jurisdictions.geojson` (from `--jurisdictions`), for [`location-service`](../location-service/README.md);
+- `release.json`, recording the BioCLIP revision, prompt, tier weights, the 0.7 confidence cutoff (`CONFIDENCE_THRESHOLD` in `release.py`), git commit, the `zero_shot_data` tag and DVC hashes, and the test scores. Scores are only included if `results/combined_latest_test_inaturalist_all_classes/` was computed with these classes and this model.
 
 - **Commit first.** It refuses to publish while `classes.csv`, `regions.py` or the `.dvc` files have uncommitted changes, so the commit in `release.json` says exactly how the release was made.
-- **Upload order.** `release.json` is uploaded last, and `zero-shot-deploy` only counts a release with a `release.json`, so a half-finished upload is never served.
+- **Upload order.** `release.json` is uploaded last, and the services only count a release with a `release.json`, so a half-finished upload is never served.
+- **Who uses it.** `zero-shot-deploy` (the classes) and `location-service` (the boundaries) always load the same release: `ZERO_SHOT_RELEASE` in Docker Compose (default `latest`), or the newest release at deploy time, pinned, on Cloud Run.
 
 ## Classes: the RAG's species and the species anglers catch
 
-`classes.csv` (about 1,960 classes) is built in two steps, so a region's accuracy doesn't depend on how many regulation documents it has:
+`classes.csv` (1,974 classes) is built in two steps, so a region's accuracy doesn't depend on how many regulation documents it has:
 
 1. **The RAG's species** (`build_classes.py` → `rag_classes.csv`, `rag_groups.csv`): the species llm-rag's documents mention, keyed by the same `class_key`, so a prediction goes straight to the regulations search.
 2. **The species GBIF records near anglers** (`gbif_pools.py` → `classes.csv`): fish, crabs, shrimp, lobsters, crayfish, squid and octopus recorded in each state and its waters since 2000, filtered to what an angler might photograph, plus every class from step 1. Each class gets the states where it is **home** and **nearby**, which `bioclip2.py --state` uses.
 
-**Step 1.** The species list is pinned to a DVC tag, so rebuilding the RAG doesn't change the classifier. From the repo root:
+**Step 1.** The species list is pinned to a DVC tag, so rebuilding the RAG doesn't change the classifier. The committed classes were built from `species_v1.2`. From the repo root:
 
 ```bash
-dvc get . src/llm-rag/species/species.csv --rev species_v1.1 -o src/zero-shot/species/species_v1.1.csv
+dvc get . src/llm-rag/species/species.csv --rev species_v1.2 -o src/zero-shot/species/species_v1.2.csv
 ```
 
-then from `src/zero-shot`:
+then from `src/zero-shot` (the default list is `species/species_v1.2.csv`; pass another path to use a newer one):
 
 ```bash
-uv run python build_classes.py                 # or: build_classes.py species/species_v2.csv
+uv run python build_classes.py
 ```
 
 - Every species is a class, described to the model by its scientific name alone, plus `non_fish`. On the iNaturalist test photos with all classes offered, that scored 74.4% against 70.1% for "Scientific name (common name)" and 69.0% for the common name alone: the regulations' names can mislead the model ("rockfish" for striped bass, "dolphin" for mahi-mahi). The common name stays in the table for display.
@@ -85,7 +94,13 @@ uv run python build_classes.py                 # or: build_classes.py species/sp
 
 ```bash
 uv run python coastal_regions.py               # once
+```
+
+```bash
 uv run python gbif_species.py run              # after changing the request (gbif_species.py) or the waters
+```
+
+```bash
 uv run python gbif_pools.py                    # after build_classes.py, or after editing the rules
 ```
 
@@ -100,17 +115,17 @@ uv run python gbif_pools.py                    # after build_classes.py, or afte
 
   Borrowed species go through the receiving jurisdiction's habitat check. DC takes Maryland and Virginia as home.
 - The editable lists are `gbif_families.csv` (bait and shellfish families) and `gbif_synonyms.csv`. The latter holds GBIF names that are really one of our classes (*Micropterus nigricans* is largemouth bass); renames GBIF itself lists as synonyms are merged automatically.
-- A new species is keyed by its FishBase common name (`pinfish`) or else its scientific name. Its `rag_keys` are the RAG groups it belongs to (pinfish → `porgies`), or none, in which case the app answers "cannot confirm": there is no regulation for it.
+- A new species is keyed by its FishBase common name (`pinfish`) or else its scientific name. Its `rag_keys` are the RAG groups it belongs to (pinfish → `porgies`), or none, in which case the app answers "cannot confirm": there is no regulation for it. Only 73 of the 1,418 GBIF classes have `rag_keys`.
 - Bivalves and snails are left out.
 
 Commit `rag_classes.csv`, `rag_groups.csv`, `classes.csv`, `regions.csv`, `gbif_families.csv` and `gbif_synonyms.csv`; `species/`, `geo/`, `fishbase/` and `gbif/` are versioned with DVC instead (below).
 
 ### Jurisdictions: which state or federal waters a point is in
 
-`jurisdictions.py` builds `geo/jurisdictions.geojson`, and `locate.py` looks a point up in it. The only copy of `locate.py` is in [`location-service`](../location-service/README.md), which locates anglers with it and loads the `jurisdictions.geojson` that comes with each release; `jurisdictions.py` and `inat_locations.py` import it from there (the pipeline always runs inside the repo). So the angler's jurisdiction always matches the pools the classes were built from.
+`jurisdictions.py` builds `geo/jurisdictions.geojson`, and `locate.py` looks a point up in it. The only copy of `locate.py` is in [`location-service`](../location-service/README.md), which locates anglers with it using the `jurisdictions.geojson` published with each release; `jurisdictions.py` and `inat_locations.py` import it from there (the pipeline always runs inside the repo). So the angler's jurisdiction always matches the pools the classes were built from.
 
 ```bash
-uv run python jurisdictions.py      # ~40 s; checks 22 known points at the end
+uv run python jurisdictions.py      # ~40 s; checks 26 known points at the end
 ```
 
 ```python
@@ -166,10 +181,13 @@ Licences: FishBase is CC BY-NC (fine for this non-commercial project, credit Fis
 
 ```bash
 uv run python bioclip2.py path/to/fish.jpg --top-k 3
+```
+
+```bash
 uv run python bioclip2.py path/to/fish.jpg --top-k 3 --state Texas
 ```
 
-With `--state` (any of the 50 states or "District of Columbia"), each class's probability is multiplied by its tier's weight (home 1, nearby 0.5, elsewhere 0.2 by default, chosen with `evaluate.py --simulate-states` below; `--nearby-weight`, `--elsewhere-weight`) and renormalised. Nothing is removed, so a clear photo of a rare visitor can still win; when the top answer isn't home in the state, the output says where it usually is and where it's regulated. The tier is printed next to each answer. An unknown state gets no location prior, with a message. The location will later come from a separate service; it only needs to pass the state's name.
+`--state` takes a state's full name, "District of Columbia", or a federal region (`Federal - Gulf`); in the app, `location-service` supplies it. Each class's probability is multiplied by its tier's weight (home 1, nearby 0.5, elsewhere 0.2 by default, in `regions.py`, chosen with `evaluate.py --simulate-states` below; override with `--nearby-weight`, `--elsewhere-weight`) and renormalised. Nothing is removed, so a clear photo of a rare visitor can still win; when the top answer isn't home there, the output says where it usually is and where it's regulated. The tier is printed next to each answer. An unknown state gets no location prior, with a message.
 
 It prints the top classes and the top answer's RAG species, for the regulations chat (from `src/llm-rag`, in its container):
 
@@ -200,7 +218,7 @@ Only the test images are downloaded (8,435 for `dataset_v2`, a few minutes). `da
 uv run python evaluate.py data/dataset_v2
 ```
 
-About 10–20 minutes for `dataset_v2` on an Apple-silicon Mac (progress is printed as `n/8435 images`). Options: `--split val`, `--batch-size 32` if memory runs short.
+About 10–20 minutes for `dataset_v2` on an Apple-silicon Mac (progress is printed as `n/8435 images`). Options: `--split val`, `--batch-size 32` (default 64) if memory runs short.
 
 **3. Results** are printed and written to `results/dataset_v2/`:
 
@@ -210,6 +228,8 @@ About 10–20 minutes for `dataset_v2` on an Apple-silicon Mac (progress is prin
 | `per_class.csv` | Accuracy and top-3 accuracy per class, and what each class is most often predicted as |
 | `predictions.csv` | One row per image: label, prediction, confidence, top 3 |
 
+Compare with the CNN's `accuracy` in `MobileNetV2_finetuning_model_metrics.json` of a run trained on the same dataset version (`gs://poisson-app/models/<experiment>/`; `data_details.json` there gives the split sizes).
+
 **Angler-like photos only.** The newest dataset adds iNaturalist photos (many of them fish held by anglers, closer to the app than Fishnet's boat-camera footage). `--source inaturalist` scores only those, still offering the model every class:
 
 ```bash
@@ -218,9 +238,7 @@ uv run python evaluate.py data/combined_latest_test --source inaturalist   # -> 
 
 `data/combined_latest_test/` is the test split of `gs://poisson-app/combined` (77 classes, not yet tagged with DVC; once it's tagged, fetch it like `dataset_v2` above with the `src/image-preprocessing/...` path). Labels are described from `CNN_CLASSES` in `evaluate.py`, then `image-preprocessing/beta_species.csv` ("Lepomis macrochirus (bluegill)"), then `classes.csv`; `summary.json` lists every description used. The script stops and lists any label with no description.
 
-Compare with the CNN's `accuracy` in `MobileNetV2_finetuning_model_metrics.json` of a run trained on the same dataset version (`gs://poisson-app/models/<experiment>/`; `data_details.json` there gives the split sizes).
-
-**With the app's classes.** `--classes all` offers all of `classes.csv` (~1,960 classes). Each dataset label is matched to a class by key, or else by scientific name (`mahi_mahi` is the class `dolphin`, *Coryphaena hippurus*); images of species that aren't classes (European species, `shark`) are left out and listed:
+**With the app's classes.** `--classes all` offers all of `classes.csv`. Each dataset label is matched to a class by key, or else by scientific name (`mahi_mahi` is the class `dolphin`, *Coryphaena hippurus*); images of species that aren't classes (European species, `shark`) are left out and listed. This is the run whose scores `--publish` includes:
 
 ```bash
 uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all   # -> results/combined_latest_test_inaturalist_all_classes/
@@ -230,17 +248,22 @@ uv run python evaluate.py data/combined_latest_test --source inaturalist --class
 
 The test photos only cover species that were classes before GBIF's were added, so this can't show what the new species gain (being named at all); it only shows what their look-alikes cost.
 
-**At the photos' real locations.** image-preprocessing kept each iNaturalist photo's observation ID (`group_id` in `manifest.csv`) but not where it was taken. `inat_locations.py` gets that, in two steps:
+**At the photos' real locations.** image-preprocessing kept each iNaturalist photo's observation ID (`group_id` in `manifest.csv`) but not where it was taken. `inat_locations.py` gets it:
 
 ```bash
 uv run python inat_locations.py fetch      # ~100 iNaturalist API requests, one a second, no login; resumable
-uv run python inat_locations.py assign     # no requests: each photo's jurisdiction with locate.py (state, federal region or none)
+```
+
+```bash
+uv run python inat_locations.py assign     # no requests
+```
+
+```bash
 uv run python evaluate.py data/combined_latest_test --source inaturalist --classes all --locations
 ```
 
-- **`fetch`** keeps only coordinates and their accuracy (no observers or place names) in `data/combined_latest_test/inat_observations.jsonl`.
+- **`fetch`** keeps only coordinates and their accuracy (no observers or place names) in `data/combined_latest_test/inat_observations.jsonl`. Obscured coordinates (threatened species, or the observer's choice) are moved up to ~20 km, which rarely changes the state.
 - **`assign`** writes `observation_locations.csv` there: each photo's jurisdiction from `locate.py` (a state, a federal region, or none), and the nearest state.
 - **`--locations`** scores every photo taken in a US state or federal region with its tier weights there, against no prior, by its species' tier there. It writes `located_predictions.csv` and `located_summary.csv`, and adds the summary to `summary.json`. Photos outside the US or with hidden coordinates are left out (the app gives them no prior).
-- **Accuracy of the locations.** Obscured coordinates (threatened species, or the observer's choice) are moved up to ~20 km, which rarely changes the state.
 
 The test photos have **no iNaturalist mahi-mahi** (its 651 test photos are Fishnet boat-camera crops, left out by `--source inaturalist`); a set of located test photos covering more species, mahi-mahi included, is planned.

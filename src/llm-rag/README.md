@@ -48,7 +48,7 @@ The rest of Title 50 (endangered species lists, migratory birds, marine mammals,
 
 ### b) Regional Regulations Documents
 
-`regs_data_input/regional_regs_download.py` scrapes the text from the PDFs or web pages linked in the `link` column of `regs_data_input/regional_regulations.csv` (72 state documents from 19 states, plus two federal guides) into `docs/regional_regulations/`. To add or remove a document, edit that CSV (or let the discovery agent propose changes, see [c)](#c-finding-documents-with-the-discovery-agent)) and run `--download` again.
+`regs_data_input/regional_regs_download.py` scrapes the text from the PDFs or web pages linked in the `link` column of `regs_data_input/regional_regulations.csv` into `docs/regional_regulations/`: currently 77 state documents from 18 states plus two federal guides (Massachusetts and New Jersey are listed but have no documents). To add or remove a document, edit that CSV (or let the discovery agent propose changes, see [c)](#c-finding-documents-with-the-discovery-agent)) and run `--download` again.
 
 - Documents are saved as Markdown, so headings and tables survive for the chunker. PDFs go through `pymupdf4llm.to_markdown` with page headers and footers removed; web pages through `trafilatura` with Markdown output.
 - The optional `doc_type` (`complete-guide`, `regional`, `special-waters`, `species`, `admin-code`, `other`), `water_type` (`freshwater`, `saltwater`, `both`) and `season` columns are passed through to every chunk's metadata in ChromaDB. If only these change, `--embed` reuses the existing embeddings.
@@ -101,12 +101,13 @@ Both open a shell in the container. On startup the container mounts `gs://rag-re
 - **The mount only exists inside the container.** On your machine `src/llm-rag/docs/` stays empty.
 - **ChromaDB** (`chromadb/chroma:1.1.0`, port 8000) starts with the container. The client in `pyproject.toml` is pinned to the same version; bump both together.
 
-The full flow, from new documents to a working chatbot:
+The full flow, from new documents to the deployed chat:
 
-1. `python cli.py --download`: download the documents into the bucket
-2. `dvc add docs && dvc push`, then commit and tag: save a version of the documents (see [section 2](#2-data-versioning-with-dvc))
-3. `python cli.py --pipeline`: chunk, embed and load into ChromaDB
-4. `python cli.py --chat`: ask questions
+1. `python cli.py --download`: download the documents into the bucket, then version them (`dvc add docs`, `dvc push`, commit and tag; [section 2](#2-data-versioning-with-dvc))
+2. Species tags: `dvc pull species` if the chunks haven't changed; otherwise `--chunk`, `--extract-species` and `--resolve-species`, then version `species/` the same way
+3. `python cli.py --pipeline`: chunk, embed and load into ChromaDB (with the species tags)
+4. `python cli.py --chat`: check the answers
+5. `python cli.py --upload-species --publish-index`, then redeploy rag-service with the new index (root README, [Deploying to Cloud Run](../../README.md#deploying-to-cloud-run))
 
 Each step can also be run on its own:
 
@@ -141,7 +142,7 @@ Sizes and limits are in `rag_config.py` (see [Tuning the RAG](#tuning-the-rag)).
 
 ### Extract Species Names
 
-*Optional, after chunking: list the fish species the regulations name, for the zero-shot classifier's class list (`src/zero-shot`). It doesn't change the RAG index.*
+*After chunking: list the fish species each chunk names. With `--resolve-species`, this gives the zero-shot classifier's class list (`src/zero-shot`) and the species tags `--load` puts on the chunks. Only needed when the chunks changed; otherwise `dvc pull species` restores the saved answers.*
 
 ```bash
 python cli.py --extract-species --states Georgia Florida   # omit --states for every regional document
@@ -149,7 +150,7 @@ python cli.py --extract-species --states Georgia Florida   # omit --states for e
 
 This will:
 
-- Read the regional chunk files in `outputs/` (Title 50 is skipped: most of it is about birds, marine mammals and endangered-species procedures)
+- Read the regional chunk files in `outputs/`. Title 50 is skipped for now, although only its fishery Parts are downloaded: its ~8,600 chunks get no species tags, so species-specific federal rules (e.g. Gulf red snapper in Part 622) only come up through the unfiltered half of the search. Extracting them is future work: much of it is commercial rules (quotas, permits, gear) that tags would then prefer, and new federal species would change the species list and the classifier's classes
 - Send each document's chunks to Gemini (`GENERATIVE_MODEL`) in batches of 20, numbered, and get back every species or species group they name (`species_extract.py`):
   - the name as written (`Dolphin`, `black bass`), with the chunk it appears in
   - a scientific name only if the text prints one; Gemini is told never to add its own, because names are resolved to species later, against ITIS
@@ -207,7 +208,7 @@ Repeat until the review list has nothing left that matters, then publish.
 python cli.py --upload-species    # copy species/*.csv to gs://rag-regulation-docs/species/, skipping unchanged files
 ```
 
-The bucket copy is the latest version, which `--load` and the classifier read. To keep a version you can get back, also version the folder with DVC (see [Create a new species version](#create-a-new-species-version)).
+rag-service downloads the bucket copy at startup. `--load` uses the local `species/`, and the zero-shot pipeline gets a versioned copy with `dvc get` (`src/zero-shot`'s README). Version every list you keep with DVC ([Create a new species version](#create-a-new-species-version)).
 
 ### Generate Embeddings
 
@@ -257,7 +258,7 @@ This will:
 - **Prefer chunks about the species**, if the question names one from `species/species.csv` ("largemouth bass") or you give its `class_key` with `--species largemouth_bass`, as the classifier will: up to half the results are chunks tagged with it by `--load`, and the rest come from the same search without the tags, so rules that never name the species (licenses, gear, closed waters) still come through. States without tags (outside the `--extract-species` run) and federal documents just get the usual search.
 - Print the 5 closest chunks (`QUERY_N_RESULTS`) with their state, title, section, link and distance
 
-State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River" also counts as the state Mississippi.
+State detection matches full state names only (not abbreviations like "GA"), and doesn't know which state a lake or river is in, so "Lake Lanier" alone searches everything. A name like "Mississippi River", or a species like "Florida pompano", also counts as that state.
 
 Species detection matches a species' common name and the regulations' other names for it of two words or more ("hybrid striped bass"). One-word names the regulations use ("king") only count in a question about a state that uses them, and group names ("bass", "trout") don't select a species.
 
@@ -280,7 +281,7 @@ This will:
   All size limits in this section are minimum size limits ...
   ```
 - Ask the LLM (via `SYSTEM_INSTRUCTION` in `rag_config.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
-- If the question names a state with no documents (e.g. Florida), tell the LLM so; it then says so instead of borrowing another state's rules
+- If the question names a state with no documents (e.g. Oregon), tell the LLM so; it then says so instead of borrowing another state's rules
 - Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited, renumbered [1], [2], ... in the order the answer cites them
 
 The retrieval and answer code is in `chat.py` (`retrieve()`, `answer()`), shared with the chat server below, so the command line and the app answer the same way.
@@ -293,8 +294,8 @@ Example runs are in `logs/`: `pipeline_run.log` (a full `--pipeline` run) and `r
 
 | Endpoint | Request | Response |
 |---|---|---|
-| `GET /health` | | `{"status": "ok", "chromadb": true, "chunks": 18344}`; `chromadb: false` while ChromaDB is down or empty |
-| `POST /chat` | JSON `{"question", "species", "rag_keys", "location", "history"}` | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `400` with neither a question nor a species, `503` if ChromaDB is unreachable, `502` if Gemini fails |
+| `GET /health` | | `{"status": "ok", "chromadb": true, "chunks": 12528, "index": "index_..."}` (`index` in embedded mode); `chromadb: false` while ChromaDB is down or empty |
+| `POST /chat` | JSON `{"question", "species", "rag_keys", "location", "history"}` | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `400` with neither a question nor a species, `422` for a request bigger than a real chat (the `MAX_*` limits in `rag_config.py`, the same as api-service's), `503` if ChromaDB is unreachable, `502` if Gemini fails |
 
 What it does with each field:
 - **`question`**: the angler's question; `null` for the first answer after a photo, which asks whether the identified fish can be kept and its size limits, bag limits and seasons
@@ -321,15 +322,15 @@ Cloud Run keeps no disk between restarts, so a ChromaDB server can't hold the in
    Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run `dvc pull species` first (or `--extract-species`), so `species/mentions/` has answers matching the current chunks, or the index has no species tags (it warns).
 2. **Serve** it: run `rag-service` with `CHROMADB_PATH` (e.g. `/tmp/chromadb`) and `RAG_INDEX` (`latest`, or a pinned `index_<timestamp>` for anything users see). It logs the index it loaded, `/health` reports it, and it **refuses to start** if the index was built with another chromadb version or other embedding settings, instead of failing on the first question.
 
-Uses about 300 MB of memory. Without `CHROMADB_PATH` it uses the ChromaDB server as before (`docker compose up`).
+Uses about 350 MB of memory plus the index. Without `CHROMADB_PATH` it uses the ChromaDB server (`docker compose up`). On Cloud Run, `deploy.sh` sets these and pins `RAG_INDEX`; the image is `Dockerfile.rag-service` (only the server, without the pipeline image's gcsfuse mount and build tools).
 
-To try embedded mode locally with `outputs/index/` (no bucket, no ChromaDB server):
+To try embedded mode locally with `outputs/index/` (no bucket, no ChromaDB server), from the repo root, with the `rag-service` image `docker compose` builds:
 
 ```bash
-docker run --rm --entrypoint "" -u app -w /app -p 8005:8005 -v "$(pwd)/src/llm-rag:/app" -v "$(pwd)/../secrets:/secrets:ro" -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/llm-service-account.json -e GCP_PROJECT=ac215-poisson -e CHROMADB_PATH=/app/outputs/index llm-rag-cli uvicorn rag_service:app --host 0.0.0.0 --port 8005
+docker run --rm -p 8005:8005 -v "$(pwd)/src/llm-rag:/app" -v "$(pwd)/../secrets:/secrets:ro" -e GOOGLE_APPLICATION_CREDENTIALS=/secrets/llm-service-account.json -e GCP_PROJECT=ac215-poisson -e CHROMADB_PATH=/app/outputs/index rag-service
 ```
 
-Try it (with `docker compose up` running):
+Try it (with either running):
 
 ```bash
 curl -s localhost:8005/chat -H 'Content-Type: application/json' -d '{"question": null, "species": "dolphin", "rag_keys": ["dolphin"], "location": {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida", "catch_date": "2026-11-08"}}'
@@ -337,7 +338,7 @@ curl -s localhost:8005/chat -H 'Content-Type: application/json' -d '{"question":
 
 ## 2. Data Versioning with DVC
 
-`gs://rag-regulation-docs/docs/` always holds the latest download. DVC saves versions of it in `gs://rag-regulation-docs/dvc_store/`, and each version gets a Git tag, so you can get back the exact documents a given ChromaDB index was built from. Current version: `rag_docs_v3.0` (1,387 files).
+`gs://rag-regulation-docs/docs/` always holds the latest download. DVC saves versions of it in `gs://rag-regulation-docs/dvc_store/`, and each version gets a Git tag, so you can get back the exact documents a given ChromaDB index was built from. Current version: `rag_docs_v4` (1,395 files).
 
 ### Set up
 
@@ -362,9 +363,9 @@ Outside the container, from the repo root (use the next version number):
 
 ```bash
 git add src/llm-rag/docs.dvc src/llm-rag/.gitignore
-git commit -m "Track RAG documents v4 with DVC"
-git tag -a rag_docs_v4 -m "RAG documents v4: <what changed>"
-git push --atomic origin main rag_docs_v4
+git commit -m "Track RAG documents v5 with DVC"
+git tag -a rag_docs_v5 -m "RAG documents v5: <what changed>"
+git push --atomic origin main rag_docs_v5
 ```
 
 Only changed files are uploaded; DVC skips files `dvc_store` already has.
@@ -395,16 +396,23 @@ Outside the container, from the repo root (use the next version number, and name
 
 ```bash
 git add src/llm-rag/species.dvc src/llm-rag/.gitignore
-git commit -m "Track species list v1 with DVC"
-git tag -a species_v1 -m "Species list v1: <states>, extracted from rag_docs_v3.0"
-git push --atomic origin main species_v1
+git commit -m "Track species list v1.3 with DVC"
+git tag -a species_v1.3 -m "Species list v1.3: <what changed>, from rag_docs_v4"
+git push --atomic origin main species_v1.3
 ```
 
-To get an old version without touching the current one: `dvc get . species --rev species_v1 -o /tmp/species_v1`.
+Current version: `species_v1.2`. To get an old version without touching the current one: `dvc get . species --rev species_v1.1 -o /tmp/species_v1.1`. A new species list changes the classifier's classes: rebuild them in `src/zero-shot` (`--classes`) and publish a release and an index together, so their keys match.
 
 ## 3. Tests
 
-`tests/` covers the discovery agent, its tools and seed file, the review and apply steps, change detection in the regional download, the chat (`test_chat.py`: state and species filtering, location handling, citation renumbering, and the `rag_service.py` endpoints), and the embedded index (`test_rag_index.py`: publish and fetch with a stand-in bucket, querying a real in-process ChromaDB, refusing mismatched versions and unsafe archives). Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container:
+`tests/` covers:
+- the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download;
+- the chat (`test_chat.py`): state and species filtering, location handling, citation renumbering;
+- species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed;
+- the embedded index (`test_rag_index.py`): publish and fetch with a stand-in bucket, a real in-process ChromaDB, refusing mismatched versions and unsafe archives;
+- `rag_service.py`'s size limits (`test_rag_service.py`).
+
+Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container (or `docker compose run --rm --no-deps llm-rag-cli python -m pytest tests -q` from the repo root):
 
 ```bash
 pytest -q                          # offline tests; HTTP is faked, takes a few seconds

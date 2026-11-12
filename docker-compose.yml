@@ -41,8 +41,9 @@ services:
         image: poisson-api-service
         build: ./src/api-service
         container_name: poisson-api-service
-        # --reload: code edits in src/api-service apply without restarting
-        command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "9000", "--reload"]
+        # --reload: code edits in src/api-service apply without restarting. Requests are logged as
+        # JSON by api/monitoring.py, so uvicorn's access log is off
+        command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "9000", "--reload", "--no-access-log"]
         ports:
             - 9000:9000
         volumes:

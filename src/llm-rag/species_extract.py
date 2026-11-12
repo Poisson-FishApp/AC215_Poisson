@@ -9,8 +9,12 @@ tags on the chunks in ChromaDB. For each regional document chunked by `cli.py --
    of the chunks they were made from), so reruns skip documents whose chunks haven't changed
 Then every document's answers are combined into one CSV, one row per name, for review.
 
-Title 50 is skipped: most of its sections are about birds, marine mammals and endangered-species
-procedures, not species anglers catch.
+Title 50 is skipped for now, although title50download.py only downloads its fishery Parts (Chapter
+VI, Parts 600-699, plus Parts 32, 223, 224 and 300), so species-specific federal rules (e.g. Gulf red
+snapper in Part 622) get no species tags: they only come up through the unfiltered half of the
+search (SPECIES_FRACTION). Extracting them too is about 8,600 more chunks, much of it commercial
+rules (quotas, permits, gear) that tags would then prefer, and new federal species would change
+species.csv and with it the classifier's classes.
 
 Run from cli.py: `python cli.py --extract-species --states Georgia Texas`.
 """
@@ -254,7 +258,7 @@ def extract(client, model, output_folder, mentions_folder, mentions_csv, states=
     chunk_files = {}
     for path in glob.glob(os.path.join(output_folder, "chunks-*.jsonl")):
         doc_name = os.path.basename(path)[len("chunks-"):-len(".jsonl")]
-        if not is_title50(doc_name):
+        if not is_title50(doc_name):  # Title 50 is skipped for now (see the module docstring)
             chunk_files[doc_name] = path
     if not chunk_files:
         raise SystemExit(f"No regional chunk files in {output_folder}/; run --chunk first")
