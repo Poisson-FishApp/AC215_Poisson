@@ -4,8 +4,6 @@ Serves the single-class fish detector trained by [`fish-detection`](../fish-dete
 
 After a photo is uploaded, the frontend calls `/detect` (through `api-service`), previews the proposed crop, and asks the angler to confirm. If they do, the frontend crops client-side and sends the crop to whichever classifier the app is running; if not, or if this service is disabled, the full photo is classified. This service never classifies anything itself.
 
-Measured 2026-11: crops tend to *lower* BioCLIP's accuracy versus the full photo, so the crop is never applied silently. The angler always chooses, and the full photo is the default.
-
 ## Endpoints
 
 | Endpoint | Input | Output |
