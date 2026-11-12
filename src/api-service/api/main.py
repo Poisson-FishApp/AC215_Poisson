@@ -46,6 +46,10 @@ ALLOWED_ORIGINS = os.environ.get(
 CLASSIFIER = os.environ.get("CLASSIFIER", "zero-shot")
 ZERO_SHOT_DEPLOY_URL = os.environ.get("ZERO_SHOT_DEPLOY_URL", "http://zero-shot-deploy:8002")
 CNN_DEPLOY_URL = os.environ.get("CNN_DEPLOY_URL", "http://cnn-deploy:8001")
+# A photo takes a few seconds, but on Cloud Run the first one after idling waits for a new
+# zero-shot-deploy instance to download and load BioCLIP 2 (1.7 GB), which can take over a minute.
+# Cloud Run's request timeouts for api-service and zero-shot-deploy must be longer (deploy.sh)
+PREDICT_TIMEOUT = float(os.environ.get("PREDICT_TIMEOUT", "180"))
 
 # The fish detector behind /detect (src/detector-service), set in the root docker-compose.yml
 DETECTOR_URL = os.environ.get("DETECTOR_URL", "http://detector-service:8004")
@@ -148,7 +152,7 @@ def health():
     return {"status": "ok"}
 
 
-async def _forward_photo(service, url, file, params=None, timeout=60.0):
+async def _forward_photo(service, url, file, params=None, timeout=PREDICT_TIMEOUT):
     """Validate an uploaded photo and forward it to a model service, returning its JSON response."""
     if not (file.content_type or "").startswith("image/"):
         raise HTTPException(status_code=400, detail="Upload an image file")

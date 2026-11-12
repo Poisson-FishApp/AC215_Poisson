@@ -202,12 +202,13 @@ deploy_zero_shot_deploy() {
     # CPU only (no GPU quota): BioCLIP 2 takes a few seconds a photo on 4 vCPUs. Memory: the weights
     # (1.7 GB) are downloaded into /tmp, which Cloud Run keeps in memory, then loaded (~2 GB), so
     # ~4-5 GB in use. A few photos at a time per instance, since each uses all the CPUs.
-    # Scales to zero; the first photo after that waits ~1-2 min for the download and the model load.
+    # Scales to zero; the first photo after that waits ~1-2 min for the download and the model load,
+    # hence the 300 s request timeout (api-service waits up to PREDICT_TIMEOUT, 180 s).
     # Private: only api-service calls it.
     echo "Deploying zero-shot-deploy with $release"
     gcloud run deploy zero-shot-deploy --project "$PROJECT" --region "$REGION" --image "$image" \
         --service-account "$ZERO_SHOT_SA" --no-allow-unauthenticated \
-        --memory 8Gi --cpu 4 --cpu-boost --concurrency 4 --timeout 120 \
+        --memory 8Gi --cpu 4 --cpu-boost --concurrency 4 --timeout 300 \
         --min-instances 0 --max-instances 2 \
         --set-env-vars "GCP_PROJECT=$PROJECT,GCS_BUCKET=$IMAGE_BUCKET,MODEL_RELEASE=$release"
 
@@ -272,10 +273,11 @@ deploy_api_service() {
     image="$REGISTRY/api-service:$(tag_for src/api-service)"
     build src/api-service "$image"
 
+    # Timeout 300 s: longer than a photo's wait for a cold zero-shot-deploy (PREDICT_TIMEOUT, 180 s)
     echo "Deploying api-service"
     gcloud run deploy api-service --project "$PROJECT" --region "$REGION" --image "$image" \
         --service-account "$API_SA" --allow-unauthenticated \
-        --memory 512Mi --cpu 1 --concurrency 40 --timeout 120 \
+        --memory 512Mi --cpu 1 --concurrency 40 --timeout 300 \
         --min-instances 0 --max-instances 3 \
         --set-env-vars "^@^$env"
 

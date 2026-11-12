@@ -29,7 +29,7 @@ The request and response models are in `api/main.py`.
 **`/predict`:**
 - With the zero-shot identifier, `jurisdiction` is sent along so the species found there are favoured. `species` is the class key (e.g. `dolphin`); `confirmed: false` (below the 0.7 cutoff, or no fish) means the app shows `top_k` as guesses; `rag_keys` are the species tags `rag-service` prefers, empty for species no regulation covers.
 - The CNN (`CLASSIFIER=cnn`, kept for now) ignores the location and returns only `species` and `confidence`.
-- Errors: `400` if the upload isn't a non-empty image, or the identifier can't decode it or doesn't know the jurisdiction (with its message); `503` "The fish identifier is not available right now" if it isn't reachable (e.g. still loading); `502` for any other error.
+- Errors: `400` if the upload isn't a non-empty image, or the identifier can't decode it or doesn't know the jurisdiction (with its message); `503` "The fish identifier is not available right now" if it isn't reachable, or doesn't answer within `PREDICT_TIMEOUT` (180 s: on Cloud Run the first photo after idling waits for a new instance to load BioCLIP 2); `502` for any other error.
 
 **`/chat`:**
 - `message: null` asks for the first answer after a photo (the species' regulations) and needs a `species`. The rest is forwarded to `rag-service` as is (`message` as `question`); how it uses each field is in [its README](../llm-rag/README.md#chat-server-the-apps-chat).
@@ -78,6 +78,7 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 | `ZERO_SHOT_DEPLOY_URL`, `CNN_DEPLOY_URL`, `DETECTOR_URL`, `LOCATION_SERVICE_URL`, `RAG_SERVICE_URL` | `http://<service>:<port>` (docker compose) | The services it calls. On Cloud Run, `deploy.sh` sets them to the services' `https://` URLs |
 | `ALLOWED_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080` | Browser origins allowed to call the API (CORS). On a VM, set it in the root `.env`; on Cloud Run, `deploy.sh frontend` sets it to the frontend's addresses |
 | `CHAT_RATE_LIMIT` | `10` | Questions per client per minute |
+| `PREDICT_TIMEOUT` | `180` | Seconds `/predict` waits for the identifier (a cold start on Cloud Run can take over a minute); Cloud Run's request timeout is 300 s. `/detect` waits 30 s, then skips the crop step |
 | `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
 | `GCP_PROJECT` | | On Cloud Run: groups each log entry with Cloud Run's log of the request |
 
