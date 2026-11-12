@@ -175,16 +175,17 @@ services:
             MODEL_RELEASE: ${ZERO_SHOT_RELEASE:-latest}
 
     rag-service:
-        # The regulation chat: api-service's /chat forwards here. Same image as llm-rag-cli, running
-        # rag_service.py instead of the pipeline shell (no gcsfuse mount, so not privileged). Answers
-        # from the ChromaDB index built by `python cli.py --pipeline` in llm-rag-cli. Downloads the
-        # species lists from gs://rag-regulation-docs/species/ at startup unless src/llm-rag/species/
-        # has them. Needs llm-service-account.json in ../secrets (Vertex AI + the bucket)
-        image: llm-rag-cli
-        build: ./src/llm-rag
+        # The regulation chat: api-service's /chat forwards here. The same server-only image Cloud
+        # Run runs (src/llm-rag/Dockerfile.rag-service, deploy.sh), but with the code mounted and the
+        # ChromaDB server below instead of the embedded index. Answers from the index built by
+        # `python cli.py --pipeline` in llm-rag-cli. Downloads the species lists from
+        # gs://rag-regulation-docs/species/ at startup unless src/llm-rag/species/ has them.
+        # Needs llm-service-account.json in ../secrets (Vertex AI + the bucket)
+        image: rag-service
+        build:
+            context: ./src/llm-rag
+            dockerfile: Dockerfile.rag-service
         container_name: poisson-rag-service
-        user: app
-        entrypoint: []
         # --reload: edits to src/llm-rag/*.py (rag_config.py included) apply without restarting
         command: ["uvicorn", "rag_service:app", "--host", "0.0.0.0", "--port", "8005", "--reload"]
         working_dir: /app

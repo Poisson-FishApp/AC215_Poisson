@@ -289,7 +289,7 @@ Example runs are in `logs/`: `pipeline_run.log` (a full `--pipeline` run) and `r
 
 ### Chat server (the app's /chat)
 
-`rag_service.py` serves `answer()` over HTTP for the app. The root `docker-compose.yml` starts it as `rag-service` on port 8005 with `docker compose up` (same image as `llm-rag-cli`, without the gcsfuse mount), and `api-service`'s `/chat` forwards to it. It answers from the ChromaDB index built by `python cli.py --pipeline`, so build that first.
+`rag_service.py` serves `answer()` over HTTP for the app. The root `docker-compose.yml` starts it as `rag-service` on port 8005 with `docker compose up` (the server-only image from `Dockerfile.rag-service` that Cloud Run also runs, with this folder mounted so edits reload), and `api-service`'s `/chat` forwards to it. It answers from the ChromaDB index built by `python cli.py --pipeline`, so build that first.
 
 | Endpoint | Request | Response |
 |---|---|---|

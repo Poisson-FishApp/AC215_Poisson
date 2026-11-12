@@ -15,6 +15,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [Running the data pipelines](#running-the-data-pipelines)
 - [End-to-end pipeline](#end-to-end-pipeline)
 - [Running on a GCP VM](#running-on-a-gcp-vm)
+- [Deploying to Cloud Run](#deploying-to-cloud-run)
 - [Configuration](#configuration)
 - [Data and versioning](#data-and-versioning)
 - [Components](#components)
@@ -222,6 +223,25 @@ ALLOWED_ORIGINS=http://<VM external IP>:8080
 ```
 
 Ports 8080 and 9000 must be open in the VM's firewall. The same `-f ... -f ...` prefix works for `run` (pipelines) and for the end-to-end pipeline.
+
+## Deploying to Cloud Run
+
+`deploy.sh` deploys the services to Cloud Run in `us-central1`, the buckets' region. Images are built by Cloud Build from the uploaded source and stored in Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`). Run it from the repo root with `gcloud` logged in:
+
+```bash
+./deploy.sh setup          # once: APIs, the Artifact Registry repository, service accounts and roles
+./deploy.sh rag-service    # build and deploy the regulation chat
+```
+
+| Service | Image | Settings |
+|---------|-------|----------|
+| `rag-service` | `src/llm-rag/Dockerfile.rag-service`: only the chat server, without the pipeline image's gcsfuse mount | 1 CPU, 1 GiB, private. Runs as the `rag-service` service account (Vertex AI, read-only on `gs://rag-regulation-docs`). At startup it downloads the species lists and the pinned index (`RAG_INDEX`, see [Data and versioning](#data-and-versioning)) into `/tmp`, in about 15–40 s |
+
+The index is pinned in `deploy.sh`, so publishing a new one with `cli.py --publish-index` changes nothing until it's deployed on purpose (`RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`). The services are private; check one with an identity token:
+
+```bash
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" <service URL>/health
+```
 
 ## Configuration
 

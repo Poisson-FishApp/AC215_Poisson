@@ -1,0 +1,32 @@
+# rag-service for Cloud Run: only the chat server, from the same code and lockfile as the pipeline
+# image (Dockerfile). No gcsfuse mount, root entrypoint or build tools, which Cloud Run doesn't need
+# (or allow); the index comes from the bucket at startup instead (CHROMADB_PATH, see rag_service.py).
+# Built by deploy.sh with Cloud Build (cloudbuild.rag-service.yaml); locally:
+#   docker build -f Dockerfile.rag-service -t rag-service .
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1
+ENV LANG=C.UTF-8
+ENV UV_LINK_MODE=copy
+ENV UV_PROJECT_ENVIRONMENT=/.venv
+ENV PATH="/.venv/bin:$PATH"
+
+# Install uv and create a user so we don't run the app as root
+RUN set -ex; \
+    pip install --no-cache-dir uv && \
+    useradd -ms /bin/bash app -d /home/app -u 1000 && \
+    mkdir -p /app /.venv && \
+    chown app:app /app /.venv
+
+USER app
+WORKDIR /app
+
+# Dependencies first for layer caching; no dev tools (pytest)
+COPY --chown=app:app pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-cache
+
+COPY --chown=app:app . ./
+
+# Cloud Run sets PORT (8080); docker compose's rag-service uses 8005
+EXPOSE 8005
+CMD ["sh", "-c", "exec uvicorn rag_service:app --host 0.0.0.0 --port ${PORT:-8005}"]

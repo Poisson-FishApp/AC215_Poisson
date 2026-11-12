@@ -1,0 +1,15 @@
+# What `gcloud builds submit` leaves out of the upload (it doesn't read .dockerignore).
+# Same as .dockerignore: data and outputs come from the bucket at runtime.
+.gcloudignore
+.git
+docs
+docker-volumes
+outputs
+species
+regs_data_input/title50
+regs_data_input/regional_regulations
+.dvc/cache
+.dvc/tmp
+.venv
+__pycache__
+.pytest_cache
