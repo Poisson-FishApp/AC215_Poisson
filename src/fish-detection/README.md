@@ -94,6 +94,31 @@ Where results go:
 The two runs below predate W&B logging in `train.py`; `wandb_backfill.py`
 recreated them in W&B from their GCS metrics and console log.
 
+## Vertex AI pipeline
+
+`vertex_pipeline.py` runs the whole workflow above as one managed DAG on
+Vertex AI Pipelines — FishNet prep → iNaturalist pseudo-labeling → training →
+evaluation — with the growing YOLO dataset passed between steps as artifacts in
+`gs://poisson-app/vertex-pipelines/`. The FishNet step fetches frames straight
+from the dataset's public zip with HTTP range requests, so no raw data has to be
+staged anywhere first.
+
+```sh
+# once: the image every step runs in (ultralytics base + this folder's scripts)
+gcloud builds submit . --tag us-central1-docker.pkg.dev/ac215-poisson/poisson/fish-detection-pipeline:latest \
+    --project ac215-poisson --region us-central1
+
+uv run --group vertex python vertex_pipeline.py --submit --smoke   # small CPU proof run (~400 frames, 1 epoch)
+ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish  # real training
+```
+
+Runs appear under Vertex AI → Pipelines (us-central1) with per-step logs,
+artifacts and the eval metrics (mAP50, precision, recall). The train step logs
+to the same W&B project as everywhere else when the `wandb-api-key` secret
+exists in Secret Manager, and `--publish` uploads the weights to
+`gs://poisson-app/models/fish-detector/run_<ts>/` exactly like a manual run —
+inert until `DETECTOR_MODEL` points at them.
+
 ## Serving
 
 `detector-service` (port 8004) is on by default and serves

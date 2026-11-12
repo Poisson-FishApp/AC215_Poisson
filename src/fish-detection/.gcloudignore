@@ -1,0 +1,9 @@
+# Cloud Build uploads this folder to build the pipeline image; keep it to the code
+.venv/
+__pycache__/
+data/
+runs/
+wandb/
+*.pt
+*.onnx
+uv.lock

@@ -18,3 +18,11 @@ dependencies = [
     # pseudo_label.py also needs CLIP for YOLO-World text prompts; ultralytics
     # auto-installs its own build (github.com/ultralytics/CLIP) on first use
 ]
+
+[dependency-groups]
+# Compiling and submitting the Vertex AI pipeline (vertex_pipeline.py); the
+# components themselves run in the pipeline image (Dockerfile), not this venv
+vertex = [
+    "kfp>=2.9,<3",
+    "google-cloud-aiplatform>=1.70",
+]
