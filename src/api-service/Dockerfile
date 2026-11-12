@@ -31,5 +31,5 @@ COPY --chown=app:app . ./
 
 EXPOSE 9000
 
-# Serve the API on port 9000
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "9000"]
+# Serve the API on port 9000, or on the port Cloud Run sets in PORT (8080)
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-9000}"]

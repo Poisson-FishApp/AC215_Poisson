@@ -14,6 +14,9 @@ Endpoints:
   (the /locate endpoints forward to the location-service)
 
 Response shapes are the ones the frontend expects (see src/frontend/api.js).
+
+On Cloud Run the services are private, so every forwarded request carries an ID token
+(service_auth.py); in docker compose they're reached over plain http:// without one.
 """
 import os
 from typing import Any, Literal
@@ -22,6 +25,8 @@ import httpx
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+from api.service_auth import auth_headers
 
 # Browser origins allowed to call the API (the frontend's address), comma-separated
 ALLOWED_ORIGINS = os.environ.get(
@@ -139,7 +144,7 @@ async def _forward_photo(url, file, params=None, timeout=60.0):
 
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, params=params,
+            response = await client.post(url, params=params, headers=auth_headers(url),
                                          files={"file": (file.filename, image, file.content_type)})
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
@@ -199,7 +204,8 @@ async def chat(request: ChatRequest):
     }
     try:
         async with httpx.AsyncClient(timeout=RAG_TIMEOUT) as client:
-            response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload)
+            response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload,
+                                         headers=auth_headers(RAG_SERVICE_URL))
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="The regulations assistant is not available right now")
     if response.status_code in (400, 422):
@@ -214,11 +220,12 @@ async def chat(request: ChatRequest):
 # Location: forwarded to location-service, whose answers (LocationContext) pass through unchanged
 async def location_service(method: str, path: str, **kwargs) -> Any:
     try:
+        headers = auth_headers(LOCATION_SERVICE_URL)
         async with httpx.AsyncClient(timeout=15.0) as client:
             if method == "GET":
-                response = await client.get(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+                response = await client.get(f"{LOCATION_SERVICE_URL}{path}", headers=headers, **kwargs)
             else:
-                response = await client.post(f"{LOCATION_SERVICE_URL}{path}", **kwargs)
+                response = await client.post(f"{LOCATION_SERVICE_URL}{path}", headers=headers, **kwargs)
     except httpx.HTTPError:
         raise HTTPException(status_code=503, detail="The location service is not available right now")
     if response.status_code in (400, 422):

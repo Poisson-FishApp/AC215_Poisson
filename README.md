@@ -231,11 +231,15 @@ Ports 8080 and 9000 must be open in the VM's firewall. The same `-f ... -f ...` 
 ```bash
 ./deploy.sh setup          # once: APIs, the Artifact Registry repository, service accounts and roles
 ./deploy.sh rag-service    # build and deploy the regulation chat
+./deploy.sh api-service    # build and deploy the API, pointed at the services already deployed
 ```
+
+Deploy the services api-service calls first, then api-service (rerun it after deploying another one: it looks up their URLs at deploy time).
 
 | Service | Image | Settings |
 |---------|-------|----------|
 | `rag-service` | `src/llm-rag/Dockerfile.rag-service`: only the chat server, without the pipeline image's gcsfuse mount | 1 CPU, 1 GiB, private. Runs as the `rag-service` service account (Vertex AI, read-only on `gs://rag-regulation-docs`). At startup it downloads the species lists and the pinned index (`RAG_INDEX`, see [Data and versioning](#data-and-versioning)) into `/tmp`, in about 15–40 s |
+| `api-service` | `src/api-service/Dockerfile` | 1 CPU, 512 MiB, public (the browser calls it). Runs as the `api-service` service account, which `deploy.sh` lets invoke each deployed service; every forwarded request carries an ID token for it (`api/service_auth.py`). `ALLOWED_ORIGINS` (the frontend's URL) is set from the environment variable of the same name |
 
 The index is pinned in `deploy.sh`, so publishing a new one with `cli.py --publish-index` changes nothing until it's deployed on purpose (`RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`). The services are private; check one with an identity token:
 

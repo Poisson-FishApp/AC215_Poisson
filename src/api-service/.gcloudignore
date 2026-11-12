@@ -1,0 +1,6 @@
+# What `gcloud builds submit` leaves out of the upload (it doesn't read .dockerignore)
+.gcloudignore
+__pycache__
+*.pyc
+.venv
+.pytest_cache

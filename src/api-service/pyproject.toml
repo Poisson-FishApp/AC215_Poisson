@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
-    "httpx>=0.28.0",              # /predict forwards the photo to cnn-deploy
+    "google-auth[requests]>=2.38.0",  # ID tokens for the private Cloud Run services (service_auth.py)
+    "httpx>=0.28.0",              # forwards requests to the model, location and chat services
     "python-multipart>=0.0.20",   # needed by FastAPI for file uploads
     "uvicorn[standard]>=0.34.0",
 ]
