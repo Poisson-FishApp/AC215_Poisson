@@ -1,7 +1,0 @@
-# Cloud Build: build Dockerfile.rag-service and push it to Artifact Registry (deploy.sh runs this).
-# `gcloud builds submit --tag` only builds a file named Dockerfile, hence this config.
-steps:
-  - name: gcr.io/cloud-builders/docker
-    args: ["build", "-f", "Dockerfile.rag-service", "-t", "${_IMAGE}", "."]
-images:
-  - "${_IMAGE}"

@@ -1,0 +1,3 @@
+# What `gcloud builds submit` leaves out of the upload
+.gcloudignore
+node_modules

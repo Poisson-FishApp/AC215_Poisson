@@ -229,17 +229,25 @@ Ports 8080 and 9000 must be open in the VM's firewall. The same `-f ... -f ...` 
 `deploy.sh` deploys the services to Cloud Run in `us-central1`, the buckets' region. Images are built by Cloud Build from the uploaded source and stored in Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`). Run it from the repo root with `gcloud` logged in:
 
 ```bash
-./deploy.sh setup          # once: APIs, the Artifact Registry repository, service accounts and roles
-./deploy.sh rag-service    # build and deploy the regulation chat
-./deploy.sh api-service    # build and deploy the API, pointed at the services already deployed
+./deploy.sh setup             # once: APIs, the Artifact Registry repository, service accounts and roles
+./deploy.sh rag-service       # build and deploy the regulation chat
+./deploy.sh location-service  # build and deploy the location lookup
+./deploy.sh zero-shot-deploy  # build and deploy the fish identifier (CPU only)
+./deploy.sh detector-service  # build and deploy the auto-crop detector
+./deploy.sh api-service       # build and deploy the API, pointed at the services already deployed
+./deploy.sh frontend          # build and deploy the web app, pointed at the API
 ```
 
-Deploy the services api-service calls first, then api-service (rerun it after deploying another one: it looks up their URLs at deploy time).
+Deploy the services api-service calls first, then api-service, then the frontend. Rerun api-service after deploying another service it calls: it looks up their URLs at deploy time. The frontend's URL (printed at the end) is the app.
 
 | Service | Image | Settings |
 |---------|-------|----------|
-| `rag-service` | `src/llm-rag/Dockerfile.rag-service`: only the chat server, without the pipeline image's gcsfuse mount | 1 CPU, 1 GiB, private. Runs as the `rag-service` service account (Vertex AI, read-only on `gs://rag-regulation-docs`). At startup it downloads the species lists and the pinned index (`RAG_INDEX`, see [Data and versioning](#data-and-versioning)) into `/tmp`, in about 15–40 s |
-| `api-service` | `src/api-service/Dockerfile` | 1 CPU, 512 MiB, public (the browser calls it). Runs as the `api-service` service account, which `deploy.sh` lets invoke each deployed service; every forwarded request carries an ID token for it (`api/service_auth.py`). `ALLOWED_ORIGINS` (the frontend's URL) is set from the environment variable of the same name |
+| `rag-service` | `src/llm-rag/Dockerfile.rag-service`: only the chat server, without the pipeline image's gcsfuse mount (images from a Dockerfile with another name are built with `cloudbuild.dockerfile.yaml`) | 1 CPU, 1 GiB, private. Runs as the `rag-service` service account (Vertex AI, read-only on `gs://rag-regulation-docs`). At startup it downloads the species lists and the pinned index (`RAG_INDEX`, see [Data and versioning](#data-and-versioning)) into `/tmp`, in about 15–40 s |
+| `api-service` | `src/api-service/Dockerfile` | 1 CPU, 512 MiB, public (the browser calls it). Runs as the `api-service` service account, which `deploy.sh` lets invoke each deployed service; every forwarded request carries an ID token for it (`api/service_auth.py`). `ALLOWED_ORIGINS` is the deployed frontend's addresses |
+| `location-service` | `src/location-service/Dockerfile` | 1 CPU, 512 MiB, private. Runs as the `location-service` service account (read-only on `gs://poisson-app`). Downloads `jurisdictions.geojson` from the zero-shot release at startup; `deploy.sh` pins the newest release (or `ZERO_SHOT_RELEASE`), so it matches the classifier's |
+| `zero-shot-deploy` | `src/zero-shot-deploy/Dockerfile.cpu`: PyTorch's CPU builds instead of the CUDA ones (1.6 GB instead of 18 GB); everything else from `uv.lock` | 4 CPU, 8 GiB, private. Runs as the `zero-shot-deploy` service account (read-only on `gs://poisson-app`). Downloads the pinned release (the same as location-service's) and the BioCLIP 2 weights at startup; about 2 s a photo |
+| `detector-service` | `src/detector-service/Dockerfile` | 1 CPU, 1 GiB, private. Runs as the `detector-service` service account (read-only on `gs://poisson-app`). Downloads the ONNX detector (`DETECTOR_MODEL`) at startup |
+| `frontend` | `src/frontend/Dockerfile` | 1 CPU, 256 MiB, public. `serve.sh` writes api-service's URL into `config.js` at startup; `deploy.sh frontend` then adds the frontend's addresses to api-service's `ALLOWED_ORIGINS` |
 
 The index is pinned in `deploy.sh`, so publishing a new one with `cli.py --publish-index` changes nothing until it's deployed on purpose (`RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`). The services are private; check one with an identity token:
 

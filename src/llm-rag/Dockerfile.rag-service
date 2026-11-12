@@ -1,7 +1,7 @@
 # rag-service for Cloud Run: only the chat server, from the same code and lockfile as the pipeline
 # image (Dockerfile). No gcsfuse mount, root entrypoint or build tools, which Cloud Run doesn't need
 # (or allow); the index comes from the bucket at startup instead (CHROMADB_PATH, see rag_service.py).
-# Built by deploy.sh with Cloud Build (cloudbuild.rag-service.yaml); locally:
+# Built by deploy.sh with Cloud Build (the root cloudbuild.dockerfile.yaml); locally:
 #   docker build -f Dockerfile.rag-service -t rag-service .
 FROM python:3.12-slim-bookworm
 

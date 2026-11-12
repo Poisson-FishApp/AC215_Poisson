@@ -13,3 +13,5 @@ WORKDIR /app
 COPY . /app
 
 ENTRYPOINT ["/bin/bash"]
+# Cloud Run: serve on PORT, with the API's URL from API_BASE_URL (docker compose replaces this command)
+CMD ["/app/serve.sh"]

@@ -8,10 +8,12 @@
 // the functions then return built-in placeholder responses instead.
 
 const USE_PLACEHOLDERS = false;
-// src/api-service, on port 9000 of the host this page was opened from, so the
-// same page works at http://localhost:8080 and on a GCP VM (http://<VM IP>:8080).
-// The API must allow that origin (ALLOWED_ORIGINS in docker-compose.yml).
-const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || 'localhost'}:9000`;
+// src/api-service: the URL in config.js (Cloud Run, where each service has its own address), or
+// port 9000 of the host this page was opened from, so the same page works at http://localhost:8080
+// and on a GCP VM (http://<VM IP>:8080). The API must allow this page's origin (ALLOWED_ORIGINS).
+const API_BASE_URL = (window.POISSON_API_URL ||
+    `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || 'localhost'}:9000`
+).replace(/\/$/, '');
 
 // Earlier messages sent with each question; the API refuses more than 20, and the LLM only uses the last 6
 const CHAT_HISTORY_TURNS = 20;

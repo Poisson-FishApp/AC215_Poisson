@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Deploy Poisson's services to Cloud Run, in the buckets' region (us-central1).
 #
-#   ./deploy.sh setup          one time: APIs, the Artifact Registry repository, service accounts and roles
-#   ./deploy.sh rag-service    build the image with Cloud Build, then deploy it
-#   ./deploy.sh api-service    the same; it calls whichever services are already deployed
+#   ./deploy.sh setup             one time: APIs, the Artifact Registry repository, service accounts and roles
+#   ./deploy.sh rag-service       build the image with Cloud Build, then deploy it
+#   ./deploy.sh location-service  the same
+#   ./deploy.sh zero-shot-deploy  the same (CPU only: Dockerfile.cpu)
+#   ./deploy.sh detector-service  the same
+#   ./deploy.sh api-service       the same; it calls whichever services are already deployed
+#   ./deploy.sh frontend          the same, pointed at api-service (which then allows its origin)
+#
+# Order: the services api-service calls, then api-service, then the frontend. Rerun api-service
+# after deploying another service it calls: it looks their URLs up at deploy time.
 #
 # Needs gcloud, logged in (`gcloud auth login`) as someone who can manage the project; run from the
 # repo root (Git Bash, Cloud Shell, a VM). Images are built by Cloud Build from the uploaded source,
@@ -22,10 +29,22 @@ RAG_BUCKET=${RAG_BUCKET:-rag-regulation-docs}
 RAG_INDEX=${RAG_INDEX:-index_20261111T234004Z}
 RAG_SA="rag-service@$PROJECT.iam.gserviceaccount.com"
 
-# api-service: public (the browser calls it); it calls the private services with ID tokens. The
-# browser origins allowed to call it: the frontend's URL once it's deployed (comma-separated)
+# The zero-shot release (gs://poisson-app/models/zero-shot/release_<timestamp>/): location-service
+# reads its jurisdictions.geojson, zero-shot-deploy its classes. Empty: the newest one at deploy
+# time, pinned, so both use the same release until they're redeployed
+IMAGE_BUCKET=${IMAGE_BUCKET:-poisson-app}
+ZERO_SHOT_RELEASE=${ZERO_SHOT_RELEASE:-}
+LOCATION_SA="location-service@$PROJECT.iam.gserviceaccount.com"
+ZERO_SHOT_SA="zero-shot-deploy@$PROJECT.iam.gserviceaccount.com"
+
+# detector-service: DETECTOR_MODEL, the ONNX detector in the bucket; empty: detector_service.py's default
+DETECTOR_MODEL=${DETECTOR_MODEL:-}
+DETECTOR_SA="detector-service@$PROJECT.iam.gserviceaccount.com"
+
+# api-service: public (the browser calls it); it calls the private services with ID tokens.
+# ALLOWED_ORIGINS, the browser origins allowed to call it: default the deployed frontend's URLs
 API_SA="api-service@$PROJECT.iam.gserviceaccount.com"
-ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080}
+ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
 
 cd "$(dirname "$0")"
 
@@ -45,6 +64,18 @@ service_account() {  # name, description: create it if it doesn't exist
     fi
 }
 
+retry() {  # run a command, retrying for up to a minute
+    # A new service account takes a few seconds to be known everywhere: granting it a role right
+    # away can fail with "does not exist"
+    local attempt
+    for attempt in 1 2 3 4 5 6; do
+        if "$@"; then return 0; fi
+        echo "Retrying in 10 s ..." >&2
+        sleep 10
+    done
+    "$@"
+}
+
 setup() {
     gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
         aiplatform.googleapis.com --project "$PROJECT"
@@ -56,14 +87,29 @@ setup() {
 
     # rag-service: Gemini (Vertex AI), and read-only access to its bucket (index and species lists)
     service_account rag-service "Poisson rag-service (Cloud Run)"
-    gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RAG_SA" \
+    retry gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RAG_SA" \
         --role roles/aiplatform.user --condition None >/dev/null
-    gcloud storage buckets add-iam-policy-binding "gs://$RAG_BUCKET" --member "serviceAccount:$RAG_SA" \
+    retry gcloud storage buckets add-iam-policy-binding "gs://$RAG_BUCKET" --member "serviceAccount:$RAG_SA" \
+        --role roles/storage.objectViewer >/dev/null
+
+    # location-service: read-only access to the zero-shot releases (jurisdictions.geojson)
+    service_account location-service "Poisson location-service (Cloud Run)"
+    retry gcloud storage buckets add-iam-policy-binding "gs://$IMAGE_BUCKET" --member "serviceAccount:$LOCATION_SA" \
+        --role roles/storage.objectViewer >/dev/null
+
+    # zero-shot-deploy: read-only access to the releases and the BioCLIP 2 weights
+    service_account zero-shot-deploy "Poisson zero-shot-deploy (Cloud Run)"
+    retry gcloud storage buckets add-iam-policy-binding "gs://$IMAGE_BUCKET" --member "serviceAccount:$ZERO_SHOT_SA" \
+        --role roles/storage.objectViewer >/dev/null
+
+    # detector-service: read-only access to the ONNX detector
+    service_account detector-service "Poisson detector-service (Cloud Run)"
+    retry gcloud storage buckets add-iam-policy-binding "gs://$IMAGE_BUCKET" --member "serviceAccount:$DETECTOR_SA" \
         --role roles/storage.objectViewer >/dev/null
 
     # api-service: no roles of its own; `./deploy.sh api-service` lets it invoke each deployed service
     service_account api-service "Poisson api-service (Cloud Run)"
-    echo "Setup done: $REGISTRY, $RAG_SA, $API_SA"
+    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA"
 }
 
 service_url() {  # a deployed service's URL, or nothing if it isn't deployed
@@ -71,12 +117,40 @@ service_url() {  # a deployed service's URL, or nothing if it isn't deployed
         --format 'value(status.url)' 2>/dev/null || true
 }
 
+service_origins() {
+    # Both addresses Cloud Run answers a service on, comma-separated: the URL it reports, and
+    # https://<service>-<project number>.<region>.run.app (or the hashed form, whichever it isn't)
+    local url number
+    url=$(service_url "$1")
+    [ -n "$url" ] || return 0
+    number=$(gcloud projects describe "$PROJECT" --format 'value(projectNumber)')
+    local other="https://$1-$number.$REGION.run.app"
+    if [ "$url" = "$other" ]; then echo "$url"; else echo "$url,$other"; fi
+}
+
+zero_shot_release() {  # ZERO_SHOT_RELEASE, or the newest complete release (it has release.json)
+    if [ -n "$ZERO_SHOT_RELEASE" ]; then
+        echo "$ZERO_SHOT_RELEASE"
+        return
+    fi
+    gcloud storage ls "gs://$IMAGE_BUCKET/models/zero-shot/release_*/release.json" --project "$PROJECT" \
+        | sed -n 's#.*/\(release_[0-9]*\)/release\.json$#\1#p' | sort -t_ -k2 -n | tail -1
+}
+
+build() {  # folder, image[, dockerfile]: build the folder with Cloud Build and push the image
+    echo "Building $2"
+    if [ -z "${3:-}" ]; then
+        gcloud builds submit "$1" --project "$PROJECT" --tag "$2" --timeout 30m
+    else
+        gcloud builds submit "$1" --project "$PROJECT" --timeout 30m \
+            --config cloudbuild.dockerfile.yaml --substitutions "_IMAGE=$2,_DOCKERFILE=$3"
+    fi
+}
+
 deploy_rag_service() {
     local image
     image="$REGISTRY/rag-service:$(tag_for src/llm-rag)"
-    echo "Building $image"
-    gcloud builds submit src/llm-rag --project "$PROJECT" \
-        --config src/llm-rag/cloudbuild.rag-service.yaml --substitutions "_IMAGE=$image"
+    build src/llm-rag "$image" Dockerfile.rag-service
 
     # Memory: the server (~300 MB) plus the index, which Cloud Run keeps in memory (/tmp, ~150 MB).
     # Private (--no-allow-unauthenticated): only api-service, with an ID token, and project members.
@@ -89,18 +163,94 @@ deploy_rag_service() {
         --set-env-vars "GCP_PROJECT=$PROJECT,GCS_BUCKET_NAME=$RAG_BUCKET,CHROMADB_PATH=/tmp/rag-index,RAG_INDEX=$RAG_INDEX"
 
     local url
-    url=$(gcloud run services describe rag-service --project "$PROJECT" --region "$REGION" --format 'value(status.url)')
+    url=$(service_url rag-service)
     echo
     echo "rag-service: $url"
     echo "Check it:  curl -H \"Authorization: Bearer \$(gcloud auth print-identity-token)\" $url/health"
 }
 
+deploy_location_service() {
+    local release image url
+    release=$(zero_shot_release)
+    [ -n "$release" ] || { echo "No zero-shot release in gs://$IMAGE_BUCKET/models/zero-shot/" >&2; exit 1; }
+    image="$REGISTRY/location-service:$(tag_for src/location-service)"
+    build src/location-service "$image"
+
+    # Small: boundary lookups on ~10 MB of GeoJSON, downloaded at startup into /tmp (memory).
+    # Private: only api-service calls it.
+    echo "Deploying location-service with $release"
+    gcloud run deploy location-service --project "$PROJECT" --region "$REGION" --image "$image" \
+        --service-account "$LOCATION_SA" --no-allow-unauthenticated \
+        --memory 512Mi --cpu 1 --cpu-boost --concurrency 40 --timeout 60 \
+        --min-instances 0 --max-instances 3 \
+        --set-env-vars "GCP_PROJECT=$PROJECT,GCS_BUCKET=$IMAGE_BUCKET,MODEL_RELEASE=$release"
+
+    url=$(service_url location-service)
+    echo
+    echo "location-service: $url"
+    echo "Check it:  curl -H \"Authorization: Bearer \$(gcloud auth print-identity-token)\" $url/health"
+    echo "Then rerun ./deploy.sh api-service so api-service calls it"
+}
+
+deploy_zero_shot_deploy() {
+    local release image url
+    release=$(zero_shot_release)
+    [ -n "$release" ] || { echo "No zero-shot release in gs://$IMAGE_BUCKET/models/zero-shot/" >&2; exit 1; }
+    image="$REGISTRY/zero-shot-deploy:$(tag_for src/zero-shot-deploy)"
+    build src/zero-shot-deploy "$image" Dockerfile.cpu
+
+    # CPU only (no GPU quota): BioCLIP 2 takes a few seconds a photo on 4 vCPUs. Memory: the weights
+    # (1.7 GB) are downloaded into /tmp, which Cloud Run keeps in memory, then loaded (~2 GB), so
+    # ~4-5 GB in use. A few photos at a time per instance, since each uses all the CPUs.
+    # Scales to zero; the first photo after that waits ~1-2 min for the download and the model load.
+    # Private: only api-service calls it.
+    echo "Deploying zero-shot-deploy with $release"
+    gcloud run deploy zero-shot-deploy --project "$PROJECT" --region "$REGION" --image "$image" \
+        --service-account "$ZERO_SHOT_SA" --no-allow-unauthenticated \
+        --memory 8Gi --cpu 4 --cpu-boost --concurrency 4 --timeout 120 \
+        --min-instances 0 --max-instances 2 \
+        --set-env-vars "GCP_PROJECT=$PROJECT,GCS_BUCKET=$IMAGE_BUCKET,MODEL_RELEASE=$release"
+
+    url=$(service_url zero-shot-deploy)
+    echo
+    echo "zero-shot-deploy: $url"
+    echo "Check it:  curl -H \"Authorization: Bearer \$(gcloud auth print-identity-token)\" $url/health"
+    echo "Then rerun ./deploy.sh api-service so api-service calls it"
+}
+
+deploy_detector_service() {
+    local image url env
+    image="$REGISTRY/detector-service:$(tag_for src/detector-service)"
+    build src/detector-service "$image"
+
+    # Small: a ~10 MB ONNX model on onnxruntime (CPU). Private: only api-service calls it
+    env="GCP_PROJECT=$PROJECT,GCS_BUCKET=$IMAGE_BUCKET"
+    if [ -n "$DETECTOR_MODEL" ]; then env="$env,DETECTOR_MODEL=$DETECTOR_MODEL"; fi
+    echo "Deploying detector-service"
+    gcloud run deploy detector-service --project "$PROJECT" --region "$REGION" --image "$image" \
+        --service-account "$DETECTOR_SA" --no-allow-unauthenticated \
+        --memory 1Gi --cpu 1 --cpu-boost --concurrency 8 --timeout 60 \
+        --min-instances 0 --max-instances 2 \
+        --set-env-vars "$env"
+
+    url=$(service_url detector-service)
+    echo
+    echo "detector-service: $url"
+    echo "Check it:  curl -H \"Authorization: Bearer \$(gcloud auth print-identity-token)\" $url/health"
+    echo "Then rerun ./deploy.sh api-service so api-service calls it"
+}
+
 deploy_api_service() {
+    # The browser origins allowed to call the API: the deployed frontend's (or ALLOWED_ORIGINS)
+    local origins=${ALLOWED_ORIGINS:-$(service_origins frontend)}
+    origins=${origins:-http://localhost:8080}
+    echo "api-service allows calls from: $origins"
+
     # The services api-service forwards to: each one already deployed gets its URL in the matching
     # variable, and api-service's account may invoke it. The others keep their compose defaults
     # (unreachable here), so their endpoints answer 503 until they're deployed and this is rerun.
     # The variables are separated with @, since ALLOWED_ORIGINS holds commas (gcloud's ^@^ escaping)
-    local env="ALLOWED_ORIGINS=$ALLOWED_ORIGINS"
+    local env="ALLOWED_ORIGINS=$origins"
     local service var url
     for pair in rag-service:RAG_SERVICE_URL zero-shot-deploy:ZERO_SHOT_DEPLOY_URL \
                 location-service:LOCATION_SERVICE_URL detector-service:DETECTOR_URL; do
@@ -119,8 +269,7 @@ deploy_api_service() {
 
     local image
     image="$REGISTRY/api-service:$(tag_for src/api-service)"
-    echo "Building $image"
-    gcloud builds submit src/api-service --project "$PROJECT" --tag "$image"
+    build src/api-service "$image"
 
     echo "Deploying api-service"
     gcloud run deploy api-service --project "$PROJECT" --region "$REGION" --image "$image" \
@@ -135,9 +284,41 @@ deploy_api_service() {
     echo "Check it:  curl $url/health"
 }
 
+deploy_frontend() {
+    local api image url origins
+    api=$(service_url api-service)
+    [ -n "$api" ] || { echo "Deploy api-service first: the frontend needs its URL" >&2; exit 1; }
+    image="$REGISTRY/frontend:$(tag_for src/frontend)"
+    build src/frontend "$image"
+
+    # Static files; public. serve.sh writes API_BASE_URL into config.js at startup
+    echo "Deploying frontend, calling $api"
+    gcloud run deploy frontend --project "$PROJECT" --region "$REGION" --image "$image" \
+        --allow-unauthenticated \
+        --memory 256Mi --cpu 1 --concurrency 80 --timeout 30 \
+        --min-instances 0 --max-instances 2 \
+        --set-env-vars "API_BASE_URL=$api"
+
+    # Let the browser call the API from the frontend's addresses: a new api-service revision with
+    # only ALLOWED_ORIGINS changed (no rebuild)
+    origins=$(service_origins frontend)
+    echo "Allowing $origins on api-service"
+    gcloud run services update api-service --project "$PROJECT" --region "$REGION" \
+        --update-env-vars "^@^ALLOWED_ORIGINS=$origins" >/dev/null
+
+    url=$(service_url frontend)
+    echo
+    echo "frontend: $url"
+}
+
 case "${1:-}" in
     setup) setup ;;
     rag-service) deploy_rag_service ;;
+    location-service) deploy_location_service ;;
+    zero-shot-deploy) deploy_zero_shot_deploy ;;
+    detector-service) deploy_detector_service ;;
     api-service) deploy_api_service ;;
-    *) echo "Usage: $0 setup | rag-service | api-service" >&2; exit 1 ;;
+    frontend) deploy_frontend ;;
+    *) echo "Usage: $0 setup | rag-service | location-service | zero-shot-deploy | detector-service | api-service | frontend" >&2
+       exit 1 ;;
 esac

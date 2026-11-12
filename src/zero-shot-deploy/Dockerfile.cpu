@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1
+
+# zero-shot-deploy on CPU only (Cloud Run, which has no GPU here): the same server as Dockerfile, but
+# with PyTorch's CPU builds instead of the CUDA ones uv.lock gets from PyPI, which bring ~15 GB of
+# NVIDIA libraries. Everything else is installed from uv.lock as usual, and torch/torchvision are the
+# same versions (TORCH_VERSION, TORCHVISION_VERSION: checked against pyproject.toml below), so the
+# image features still match the release's text features.
+# Built by deploy.sh with Cloud Build; locally:
+#   docker build -f Dockerfile.cpu -t zero-shot-deploy-cpu .
+ARG PYTHON_VERSION=3.12.11
+FROM python:${PYTHON_VERSION}-slim-bookworm AS base
+
+ARG TORCH_VERSION=2.15.0
+ARG TORCHVISION_VERSION=0.29.2
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV UV_LINK_MODE=copy
+ENV UV_PYTHON_DOWNLOADS=never
+ENV PATH="/app/.venv/bin:$PATH"
+
+WORKDIR /app
+
+# Non-privileged user with a real HOME (torch writes caches under it); owns /app and the model cache
+ARG UID=10001
+RUN adduser \
+        --disabled-password \
+        --gecos "" \
+        --home /home/appuser \
+        --shell /sbin/nologin \
+        --uid "${UID}" \
+        appuser \
+    && mkdir -p /tmp/poisson-zero-shot \
+    && chown -R appuser:appuser /app /tmp/poisson-zero-shot
+
+RUN pip install --no-cache-dir uv
+
+USER appuser
+
+COPY --chown=appuser:appuser pyproject.toml uv.lock ./
+
+# (1) Everything in uv.lock except torch, torchvision and the CUDA packages they pull in
+# (2) torch and torchvision, CPU builds, at the versions pyproject.toml pins; their other
+#     dependencies (numpy, sympy, ...) came from uv.lock in (1), hence --no-deps
+RUN set -e; \
+    grep -q "\"torch==${TORCH_VERSION}\"" pyproject.toml && grep -q "\"torchvision==${TORCHVISION_VERSION}\"" pyproject.toml \
+        || { echo "TORCH_VERSION/TORCHVISION_VERSION don't match pyproject.toml: update Dockerfile.cpu" >&2; exit 1; }; \
+    skip=$(grep -oE '^name = "(torch|torchvision|triton|nvidia-[^"]+|cuda-[^"]+)"' uv.lock \
+           | sed -E 's/^name = "(.*)"$/--no-install-package \1/'); \
+    uv sync --locked --no-install-project --no-dev --no-cache $skip; \
+    uv pip install --python /app/.venv/bin/python --no-deps --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu \
+        "torch==${TORCH_VERSION}" "torchvision==${TORCHVISION_VERSION}"; \
+    python -c "import torch, torchvision, open_clip; assert not torch.cuda.is_available(); print('torch', torch.__version__, 'CPU')"
+
+COPY --chown=appuser:appuser zero_shot_deploy.py ./
+
+# Download cache: the release and the BioCLIP 2 weights (1.7 GB). On Cloud Run /tmp is in memory,
+# so the weights count towards the instance's memory
+ENV MODEL_DIR=/tmp/poisson-zero-shot
+
+# Cloud Run sets PORT (8080); zero_shot_deploy.py reads it (default 8002)
+EXPOSE 8002
+CMD ["python", "zero_shot_deploy.py", "serve"]

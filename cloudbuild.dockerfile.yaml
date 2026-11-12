@@ -1,0 +1,8 @@
+# Cloud Build: build a folder with a Dockerfile other than "Dockerfile" and push the image to
+# Artifact Registry. deploy.sh passes _DOCKERFILE (e.g. Dockerfile.cpu) and _IMAGE; a plain
+# `gcloud builds submit --tag` only builds a file named Dockerfile.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "${_DOCKERFILE}", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"

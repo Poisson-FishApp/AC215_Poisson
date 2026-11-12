@@ -53,7 +53,8 @@ Without Docker, any static file server works, e.g. `python -m http.server 8080` 
 | `main.js` | Screen switching, messages, and the photo → species → chat flow |
 | `api.js` | **The only place that talks to the backend**: calls `POST /predict` and `POST /chat` on the API service |
 | `assets/fish-logo.svg` | Logo |
-| `Dockerfile`, `docker-shell.sh` | Serve the app with `http-server` in a container (service `frontend` in the root `docker-compose.yml`) |
+| `config.js` | The API's URL when it isn't port 9000 of this host (Cloud Run); empty in the repo |
+| `Dockerfile`, `docker-shell.sh`, `serve.sh` | Serve the app with `http-server` in a container (service `frontend` in the root `docker-compose.yml`; `serve.sh` on Cloud Run) |
 
 ## Backend
 
@@ -71,4 +72,4 @@ A `LocationContext` says where and when the fish was caught. Its fields are desc
 
 `sources` is the same information `src/llm-rag/cli.py --chat` prints under "Sources", in citation order, so `[1]` in `answer` refers to `sources[0]`.
 
-`API_BASE_URL` in `api.js` is port 9000 on the host the page was opened from, so the same files work at http://localhost:8080 and on a GCP VM (http://&lt;VM IP&gt;:8080). The API must allow that origin through CORS (`ALLOWED_ORIGINS`; see the api-service README).
+`API_BASE_URL` in `api.js` is the URL in `config.js` if it has one, otherwise port 9000 on the host the page was opened from, so the same files work at http://localhost:8080 and on a GCP VM (http://&lt;VM IP&gt;:8080). On Cloud Run, where each service has its own address, the image's default command (`serve.sh`) writes the `API_BASE_URL` environment variable into `config.js` at startup; `deploy.sh frontend` sets it to api-service's URL. The API must allow the page's origin through CORS (`ALLOWED_ORIGINS`; `deploy.sh frontend` adds the frontend's addresses).

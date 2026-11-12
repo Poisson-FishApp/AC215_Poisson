@@ -1,0 +1,7 @@
+# What `gcloud builds submit` leaves out of the upload (it doesn't read .dockerignore).
+# Unlike .dockerignore, the Dockerfile must stay: Cloud Build builds from the uploaded folder.
+.gcloudignore
+**/__pycache__
+**/.venv
+.pytest_cache
+tests
