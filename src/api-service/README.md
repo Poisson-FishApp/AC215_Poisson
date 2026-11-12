@@ -68,7 +68,7 @@ curl -s -X POST "$API/locate" -H "Content-Type: application/json" -d '{"jurisdic
 
 ## Logging
 
-Every request except `/health` is logged as one JSON line (`api/monitoring.py`): `method`, `path`, `status`, `latency_ms`, each call to another service (`calls`), and what the endpoint noted (e.g. `/predict`'s `species` and `confidence`, `/chat`'s `jurisdiction` and number of `sources`). Never the question's text, the photo or the caller's IP. On Cloud Run each line is a structured Cloud Logging entry (`ERROR` for 5xx, `WARNING` for 429), and unexpected errors carry their stack trace to Error Reporting; how to search them is in the root README's [Monitoring](../../README.md#monitoring). Locally: `docker compose logs api-service`.
+Every request except `/health` is logged as one JSON line (`api/monitoring.py`): a `request_id` (also returned as the `X-Request-ID` header, readable by the web app), `method`, `path`, `status`, `latency_ms`, each call to another service (`calls`), and what the endpoint noted (e.g. `/predict`'s `species`, `confidence` and `model`, the identifier's release and version, or `cnn`; `/chat`'s `jurisdiction` and number of `sources`). Never the question's text, the photo or the caller's IP. On Cloud Run each line is a structured Cloud Logging entry (`ERROR` for 5xx, `WARNING` for 429), and unexpected errors carry their stack trace to Error Reporting; how to search them is in the root README's [Monitoring](../../README.md#monitoring). Locally: `docker compose logs api-service`.
 
 ## Configuration
 
@@ -103,4 +103,4 @@ The services it calls are stubbed, so no other server is needed.
 | `tests/test_api.py` | Each endpoint's response shape; what `/chat` and `/predict` forward (the jurisdiction only when known); error mapping (`400`, `502`, `503` when a service is down); input validation; CORS |
 | `tests/test_limits.py` | Each size limit (`422`, and the largest allowed request still goes through); the per-client rate limit (`429`, `Retry-After`, the one-minute window); which IP address counts |
 | `tests/test_service_auth.py` | ID tokens for `https://` services only, reused, refreshed when expired; `503` without one |
-| `tests/test_monitoring.py` | One log entry per request with its calls and fields (never the question's text); `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |
+| `tests/test_monitoring.py` | One log entry per request with its calls and fields (never the question's text), the model version, and a request ID matching the `X-Request-ID` header; `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |

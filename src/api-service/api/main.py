@@ -69,6 +69,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],   # monitoring.py's ID for the request, readable by the app
 )
 # Added last, so it's the outermost: it logs every response, CORS errors included
 app.middleware("http")(monitoring.log_requests)
@@ -192,9 +193,11 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
         params = {"state": jurisdiction} if jurisdiction and jurisdiction != "none" else {}
     monitoring.note(jurisdiction=jurisdiction)
     result = await _forward_photo(service, url, file, params=params)
-    # What the model answered, to follow its confidence and how often it can't confirm a species
+    # What the model answered, to follow its confidence and how often it can't confirm a species,
+    # and which model answered (zero-shot-deploy's release and BioCLIP 2 version), to compare releases
     monitoring.note(species=result.get("species"), confidence=result.get("confidence"),
-                    confirmed=result.get("confirmed"), tier=result.get("tier"))
+                    confirmed=result.get("confirmed"), tier=result.get("tier"),
+                    model=result.get("model") or CLASSIFIER)
 
     # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
     if CLASSIFIER == "cnn":

@@ -6,10 +6,11 @@ summary line, and the other keys become jsonPayload fields to filter on, e.g.
 jsonPayload.path="/chat" or jsonPayload.latency_ms>5000. With the request's trace ID the entry is
 grouped under Cloud Run's own log of that request.
 
-Each entry has the method, path, status and latency, and, for the requests that forward to another
-service, each call's service, status and latency (`calls`), plus what the endpoint noted with note():
-e.g. /predict's species and confidence, /chat's jurisdiction and number of sources. Never the
-question's text, the photo or the caller's IP address.
+Each entry has a request ID (also sent back as the X-Request-ID header), the method, path, status and
+latency, and, for the requests that forward to another service, each call's service, status and
+latency (`calls`), plus what the endpoint noted with note(): e.g. /predict's species, confidence and
+model version, /chat's jurisdiction and number of sources. Never the question's text, the photo or
+the caller's IP address.
 
 Unexpected errors are logged with their stack trace as an Error Reporting event, so they're also
 grouped in Cloud Error Reporting.
@@ -21,6 +22,7 @@ import os
 import sys
 import time
 import traceback
+import uuid
 
 from fastapi import Request
 
@@ -86,7 +88,10 @@ async def log_requests(request: Request, call_next):
     # Not logged: health checks, and the browser's CORS preflights (OPTIONS) before each POST
     if request.url.path in SKIP_PATHS or request.method == "OPTIONS":
         return await call_next(request)
-    fields = {"method": request.method, "path": request.url.path}
+    # An ID for this request, also returned as the X-Request-ID header: it finds the entry from a
+    # response, and joins a later label (e.g. the angler's correction of a /predict) onto it
+    request_id = uuid.uuid4().hex
+    fields = {"request_id": request_id, "method": request.method, "path": request.url.path}
     trace = request.headers.get("x-cloud-trace-context", "").split("/")[0]
     if trace and PROJECT:
         fields["logging.googleapis.com/trace"] = f"projects/{PROJECT}/traces/{trace}"
@@ -101,6 +106,7 @@ async def log_requests(request: Request, call_next):
     finally:
         _current.reset(token)
     fields.update(status=response.status_code, latency_ms=round((time.perf_counter() - started) * 1000))
+    response.headers["X-Request-ID"] = request_id
     log.log(severity(response.status_code), "%s %s %s %d ms", request.method, request.url.path,
             response.status_code, fields["latency_ms"], extra={"fields": fields})
     return response

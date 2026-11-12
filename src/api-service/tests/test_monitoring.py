@@ -55,7 +55,8 @@ def test_unreachable_service_is_an_error_entry(caplog, monkeypatch):
 def test_predict_entry_has_the_answer(caplog, monkeypatch):
     monkeypatch.setattr(main, "CLASSIFIER", "zero-shot")
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post(body={
-        "species": "black_crappie", "confidence": 0.84, "confirmed": True, "tier": "home"}))
+        "species": "black_crappie", "confidence": 0.84, "confirmed": True, "tier": "home",
+        "model": "release_1794439034/bioclip-2@2957b32"}))
     caplog.set_level(logging.INFO)
     client.post("/predict", files={"file": ("fish.jpg", b"\xff\xd8 fake", "image/jpeg")},
                 data={"jurisdiction": "Georgia"})
@@ -63,6 +64,27 @@ def test_predict_entry_has_the_answer(caplog, monkeypatch):
     assert fields["calls"][0]["service"] == "zero-shot-deploy"
     assert (fields["species"], fields["confidence"], fields["confirmed"]) == ("black_crappie", 0.84, True)
     assert fields["jurisdiction"] == "Georgia" and "image_kb" in fields
+    assert fields["model"] == "release_1794439034/bioclip-2@2957b32"
+
+
+def test_cnn_predict_entry_names_the_classifier(caplog, monkeypatch):
+    monkeypatch.setattr(main, "CLASSIFIER", "cnn")
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post(body={"species": "mahi_mahi", "confidence": 0.9}))
+    caplog.set_level(logging.INFO)
+    client.post("/predict", files={"file": ("fish.jpg", b"\xff\xd8 fake", "image/jpeg")})
+    [(_, fields)] = entries(caplog)
+    assert fields["model"] == "cnn"
+
+
+def test_request_id_is_logged_and_returned(caplog):
+    caplog.set_level(logging.INFO)
+    first = client.get("/missing", headers={"Origin": "http://localhost:8080"})
+    second = client.get("/missing")
+    ids = [fields["request_id"] for _, fields in entries(caplog)]
+    assert ids == [first.headers["X-Request-ID"], second.headers["X-Request-ID"]]
+    assert ids[0] != ids[1] and len(ids[0]) == 32
+    # The browser app may read it (CORS)
+    assert "x-request-id" in first.headers["Access-Control-Expose-Headers"].lower()
 
 
 def test_health_and_preflights_are_not_logged(caplog):

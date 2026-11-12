@@ -2,7 +2,8 @@
 # Deploy Poisson's services to Cloud Run, in the buckets' region (us-central1).
 #
 #   ./deploy.sh setup             one time: APIs, the Artifact Registry repository, service accounts and roles
-#   ./deploy.sh rag-service       build the image with Cloud Build, then deploy it
+#   ./deploy.sh rag-service       build the image with Cloud Build (unless that commit's image
+#                                 already exists), then deploy it
 #   ./deploy.sh location-service  the same
 #   ./deploy.sh zero-shot-deploy  the same (CPU only: Dockerfile.cpu)
 #   ./deploy.sh detector-service  the same
@@ -48,10 +49,11 @@ ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
 
 cd "$(dirname "$0")"
 
-# Image tag: the commit the source came from, marked -dirty if that folder has uncommitted changes
+# Image tag: the last commit that changed the folder, so commits elsewhere keep its tag (and build()
+# reuses the image); marked -dirty if the folder has uncommitted changes
 tag_for() {
     local tag
-    tag=$(git rev-parse --short HEAD)
+    tag=$(git log -1 --format=%h -- "$1")
     if [ -n "$(git status --porcelain -- "$1")" ]; then
         tag="$tag-dirty"
     fi
@@ -138,6 +140,13 @@ zero_shot_release() {  # ZERO_SHOT_RELEASE, or the newest complete release (it h
 }
 
 build() {  # folder, image[, dockerfile]: build the folder with Cloud Build and push the image
+    # Already built from this commit of the folder: reuse it (a -dirty image is always rebuilt,
+    # since its uncommitted changes may differ; FORCE_BUILD=1 rebuilds anyway)
+    if [[ "$2" != *-dirty && -z "${FORCE_BUILD:-}" ]] &&
+        gcloud artifacts docker images describe "$2" --project "$PROJECT" >/dev/null 2>&1; then
+        echo "Reusing $2 (already built; FORCE_BUILD=1 to rebuild)"
+        return
+    fi
     echo "Building $2"
     if [ -z "${3:-}" ]; then
         gcloud builds submit "$1" --project "$PROJECT" --tag "$2" --timeout 30m

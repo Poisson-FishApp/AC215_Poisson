@@ -200,7 +200,7 @@ Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http
 
 ## Deploying to Cloud Run
 
-`deploy.sh` builds each image with Cloud Build (source upload only), stores it in Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`) and deploys it to Cloud Run in `us-central1`, the buckets' region. With `gcloud` logged in, from the repo root:
+`deploy.sh` builds each image with Cloud Build (source upload only), stores it in Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`) and deploys it to Cloud Run in `us-central1`, the buckets' region. Images are tagged with the last commit that changed their folder (`-dirty` with uncommitted changes); when that image already exists the build is skipped, so redeploying only to change a setting takes seconds (`FORCE_BUILD=1` rebuilds anyway). With `gcloud` logged in, from the repo root:
 
 ```bash
 ./deploy.sh setup             # once: APIs, the image repository, service accounts and roles
@@ -260,7 +260,7 @@ Cloud Run sends everything the services print to **Cloud Logging**, and records 
 
 | What | Source | Contents |
 |---|---|---|
-| **Every API request** (not `/health`) | `src/api-service/api/monitoring.py`, one JSON line each (a structured entry) | `method`, `path`, `status`, `latency_ms`; `calls`: each downstream service with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `jurisdiction`; `/detect`: `found`, `confidence` (an unreachable detector degrades to `enabled: false`); `/chat`: `species`, `jurisdiction`, `question_chars`, `sources`. Severity `ERROR` for 5xx, `WARNING` for 429. Never the question's text, the photo or the caller's IP |
+| **Every API request** (not `/health`) | `src/api-service/api/monitoring.py`, one JSON line each (a structured entry) | `request_id` (also returned as the `X-Request-ID` header), `method`, `path`, `status`, `latency_ms`; `calls`: each downstream service with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `jurisdiction`, `model` (the release and BioCLIP 2 version that answered); `/detect`: `found`, `confidence` (an unreachable detector degrades to `enabled: false`); `/chat`: `species`, `jurisdiction`, `question_chars`, `sources`. Severity `ERROR` for 5xx, `WARNING` for 429. Never the question's text, the photo or the caller's IP |
 | **Unexpected errors** | the same entries, with the stack trace | grouped in **Error Reporting** |
 | Each chat answer | rag-service | the states searched, species, chunks retrieved and cited |
 | Startup | every service | the model, release or index loaded |
@@ -274,7 +274,7 @@ resource.labels.service_name="api-service"
 jsonPayload.status>=500
 ```
 
-Other searches: `jsonPayload.path="/chat" AND jsonPayload.latency_ms>10000` (slow answers), `jsonPayload.path="/predict" AND jsonPayload.confirmed=false` (photos the model couldn't confirm). **Error Reporting** lists unexpected errors by stack trace. From the terminal:
+Other searches: `jsonPayload.path="/chat" AND jsonPayload.latency_ms>10000` (slow answers), `jsonPayload.path="/predict" AND jsonPayload.confirmed=false` (photos the model couldn't confirm), `jsonPayload.model:"release_1794439034"` (one release's predictions, to compare releases), `jsonPayload.request_id="<X-Request-ID from a response>"` (one request). **Error Reporting** lists unexpected errors by stack trace. From the terminal:
 
 ```bash
 gcloud run services logs read api-service --project ac215-poisson --region us-central1 --limit 50
