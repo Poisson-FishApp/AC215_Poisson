@@ -327,7 +327,7 @@ All services run on Cloud Run, which sends whatever they print to **Cloud Loggin
 
 | What | Where it comes from | Fields |
 |---|---|---|
-| **Every API request** (except `/health`) | `src/api-service/api/monitoring.py`: one JSON line per request, which Cloud Logging stores as a structured entry | `method`, `path`, `status`, `latency_ms`; `calls`: each service the request went to, with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `tier`, `jurisdiction`, `image_kb`; `/chat`: `species`, `jurisdiction`, `question_chars`, `history_turns`, `sources`. Never the question's text, the photo or the caller's IP |
+| **Every API request** (except `/health`) | `src/api-service/api/monitoring.py`: one JSON line per request, which Cloud Logging stores as a structured entry | `method`, `path`, `status`, `latency_ms`; `calls`: each service the request went to, with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `tier`, `jurisdiction`, `image_kb`; `/detect`: `found`, `confidence` (and, in `calls`, whether detector-service was reachable — the crop step degrades to `enabled: false` instead of failing); `/chat`: `species`, `jurisdiction`, `question_chars`, `history_turns`, `sources`. Never the question's text, the photo or the caller's IP |
 | Severity | the same entries | `ERROR` for 5xx (a service down or failing), `WARNING` for 429 (rate limit), `INFO` otherwise |
 | **Unexpected errors** | the same entries, with the stack trace | Grouped in **Error Reporting** |
 | Each chat answer | `rag-service`: one line per question | the states searched, the species, chunks retrieved and cited |

@@ -254,3 +254,38 @@ def test_cors_allows_frontend():
         "Access-Control-Request-Method": "POST",
     })
     assert response.headers["access-control-allow-origin"] == "http://localhost:8080"
+
+
+DETECTION = {"enabled": True, "found": True, "width": 1024, "height": 768,
+             "box": [100, 150, 600, 500], "confidence": 0.93}
+
+
+def test_detect_forwards_to_the_detector(monkeypatch):
+    sent = {}
+
+    async def fake_post(self, url, **kwargs):
+        sent.update(url=url, **kwargs)
+        return FakeResponse(200, DETECTION)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post("/detect", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")})
+    assert response.status_code == 200
+    assert sent["url"].endswith(":8004/detect")
+    assert response.json() == DETECTION
+
+
+def test_detect_reports_disabled_when_the_detector_is_down(monkeypatch):
+    """The crop step is optional: a dead detector-service must not fail the photo flow."""
+    async def fake_post(self, url, **kwargs):
+        raise httpx.ConnectError("detector-service is down")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post("/detect", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["enabled"] is False and body["found"] is False
+
+
+def test_detect_rejects_non_images():
+    response = client.post("/detect", files={"file": ("notes.txt", b"hello", "text/plain")})
+    assert response.status_code == 400

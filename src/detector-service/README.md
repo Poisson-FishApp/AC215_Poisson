@@ -48,6 +48,17 @@ GOOGLE_APPLICATION_CREDENTIALS=../../../secrets/data-service-account.json uv run
 
 `serve` instead of `detect path/to/fish.jpg` runs the server.
 
+## Tests
+
+```bash
+uv run pytest
+```
+
+The ONNX session is stubbed, so the tests check the service's own work — the
+letterbox mapping back to image pixels, the confidence cutoff, margin
+expansion, the `DETECTOR_ENABLED=false` switch and input validation — without
+downloading a model.
+
 ## Cloud Run
 
 `./deploy.sh detector-service` builds the `Dockerfile` and deploys it to Cloud Run (us-central1) with 1 CPU and 1 GiB, private: only `api-service` calls it, with an ID token. It runs as its own `detector-service` service account, with read-only access to `gs://poisson-app`. See the root README's [Deploying to Cloud Run](../../README.md#deploying-to-cloud-run).
