@@ -24,14 +24,17 @@ chunks tagged with the species can't be preferred.
 import logging
 import os
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import chat
 import rag_index
-from rag_config import CHROMADB_PATH, RAG_INDEX
+from rag_config import (
+    CHROMADB_PATH, RAG_INDEX, MAX_QUESTION_CHARS, MAX_SPECIES_CHARS, MAX_RAG_KEYS, MAX_KEY_CHARS,
+    MAX_HISTORY_TURNS, MAX_TURN_CHARS,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("rag-service")
@@ -102,22 +105,25 @@ app = FastAPI(title="Poisson regulation chat", lifespan=lifespan)
 
 class ChatTurn(BaseModel):
     role: Literal["user", "bot"]
-    text: str
+    text: str = Field(max_length=MAX_TURN_CHARS)
 
 
 class Location(BaseModel):
-    jurisdiction: str                            # a state, "Federal - <region>", or "none"
+    jurisdiction: str = Field(max_length=100)                # a state, "Federal - <region>", or "none"
     kind: Literal["state", "federal", "none"]
-    nearest_state: str | None = None             # federal waters: the state the angler lands in
-    catch_date: str | None = None                # YYYY-MM-DD
+    nearest_state: str | None = Field(None, max_length=100)  # federal waters: the state the angler lands in
+    catch_date: str | None = Field(None, max_length=10)      # YYYY-MM-DD
 
 
 class ChatRequest(BaseModel):
-    question: str | None = None   # None: the first answer after a photo (then species or rag_keys is needed)
-    species: str | None = None    # the identified fish's display name
-    rag_keys: list[str] = []      # its class keys from the classifier: the species tags to prefer
+    """Requests bigger than a real chat are refused (422) before any Gemini call (rag_config.py)."""
+    # None: the first answer after a photo (then species or rag_keys is needed)
+    question: str | None = Field(None, max_length=MAX_QUESTION_CHARS)
+    species: str | None = Field(None, max_length=MAX_SPECIES_CHARS)  # the identified fish's display name
+    # its class keys from the classifier: the species tags to prefer
+    rag_keys: list[Annotated[str, Field(max_length=MAX_KEY_CHARS)]] = Field([], max_length=MAX_RAG_KEYS)
     location: Location | None = None
-    history: list[ChatTurn] = []
+    history: list[ChatTurn] = Field([], max_length=MAX_HISTORY_TURNS)
 
 
 class Source(BaseModel):

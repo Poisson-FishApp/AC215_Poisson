@@ -130,7 +130,9 @@ async function ask(message) {
     } catch (error) {
         if (id !== conversationId) return;
         console.error(error);
-        addBotMessage('Sorry, something went wrong. Please try again.');
+        addBotMessage(error.status === 429
+            ? "You're asking questions faster than I can answer. Please wait a minute and try again."
+            : 'Sorry, something went wrong. Please try again.');
     } finally {
         typing.remove();
         if (id === conversationId) setBusy(false);

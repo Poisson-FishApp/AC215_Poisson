@@ -65,6 +65,14 @@ SPECIES_FRACTION = 0.5
 # --- Conversation (the app's chat, through rag_service.py) ---
 HISTORY_TURNS = 6                  # earlier messages given to the LLM for follow-up questions; 0: none
 HISTORY_TURN_CHARS = 1000          # each earlier message is cut to this many characters
+# Requests bigger than a real chat are refused (422) before any Gemini call; the same limits as
+# api-service's api/limits.py, which the public app goes through
+MAX_QUESTION_CHARS = 1000
+MAX_SPECIES_CHARS = 100
+MAX_RAG_KEYS = 20
+MAX_KEY_CHARS = 100
+MAX_HISTORY_TURNS = 20
+MAX_TURN_CHARS = 8000
 
 
 # --- Generation ---

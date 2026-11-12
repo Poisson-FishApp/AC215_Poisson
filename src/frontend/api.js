@@ -13,6 +13,9 @@ const USE_PLACEHOLDERS = false;
 // The API must allow that origin (ALLOWED_ORIGINS in docker-compose.yml).
 const API_BASE_URL = `${location.protocol === 'https:' ? 'https:' : 'http:'}//${location.hostname || 'localhost'}:9000`;
 
+// Earlier messages sent with each question; the API refuses more than 20, and the LLM only uses the last 6
+const CHAT_HISTORY_TURNS = 20;
+
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -68,6 +71,7 @@ async function identifyFish(imageFile, location = null, crop = true) {
  *          if any; ragKeys: the species' keys for the regulations search (from identifyFish)
  * @returns {Promise<{answer: string, sources: Array<{state: string, title: string, section: string, link: string}>}>}
  *   The answer cites sources as [1], [2], ... matching the order of `sources`.
+ *   On failure the Error has the HTTP `status`: 429 means too many questions in a minute.
  */
 async function sendChatMessage({ message, species, history, location, ragKeys = [] }) {
     if (USE_PLACEHOLDERS) {
@@ -79,12 +83,18 @@ async function sendChatMessage({ message, species, history, location, ragKeys = 
         jurisdiction: location.jurisdiction, kind: location.kind,
         nearest_state: location.nearest_state, catch_date: location.catch_date,
     } : null;
+    // Only the most recent messages: the API takes at most 20 (MAX_HISTORY_TURNS in its limits.py)
+    const recent = history.slice(-CHAT_HISTORY_TURNS);
     const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message, species, history, location: where, rag_keys: ragKeys }),
+        body: JSON.stringify({ message, species, history: recent, location: where, rag_keys: ragKeys }),
     });
-    if (!response.ok) throw new Error(`Chat failed: ${response.status}`);
+    if (!response.ok) {
+        const error = new Error(`Chat failed: ${response.status}`);
+        error.status = response.status;
+        throw error;
+    }
     return response.json();
 }
 

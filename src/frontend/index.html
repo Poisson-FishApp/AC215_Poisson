@@ -42,7 +42,8 @@
             <div class="messages" id="messages" aria-live="polite"></div>
 
             <form class="chat-input" id="chat-form">
-                <input type="text" id="chat-text" placeholder="ask a fishy question..." autocomplete="off">
+                <!-- maxlength: the API's limit on a question (src/api-service/api/limits.py) -->
+                <input type="text" id="chat-text" placeholder="ask a fishy question..." autocomplete="off" maxlength="1000">
                 <button type="submit" id="send-button" aria-label="Send">➤</button>
             </form>
         </main>

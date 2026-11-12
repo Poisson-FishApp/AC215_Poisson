@@ -7,7 +7,8 @@ Endpoints:
 - POST /detect         find the fish in a photo without classifying (the auto-crop preview,
                        forwarded to the detector-service; enabled is false when it's off or down)
 - POST /chat           answer a fishing-regulations question with cited sources (forwarded to the
-                       rag-service: llm-rag retrieval from ChromaDB + Gemini)
+                       rag-service: llm-rag retrieval from ChromaDB + Gemini); size- and
+                       rate-limited, since it spends Gemini calls (limits.py)
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
 - GET  /jurisdictions  the choices for picking a location by hand
@@ -19,13 +20,14 @@ On Cloud Run the services are private, so every forwarded request carries an ID 
 (service_auth.py); in docker compose they're reached over plain http:// without one.
 """
 import os
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from api import limits
 from api.service_auth import auth_headers
 
 # Browser origins allowed to call the API (the frontend's address), comma-separated
@@ -96,25 +98,30 @@ class Detection(BaseModel):
 
 class ChatTurn(BaseModel):
     role: Literal["user", "bot"]
-    text: str
+    text: str = Field(max_length=limits.MAX_TURN_CHARS)
 
 
 class Location(BaseModel):
     """Where and when the fish was caught: the fields of location-service's LocationContext the
     regulations depend on: rag-service searches that state's (or the federal) rules and tells the
     LLM the catch date, for seasons."""
-    jurisdiction: str                            # a state, "Federal - <region>", or "none"
+    jurisdiction: str = Field(max_length=100)    # a state, "Federal - <region>", or "none"
     kind: Literal["state", "federal", "none"]
-    nearest_state: str | None = None             # federal waters: the state the angler lands in
-    catch_date: str | None = None                # YYYY-MM-DD
+    nearest_state: str | None = Field(None, max_length=100)  # federal waters: the state the angler lands in
+    catch_date: str | None = Field(None, max_length=10)      # YYYY-MM-DD
 
 
 class ChatRequest(BaseModel):
-    message: str | None = None   # None: first answer after a photo (no question typed)
-    species: str | None = None   # species identified from the photo, if any (its display name)
-    history: list[ChatTurn] = []
+    """The size limits (api/limits.py) refuse anything bigger than a real chat, with a 422."""
+    # None: first answer after a photo (no question typed)
+    message: str | None = Field(None, max_length=limits.MAX_QUESTION_CHARS)
+    # species identified from the photo, if any (its display name)
+    species: str | None = Field(None, max_length=limits.MAX_SPECIES_CHARS)
+    history: list[ChatTurn] = Field([], max_length=limits.MAX_HISTORY_TURNS)
     location: Location | None = None   # confirmed location of the catch, if any
-    rag_keys: list[str] = []     # the species' keys for llm-rag (from /predict), if any
+    # the species' keys for llm-rag (from /predict), if any
+    rag_keys: list[Annotated[str, Field(max_length=limits.MAX_KEY_CHARS)]] = Field(
+        [], max_length=limits.MAX_RAG_KEYS)
 
 
 class Source(BaseModel):
@@ -190,11 +197,13 @@ async def detect(file: UploadFile = File(...)):
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, http_request: Request):
     """Forward the question, the identified species (and its rag_keys), the location and the
-    conversation to rag-service, which answers from the regulation documents with cited sources."""
+    conversation to rag-service, which answers from the regulation documents with cited sources.
+    Each client may ask limits.CHAT_RATE_LIMIT questions a minute (429 beyond that)."""
     if request.message is None and not request.species:
         raise HTTPException(status_code=400, detail="Send a message or a species")
+    limits.check_chat_rate(http_request)
     payload = {
         "question": request.message,
         "species": request.species,
