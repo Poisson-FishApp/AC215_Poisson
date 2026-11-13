@@ -1,1 +1,35 @@
-{"species":"non_fish","confidence":0.9932291507720947}
+{
+  "species": "black_crappie",
+  "confidence": 0.8344703316688538,
+  "common_name": "black crappie",
+  "scientific_name": "Pomoxis nigromaculatus",
+  "confirmed": true,
+  "rag_keys": [
+    "black_crappie"
+  ],
+  "tier": "home",
+  "top_k": [
+    {
+      "species": "black_crappie",
+      "common_name": "black crappie",
+      "scientific_name": "Pomoxis nigromaculatus",
+      "confidence": 0.8344703316688538,
+      "tier": "home"
+    },
+    {
+      "species": "white_crappie",
+      "common_name": "white crappie",
+      "scientific_name": "Pomoxis annularis",
+      "confidence": 0.10318370163440704,
+      "tier": "home"
+    },
+    {
+      "species": "flier",
+      "common_name": "flier",
+      "scientific_name": "Centrarchus macropterus",
+      "confidence": 0.04165596514940262,
+      "tier": "home"
+    }
+  ],
+  "model": "release_1794439034/bioclip-2@2957b32"
+}

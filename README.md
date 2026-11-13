@@ -26,6 +26,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 ## Changes since Milestone 2
 
+**Evidence of the running system:** [ms3_screenshots.md](ms3_screenshots.md) shows the Vertex AI pipeline run, the training runs tracked in W&B, the deployed app in the browser and a `curl` call to the deployed API. The end-to-end check's latest run against the deployed app is in [pipeline/](pipeline/README.md#the-check).
+
 **Deployment.** The whole app runs on Cloud Run in `us-central1`, deployed with `deploy.sh` ([Deploying to Cloud Run](#deploying-to-cloud-run)):
 - six services: `frontend` and `api-service` public; `rag-service`, `zero-shot-deploy`, `location-service` and `detector-service` private, called by the API with Google ID tokens, each with its own service account and only the roles it needs;
 - new images for Cloud Run: a **CPU-only classifier** (`src/zero-shot-deploy/Dockerfile.cpu`, 1.6 GB instead of 18 GB; there's no GPU quota) and a **server-only chat image** (`src/llm-rag/Dockerfile.rag-service`);
@@ -113,7 +115,7 @@ Poisson/
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
 ├── deploy.sh                   # Cloud Run deployment
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
-├── pipeline/                   # end-to-end pipeline: check.sh, sample_input/, logs/
+├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
 ├── screenshots/                # UI and deployment screenshots
 └── src/
     ├── frontend/               # web app: index.html, main.js, api.js, config.js
@@ -182,11 +184,13 @@ Pipeline containers are in the `pipelines` compose profile, so `docker compose u
 | Image dataset (CNN) | `sh src/image-preprocessing/docker-shell.sh --pipeline` | download → crop → audit → combine → upload (~15 GB disk) |
 | CNN training | `docker compose run --rm cnn-training` | Head + fine-tuning, logged to W&B, uploaded to `gs://poisson-app/models/` |
 
-**End-to-end pipeline:** one command rebuilds the RAG index, runs the zero-shot pipeline, starts the app and sends a sample photo and questions through it ([pipeline/README.md](pipeline/README.md)):
+**End-to-end pipeline:** one command rebuilds the RAG index, runs the zero-shot pipeline, starts the app and sends a sample photo and questions through it as the web app does, checking each answer ([pipeline/README.md](pipeline/README.md)):
 
 ```bash
 docker compose --profile pipeline up --build --exit-code-from pipeline-check
 ```
+
+The last step (`pipeline/check.py`) also checks the deployed app: `API_URL=<api-service URL> docker compose --profile pipeline run --rm --no-deps pipeline-check`.
 
 ## Running on a GCP VM
 
@@ -243,7 +247,7 @@ curl -s -X POST "$API/chat" -H "Content-Type: application/json" -d '{"message": 
 Identify a fish caught in Georgia:
 
 ```bash
-curl -s -X POST "$API/predict" -F "file=@pipeline/sample_input/mahi_mahi.jpg" -F "jurisdiction=Georgia"
+curl -s -X POST "$API/predict" -F "file=@pipeline/sample_input/black_crappie.jpg" -F "jurisdiction=Georgia"
 ```
 
 The jurisdiction of a point:

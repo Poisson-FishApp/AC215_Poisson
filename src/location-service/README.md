@@ -121,7 +121,7 @@ curl localhost:8003/health
 ```
 
 ```bash
-curl -F "file=@pipeline/sample_input/mahi_mahi.jpg" -F "client_date=2026-11-09" localhost:8003/locate/photo
+curl -F "file=@pipeline/sample_input/black_crappie.jpg" -F "client_date=2026-11-09" localhost:8003/locate/photo
 ```
 
 ```bash

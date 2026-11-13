@@ -1,0 +1,18 @@
+{
+  "found": true,
+  "jurisdiction": "Georgia",
+  "kind": "state",
+  "nearest_state": "Georgia",
+  "label": "Georgia",
+  "latitude": null,
+  "longitude": null,
+  "accuracy_m": null,
+  "alternatives": [],
+  "catch_date": "2026-11-13",
+  "date_source": "client",
+  "photo_taken_at": null,
+  "photo_age_days": null,
+  "source": "manual",
+  "needs_confirmation": false,
+  "release": "release_1794439034"
+}

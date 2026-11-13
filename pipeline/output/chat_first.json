@@ -1,1 +1,11 @@
-{"answer":"Species identified: non_fish\n\nRegulations (placeholder from the API): once Poisson is connected, the size limits, bag limits and seasons for non_fish will appear here, with sources [1].\n\nWhich state are you fishing in?","sources":[{"state":"Example","title":"Placeholder regulation document","section":"Size and bag limits","link":"https://www.ecfr.gov/current/title-50"}]}
+{
+  "answer": "Yes, you may keep black crappie in Georgia state waters [1].\n\nAccording to the Georgia state regulations:\n\n*   **Bag Limit:** The daily limit for black and/or white crappie is 30 [1].\n*   **Size Limits:** There are no minimum or maximum size limits listed for black crappie in the provided regulations [1].\n*   **Seasons:** The provided excerpts do not specify a closed season for black crappie, meaning they may be taken [1].\n\nPlease note that these are state regulations [1].",
+  "sources": [
+    {
+      "state": "Georgia",
+      "title": "2026-2027 Georgia Hunting and Fishing Regulations Guide",
+      "section": "GEORGIA FRESHWATER FISHING › Game Species Daily Limits",
+      "link": "https://www.eregulations.com/assets/docs/guides/26GAAB-LR3.pdf"
+    }
+  ]
+}

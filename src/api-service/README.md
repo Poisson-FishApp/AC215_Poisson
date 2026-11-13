@@ -53,7 +53,7 @@ curl -s -X POST "$API/chat" -H "Content-Type: application/json" -d '{"message": 
 Returns e.g. `{"answer": "... the minimum size is 28 inches [1] ...", "sources": [{"state": "Virginia", "title": "Virginia's Recreational Fishing Regulations For Marine Waters", "section": "", "link": "..."}]}`.
 
 ```bash
-curl -s -X POST "$API/predict" -F "file=@../../pipeline/sample_input/mahi_mahi.jpg" -F "jurisdiction=Federal - Gulf"
+curl -s -X POST "$API/predict" -F "file=@../../pipeline/sample_input/black_crappie.jpg" -F "jurisdiction=Georgia"
 ```
 
 ```bash

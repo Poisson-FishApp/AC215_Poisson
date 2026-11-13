@@ -302,7 +302,8 @@ services:
     # 2. pipeline-zero-shot:    the zero-shot pipeline from the versioned data (src/zero-shot cli.py
     #                           --pipeline: BioCLIP weights, dvc pull, classes, evaluation; no GBIF requests)
     # 3. zero-shot-deploy, location-service and api-service start, serving the newest zero-shot release
-    # 4. pipeline-check:        sends pipeline/sample_input through the API, saves pipeline/output/
+    # 4. pipeline-check:        sends pipeline/sample_input through the API as the web app does
+    #                           (locate, detect, predict, two chat answers), checks and saves each answer
     # With the CNN instead (kept for now):
     #   CLASSIFIER=cnn docker compose --profile pipeline --profile cnn-pipeline up --build --exit-code-from pipeline-check
     # adds 2b. pipeline-cnn-training: quick CNN training on dataset_v2 (1 head + 1 fine-tune epoch),
@@ -336,10 +337,14 @@ services:
                 condition: service_completed_successfully
 
     pipeline-check:
-        image: curlimages/curl:8.10.1
+        # check.py uses only the standard library. API_URL=<deployed API> with
+        # `run --rm --no-deps pipeline-check` checks the Cloud Run deployment instead
+        image: python:3.12-slim
         container_name: poisson-pipeline-check
         profiles: ["pipeline"]
-        entrypoint: ["sh", "/pipeline/check.sh"]
+        command: ["python", "/pipeline/check.py"]
+        environment:
+            API_URL: ${API_URL:-http://api-service:9000}
         volumes:
             - ./pipeline:/pipeline
         depends_on:
