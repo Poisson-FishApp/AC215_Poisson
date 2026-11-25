@@ -14,7 +14,7 @@
 # (cnn-training); the service account key files can be absent.
 #
 # The frontend calls the API at the address the page was opened from
-# (src/frontend/api.js), so set ALLOWED_ORIGINS to that address so the
+# (src/frontend/src/api.js), so set ALLOWED_ORIGINS to that address so the
 # browser's CORS check passes, e.g. in a .env file at the repo root:
 #
 #   ALLOWED_ORIGINS=http://<VM external IP>:8080

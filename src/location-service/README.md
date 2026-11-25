@@ -81,7 +81,7 @@ Every endpoint that locates returns this shape, defined in `location_service.py`
 
 **Not included yet:** which regulation documents apply (`regulation_lists`). The RAG names federal rules by list ("Federal - Atlantic", "Federal - Northeast and Mid-Atlantic"), not by council region. The mapping between the two is in zero-shot's `regions.csv` if the RAG needs it. It's left to `llm-rag` for now and may be added here later.
 
-## 2. The Flow in the App (`src/frontend/main.js`, through `api-service`)
+## 2. The Flow in the App (`src/frontend/src/hooks/useConversation.js`, through `api-service`)
 
 1. The angler uploads a photo; the frontend sends it to `POST /locate/photo` with the device's `client_date`.
 2. **`found` is true** (the photo has GPS): classify right away with `jurisdiction`. Show the `label` and date so the angler can still correct them; if they do, locate again (manual) and reclassify.

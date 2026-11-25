@@ -1,4 +1,4 @@
-"""Check the endpoints return the shapes the frontend (src/frontend/api.js) expects."""
+"""Check the endpoints return the shapes the frontend (src/frontend/src/api.js) expects."""
 import httpx
 from fastapi.testclient import TestClient
 

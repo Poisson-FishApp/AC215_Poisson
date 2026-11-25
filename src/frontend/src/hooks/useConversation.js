@@ -1,0 +1,505 @@
+// The conversation: the photo -> location -> crop -> species -> regulations flow, and the chat.
+//
+// The chat is a list of items (messages, and cards with buttons in them). A card that needs an
+// answer is shown with ask(), which resolves once the angler answers it (answer(id, value)), so
+// each flow below reads top to bottom. Starting over bumps the conversation number; a flow that
+// finds the number changed while it waited stops, so late replies from an old chat are dropped.
+//
+// Each photo is a catch. Adding another photo keeps the conversation (and the location, unless the
+// new photo has its own GPS); the latest catch is the active one, whose species the questions are
+// about, and the angler can switch back to an earlier catch.
+
+import { useCallback, useMemo, useRef, useState } from 'react';
+import * as api from '../api.js';
+import { placeLabel, speciesName } from '../lib/format.js';
+
+const EMPTY_CATCH = {
+    photoUrl: null,      // the photo shown in the catch panel (the confirmed crop, else the photo)
+    species: null,       // display name of the identified species
+    scientificName: null,
+    confidence: null,
+    guesses: null,       // top guesses when the species couldn't be confirmed
+    noFish: false,       // the classifier found no fish
+    identifying: false,
+    ragKeys: [],         // the species' keys for the regulations search
+    photo: null,         // the photo (a File), to identify again if the location changes
+    croppedPhoto: null,  // the auto-crop the angler confirmed (a File), classified instead of the photo
+    cropAsked: false,    // the crop question was answered for this photo
+};
+
+let nextItemId = 1;
+
+export default function useConversation() {
+    const [screen, setScreen] = useState('start');   // 'start' | 'chat'
+    const [items, setItems] = useState([]);
+    const [busy, setBusyState] = useState(false);
+    const [catches, setCatches] = useState([]);       // every photo in this conversation
+    const [activeKey, setActiveKey] = useState(null);   // the catch the questions are about
+    const [place, setPlace] = useState(null);           // the confirmed LocationContext
+
+    // Mutable conversation state the flows read while they run
+    const conv = useRef(0);
+    const s = useRef({
+        species: null,        // display name, sent with each question
+        ragKeys: [],          // the species' keys for the regulations search
+        history: [],          // [{role: 'user' | 'bot', text}], sent with each question
+        place: null,          // confirmed LocationContext, sent with each question
+        photo: null,          // the photo, to identify again if the location changes
+        croppedPhoto: null,   // the auto-crop the angler confirmed (a File), classified instead of the photo
+        cropAsked: false,     // the crop question was answered for this photo; don't ask again
+        activeKey: null,      // the active catch
+        busy: false,
+    });
+    const pending = useRef(new Map());   // card id -> resolve
+    const objectUrls = useRef([]);
+
+    // ---------------------------------------------------------------- items
+    const push = useCallback((item) => {
+        const id = item.id || nextItemId++;
+        setItems((list) => [...list, { ...item, id }]);
+        return id;
+    }, []);
+    const update = useCallback((id, changes) => {
+        setItems((list) => list.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+    }, []);
+    const remove = useCallback((id) => {
+        setItems((list) => list.filter((item) => item.id !== id));
+    }, []);
+    const typing = useCallback((text) => push({ type: 'typing', text }), [push]);
+    const setBusy = useCallback((value) => {
+        s.current.busy = value;
+        setBusyState(value);
+    }, []);
+    // Update the active catch (as it was when the flow started: a late reply never edits another one)
+    const patchCatch = useCallback((changes, key = s.current.activeKey) => {
+        setCatches((list) => list.map((c) => (c.key === key ? { ...c, ...changes } : c)));
+    }, []);
+    const objectUrl = (blob) => {
+        const url = URL.createObjectURL(blob);
+        objectUrls.current.push(url);
+        return url;
+    };
+
+    /** Show a card and wait for the angler's answer to it. */
+    const ask = useCallback((item) => new Promise((resolve) => {
+        const id = item.id || nextItemId++;
+        pending.current.set(id, resolve);
+        push({ ...item, id });
+    }), [push]);
+
+    /** A card's answer: freeze the card (its buttons can't be pressed again) and resume its flow. */
+    const answer = useCallback((id, value) => {
+        const resolve = pending.current.get(id);
+        if (!resolve) return;
+        pending.current.delete(id);
+        update(id, { done: true, value });
+        resolve(value);
+    }, [update]);
+
+    const addUserMessage = useCallback((text) => {
+        s.current.history.push({ role: 'user', text });
+        push({ type: 'user', text });
+    }, [push]);
+
+    const addBotMessage = useCallback((text, extra = {}) => {
+        if (!extra.error) s.current.history.push({ role: 'bot', text });
+        push({ type: 'bot', text, sources: [], ...extra });
+    }, [push]);
+
+    // ---------------------------------------------------------------- start over
+    const reset = useCallback(() => {
+        conv.current++;
+        pending.current.clear();
+        objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
+        objectUrls.current = [];
+        s.current = { species: null, ragKeys: [], history: [], place: null, photo: null,
+                      croppedPhoto: null, cropAsked: false, activeKey: null, busy: false };
+        setItems([]);
+        setBusyState(false);
+        setCatches([]);
+        setActiveKey(null);
+        setPlace(null);
+    }, []);
+
+    const goHome = useCallback(() => {
+        reset();
+        setScreen('start');
+    }, [reset]);
+
+    // ---------------------------------------------------------------- chat
+    async function askQuestion(message) {
+        const id = conv.current;
+        setBusy(true);
+        const t = typing('Fishing up answers');
+        try {
+            const st = s.current;
+            const reply = await api.sendChatMessage({ message, species: st.species, history: st.history,
+                                                      location: st.place, ragKeys: st.ragKeys });
+            if (id !== conv.current) return;
+            addBotMessage(reply.answer, { sources: reply.sources || [], answer: true });
+        } catch (error) {
+            if (id !== conv.current) return;
+            console.error(error);
+            addBotMessage(error.status === 429
+                ? "You're asking questions faster than I can answer. Please wait a minute and try again."
+                : 'Sorry, something went wrong getting that answer.',
+            { error: true, retry: { message } });
+        } finally {
+            remove(t);
+            if (id === conv.current) setBusy(false);
+        }
+    }
+
+    const send = (text) => {
+        const message = text.trim();
+        if (!message || s.current.busy) return;
+        addUserMessage(message);
+        askQuestion(message);
+    };
+
+    const retry = (itemId, message) => {
+        if (s.current.busy) return;
+        remove(itemId);
+        askQuestion(message);
+    };
+
+    // ---------------------------------------------------------------- location
+    function settlePlace(context, fromPhoto) {
+        s.current.place = context;
+        setPlace(context);
+        push({ type: 'place', context, fromPhoto });
+    }
+
+    /** Pick a state, a federal region, or outside US waters, and the date. Resolves to a LocationContext, or null. */
+    async function chooseFromList(photoContext) {
+        const id = conv.current;
+        let choices;
+        try {
+            choices = await api.getJurisdictions();
+        } catch (error) {
+            if (id !== conv.current) return null;
+            console.error(error);
+            addBotMessage("Sorry, I can't look up locations right now. Let's carry on without one.", { error: true });
+            return null;
+        }
+        if (id !== conv.current) return null;
+
+        const photoDate = photoContext && photoContext.photo_taken_at ? photoContext.catch_date : null;
+        const choice = await ask({ type: 'chooseList', choices, photoDate });
+        if (id !== conv.current) return null;
+        try {
+            const context = await api.locate({
+                jurisdiction: choice.jurisdiction,
+                nearest_state: choice.landing || null,
+                // The angler's date only if they changed it; otherwise the photo's or today's
+                catch_date: choice.dateChanged ? choice.date : null,
+                photo_taken_at: photoContext ? photoContext.photo_taken_at : null,
+            });
+            return id === conv.current ? context : null;
+        } catch (error) {
+            if (id !== conv.current) return null;
+            console.error(error);
+            addBotMessage("Sorry, that didn't work. Let's carry on without a location.", { error: true });
+            return null;
+        }
+    }
+
+    function devicePosition() {
+        return new Promise((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject,
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+        });
+    }
+
+    /** The device's GPS, confirmed by the angler. Resolves to a LocationContext, or null. */
+    async function locateDevice(photoContext) {
+        const id = conv.current;
+        const t = typing('Finding your location');
+        let context;
+        try {
+            const position = await devicePosition().catch((error) => {
+                error.geolocation = true;
+                throw error;
+            });
+            context = await api.locate({
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy_m: position.coords.accuracy,
+                photo_taken_at: photoContext ? photoContext.photo_taken_at : null,
+            });
+        } catch (error) {
+            remove(t);
+            if (id !== conv.current) return null;
+            console.warn(error);
+            addBotMessage(error.geolocation
+                ? "I couldn't get your location. Please choose from the list."
+                : "Sorry, I couldn't work out where that is. Please choose from the list.", { error: true });
+            return chooseFromList(photoContext);
+        }
+        remove(t);
+        if (id !== conv.current) return null;
+
+        // Is this where the fish was caught (and when)?
+        const choice = await ask({ type: 'confirmWhere', context });
+        if (id !== conv.current) return null;
+        if (choice.action === 'list') return chooseFromList(photoContext);
+        if (choice.jurisdiction === context.jurisdiction && choice.date === context.catch_date) return context;
+        // Another jurisdiction or date: record the angler's choice
+        try {
+            const confirmed = await api.locate({
+                jurisdiction: choice.jurisdiction === 'none' ? 'Outside US waters' : choice.jurisdiction,
+                nearest_state: context.nearest_state,
+                catch_date: choice.date !== context.catch_date ? choice.date : null,
+                photo_taken_at: context.photo_taken_at,
+            });
+            return id === conv.current ? confirmed : null;
+        } catch (error) {
+            if (id !== conv.current) return null;
+            console.error(error);
+            return chooseFromList(photoContext);
+        }
+    }
+
+    /** No GPS in the photo: ask where it was caught. Resolves to a LocationContext, or null (skipped). */
+    async function askWhere(photoContext) {
+        const id = conv.current;
+        // Browsers only share the device's location on https pages (or localhost)
+        const canLocate = window.isSecureContext && 'geolocation' in navigator;
+        const choice = await ask({ type: 'askWhere', photoContext, canLocate });
+        if (id !== conv.current) return null;
+        if (choice === 'device') return locateDevice(photoContext);
+        if (choice === 'list') return chooseFromList(photoContext);
+        return null;
+    }
+
+    /** Set or change the location from the catch panel or a card: identify again (the classifier depends on it). */
+    async function changeLocation(cardId) {
+        if (s.current.busy) return;
+        const id = conv.current;
+        // Freeze the place / set-location cards, so their buttons can't be pressed again
+        setItems((list) => list.map((item) => (
+            (item.type === 'place' || item.type === 'setLocation') && !item.done ? { ...item, done: true } : item)));
+        if (cardId) pending.current.delete(cardId);
+        setBusy(true);
+        const context = await chooseFromList(s.current.place);
+        if (id !== conv.current) return;
+        if (context) settlePlace(context, false);
+        if (context && s.current.photo) await identifyAndAnswer(s.current.photo);
+        else setBusy(false);
+    }
+
+    // ---------------------------------------------------------------- crop and identify
+    /** Show the detector's crop; resolves to the cropped photo (a File), or null to use the full photo. */
+    async function confirmCrop(file, detection) {
+        const [x1, y1, x2, y2] = detection.box;
+        const cardId = nextItemId++;
+        let canvas = null;
+        const choice = ask({ type: 'crop', id: cardId, url: null });
+
+        // Crop client-side with the box the detector saw. imageOrientation 'none' keeps the
+        // pixels aligned with the server, which ignores EXIF rotation.
+        createImageBitmap(file, { imageOrientation: 'none' }).then((bitmap) => {
+            const sx = bitmap.width / detection.width;
+            const sy = bitmap.height / detection.height;
+            canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((x2 - x1) * sx));
+            canvas.height = Math.max(1, Math.round((y2 - y1) * sy));
+            canvas.getContext('2d')
+                .drawImage(bitmap, x1 * sx, y1 * sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+            update(cardId, { url: canvas.toDataURL('image/jpeg', 0.9) });
+        }).catch(() => update(cardId, { url: false }));
+
+        const useCrop = await choice;
+        addUserMessage(useCrop ? "Yes, that's my fish" : 'No, use the full photo');
+        if (!useCrop || !canvas) return null;
+        return new Promise((resolve) => {
+            canvas.toBlob((blob) => resolve(blob ? new File([blob], 'crop.jpg', { type: 'image/jpeg' }) : null),
+                'image/jpeg', 0.92);
+        });
+    }
+
+    /** Identify the fish in the photo, then the first answer: species and its regulations. */
+    async function identifyAndAnswer(file) {
+        const id = conv.current;
+        const st = s.current;
+        const key = st.activeKey;
+        setBusy(true);
+
+        // Auto-crop: when the detector finds a fish, preview the crop and ask first. Asked once
+        // per photo; identifying again after a location change reuses the angler's answer.
+        if (!st.cropAsked) {
+            const t = typing('Looking for the fish');
+            try {
+                const detection = await api.detectFish(file);
+                if (id !== conv.current) return;
+                if (detection.enabled && detection.found) {
+                    remove(t);
+                    st.cropAsked = true;
+                    st.croppedPhoto = await confirmCrop(file, detection);
+                    if (id !== conv.current) return;
+                    patchCatch({ cropAsked: true, croppedPhoto: st.croppedPhoto,
+                                 ...(st.croppedPhoto ? { photoUrl: objectUrl(st.croppedPhoto) } : {}) }, key);
+                }
+            } catch (error) {
+                console.error(error);   // the preview is optional: fall back to the plain flow
+            } finally {
+                remove(t);
+            }
+        }
+
+        st.species = null;
+        st.ragKeys = [];
+        patchCatch({ species: null, scientificName: null, confidence: null, guesses: null, noFish: false,
+                     ragKeys: [], identifying: true }, key);
+        const t = typing('Identifying your fish');
+        let result;
+        try {
+            // crop=false once the angler has answered: the photo sent is already the one they chose
+            result = await api.identifyFish(st.croppedPhoto || file, st.place, !st.cropAsked);
+        } catch (error) {
+            if (id !== conv.current) return;
+            console.error(error);
+            patchCatch({ identifying: false }, key);
+            addBotMessage("Sorry, I couldn't identify that fish. Try another photo, or ask me a question.",
+                { error: true });
+            setBusy(false);
+            return;
+        } finally {
+            remove(t);
+        }
+        if (id !== conv.current) return;
+
+        if (result.confirmed === false) {
+            // Not sure enough to name the species: say so, with the classifier's top guesses
+            if (result.species === 'non_fish') {
+                patchCatch({ identifying: false, noFish: true }, key);
+                addBotMessage("I can't find a fish in this photo. Try another photo of the fish, or ask me a question.");
+            } else {
+                const guesses = (result.top_k || []).filter((guess) => guess.species !== 'non_fish')
+                    .map((guess) => ({ name: speciesName(guess), scientificName: guess.scientific_name,
+                                       confidence: guess.confidence }));
+                patchCatch({ identifying: false, guesses }, key);
+                const list = guesses.map((g) => `• ${g.name}: ${Math.round(g.confidence * 100)}%`).join('\n');
+                const text = "I can't confirm the species from this photo." +
+                    (list ? ` It might be:\n${list}\n\n` : ' ') +
+                    'Ask me about one of them, or try a closer photo of the fish.';
+                st.history.push({ role: 'bot', text });
+                push({ type: 'guesses', guesses });
+            }
+            setBusy(false);
+            return;
+        }
+        st.species = speciesName(result);
+        st.ragKeys = result.rag_keys || [];
+        patchCatch({ identifying: false, species: st.species, scientificName: result.scientific_name || null,
+                     confidence: result.confidence ?? null, ragKeys: st.ragKeys }, key);
+        // message null = no question typed: the species' regulations
+        await askQuestion(null);
+    }
+
+    // ---------------------------------------------------------------- photos
+    /** A new catch: the active one from now on. */
+    function beginCatch(file) {
+        const st = s.current;
+        const key = nextItemId++;
+        const url = objectUrl(file);
+        Object.assign(st, { photo: file, croppedPhoto: null, cropAsked: false, species: null, ragKeys: [],
+                            activeKey: key });
+        setCatches((list) => [...list, { ...EMPTY_CATCH, key, photoUrl: url, photo: file }]);
+        setActiveKey(key);
+        push({ type: 'image', url, catchKey: key });
+    }
+
+    /** Photo -> location (from the photo, the last catch's, or the angler's) -> identify -> answer */
+    async function runPhoto(file) {
+        const id = conv.current;
+        const st = s.current;
+        beginCatch(file);
+
+        setBusy(true);
+        const t = typing('Checking where it was caught');
+        let photoContext = null;
+        try {
+            photoContext = await api.locatePhoto(file);
+        } catch (error) {
+            console.error(error);   // no location service: ask instead
+        } finally {
+            remove(t);
+        }
+        if (id !== conv.current) return;
+
+        if (photoContext && photoContext.found) {
+            // The photo's own GPS: no need to ask, identify right away
+            settlePlace(photoContext, true);
+        } else if (st.place) {
+            // Another fish from the same trip: keep the location, with a button to change it
+            push({ type: 'place', context: st.place, reused: true });
+        } else {
+            const context = await askWhere(photoContext);
+            if (id !== conv.current) return;
+            if (context) settlePlace(context, false);
+        }
+        await identifyAndAnswer(file);
+    }
+
+    /** Flow 1, from the start screen: a new conversation about this photo. */
+    function startWithPhoto(file) {
+        if (!file) return;
+        reset();
+        setScreen('chat');
+        runPhoto(file);
+    }
+
+    /** Another photo during the chat: keeps the conversation going. */
+    function addPhoto(file) {
+        if (!file) return;
+        if (screen !== 'chat') {
+            startWithPhoto(file);
+            return;
+        }
+        if (s.current.busy) return;
+        runPhoto(file);
+    }
+
+    /** Switch back to an earlier catch: questions are about its species again. */
+    function selectCatch(key) {
+        const st = s.current;
+        if (st.busy || key === st.activeKey) return;
+        const c = catches.find((entry) => entry.key === key);
+        if (!c) return;
+        Object.assign(st, { photo: c.photo, croppedPhoto: c.croppedPhoto, cropAsked: c.cropAsked,
+                            species: c.species, ragKeys: c.ragKeys || [], activeKey: key });
+        setActiveKey(key);
+        push({ type: 'note', url: c.photoUrl,
+               text: c.species ? `Now asking about your ${c.species.toLowerCase()}` : 'Back to this photo' });
+    }
+
+    /** Flow 2: skip the photo and chat directly. */
+    function startChat() {
+        reset();
+        setScreen('chat');
+        addBotMessage('Hi! Ask me anything about recreational fishing regulations. ' +
+            "Tell me where you're fishing for the most accurate answer.");
+        push({ type: 'setLocation' });
+    }
+
+    const catchInfo = useMemo(() => ({
+        ...EMPTY_CATCH, ...(catches.find((c) => c.key === activeKey) || {}), place,
+    }), [catches, activeKey, place]);
+
+    // Suggested questions: about the active species, or general ones
+    const where = place ? placeLabel(place) : null;
+    const suggestions = useMemo(() => {
+        if (catchInfo.species) {
+            const fish = catchInfo.species.toLowerCase();
+            return [`What's the minimum size for ${fish}?`, 'How many can I keep per day?', 'Is it in season right now?'];
+        }
+        return [where ? `What fishing license do I need in ${where}?` : 'What fishing license do I need?',
+            'What are the red snapper rules?', 'Which species are catch-and-release only?'];
+    }, [catchInfo.species, where]);
+
+    return {
+        screen, items, busy, catchInfo, catches, activeKey, suggestions,
+        startWithPhoto, addPhoto, selectCatch, startChat, goHome, send, retry, answer, changeLocation,
+    };
+}

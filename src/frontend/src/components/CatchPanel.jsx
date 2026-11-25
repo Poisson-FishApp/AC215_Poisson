@@ -1,0 +1,138 @@
+import PhotoPicker from './PhotoPicker.jsx';
+import { CalendarIcon, FishIcon, HookIcon, PinIcon } from './Icons.jsx';
+import { formatDate, percent, placeLabel } from '../lib/format.js';
+
+function SpeciesSummary({ info }) {
+    if (info.identifying) {
+        return (
+            <div className="species species-loading" aria-live="polite">
+                <span className="eyebrow">Identifying…</span>
+                <span className="skeleton skeleton-title" />
+                <span className="skeleton skeleton-line" />
+            </div>
+        );
+    }
+    if (info.species) {
+        return (
+            <div className="species">
+                <span className="eyebrow">Your catch</span>
+                <h2 className="species-name">{info.species}</h2>
+                {info.scientificName && info.scientificName !== info.species &&
+                    <p className="species-sci">{info.scientificName}</p>}
+                {info.confidence != null && (
+                    <div className="confidence" title="How sure the classifier is">
+                        <span className="confidence-bar"><span style={{ width: percent(info.confidence) }} /></span>
+                        <span className="confidence-label">{percent(info.confidence)} match</span>
+                    </div>
+                )}
+            </div>
+        );
+    }
+    if (info.guesses) {
+        return (
+            <div className="species">
+                <span className="eyebrow">Not sure yet</span>
+                <h2 className="species-name species-unknown">Could be one of these</h2>
+                <ul className="guess-mini">
+                    {info.guesses.slice(0, 3).map((g) => (
+                        <li key={g.name}><span>{g.name}</span><span>{percent(g.confidence)}</span></li>
+                    ))}
+                </ul>
+            </div>
+        );
+    }
+    if (info.noFish) {
+        return (
+            <div className="species">
+                <span className="eyebrow">No fish found</span>
+                <h2 className="species-name species-unknown">Try another photo</h2>
+            </div>
+        );
+    }
+    if (info.photoUrl) {
+        return (
+            <div className="species">
+                <span className="eyebrow">Your catch</span>
+                <h2 className="species-name species-unknown">Getting ready…</h2>
+            </div>
+        );
+    }
+    return (
+        <div className="species">
+            <span className="eyebrow">No photo yet</span>
+            <h2 className="species-name species-unknown">Ask away</h2>
+            <p className="species-sci species-help">Add a photo any time to identify your fish and get its rules.</p>
+        </div>
+    );
+}
+
+/** Every catch so far, as thumbnails: pick one to ask about it again. */
+function CatchList({ catches, activeKey, busy, onSelect }) {
+    return (
+        <div className="catch-list">
+            <span className="catch-list-title">Your catches · {catches.length}</span>
+            <ul>
+                {catches.map((c, i) => {
+                    const name = c.species || (c.identifying ? 'Identifying…' : `Photo ${i + 1}`);
+                    const active = c.key === activeKey;
+                    return (
+                        <li key={c.key}>
+                            <button type="button" className={`catch-thumb ${active ? 'active' : ''}`} aria-pressed={active}
+                                disabled={busy && !active} onClick={() => onSelect(c.key)}
+                                aria-label={active ? `${name}: asking about this one` : `Ask about ${name}`}
+                                title={active ? `${name}: asking about this one` : `Ask about ${name}`}>
+                                <img src={c.photoUrl} alt="" />
+                            </button>
+                        </li>
+                    );
+                })}
+            </ul>
+        </div>
+    );
+}
+
+/** The catch at a glance: photo, species, where and when. A side panel on wide screens, a strip on narrow ones. */
+export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect }) {
+    const place = info.place;
+    return (
+        <aside className="catch panel" aria-label="Your catch">
+            <div className="catch-photo">
+                {info.photoUrl
+                    ? <img src={info.photoUrl} alt="Your fish" />
+                    : <div className="catch-photo-empty"><HookIcon /></div>}
+                {info.identifying && <span className="scan" aria-hidden="true" />}
+            </div>
+
+            <div className="catch-body">
+                <SpeciesSummary info={info} />
+
+                <dl className="catch-facts">
+                    <div>
+                        <dt><PinIcon /><span className="visually-hidden">Location</span></dt>
+                        <dd>
+                            <span className={place ? '' : 'muted'}>{place ? placeLabel(place) : 'No location set'}</span>
+                            <button type="button" className="link-button" onClick={() => onChangeLocation()} disabled={busy}>
+                                {place ? 'Change' : 'Set'}
+                            </button>
+                        </dd>
+                    </div>
+                    {place && place.catch_date && (
+                        <div>
+                            <dt><CalendarIcon /><span className="visually-hidden">Date</span></dt>
+                            <dd>Caught {formatDate(place.catch_date)}</dd>
+                        </div>
+                    )}
+                </dl>
+            </div>
+
+            {catches.length > 1 &&
+                <CatchList catches={catches} activeKey={activeKey} busy={busy} onSelect={onSelect} />}
+
+            <div className="catch-actions">
+                <PhotoPicker onPick={onPhoto} disabled={busy} testId="panel-photo-input"
+                    label={catches.length ? 'Add another fish' : 'Add a photo'} className="btn btn-secondary btn-small" />
+            </div>
+            <FishIcon className="catch-watermark" aria-hidden="true" />
+        </aside>
+    );
+}

@@ -1,0 +1,197 @@
+/* Design tokens and base styles: a golden-hour sky over deep indigo water, with light frosted
+   panels on top, so text stays dark on light and easy to read. */
+
+:root {
+    /* sky and water */
+    --sky-top: #4f7fb6;
+    --sky-mid: #a5b2c8;
+    --sky-low: #f2bd84;
+    --sky-horizon: #ec9a54;   /* the headline's amber, so sky and text match */
+    --sun: #ffe3a1;
+    --on-sky: #1b2f57;
+    --on-sky-soft: rgba(27, 47, 87, 0.75);
+    --water-top: #33578e;
+    --water-mid: #22335f;
+    --water-deep: #111c3b;
+    --water-floor: #0b1430;
+
+    /* panels and text */
+    --panel: rgba(253, 249, 243, 0.93);
+    --panel-solid: #fdf9f3;
+    --panel-border: rgba(255, 255, 255, 0.65);
+    --panel-shadow: 0 24px 60px -20px rgba(8, 12, 36, 0.55), 0 2px 6px rgba(8, 12, 36, 0.12);
+    --ink: #1d2244;
+    --ink-soft: #4b5072;
+    --ink-faint: #7a7d98;
+    --line: rgba(29, 34, 68, 0.12);
+    --on-water: #fbf1e4;
+    --on-water-soft: rgba(251, 241, 228, 0.78);
+
+    /* accents */
+    /* one orange family, from the sky's horizon to the logo's fish */
+    --amber: #ec9a54;         /* sky horizon, headline */
+    --orange: #e07c44;        /* the logo's fish, buttons and other filled accents (dark text on top) */
+    --orange-deep: #d66a3d;   /* hover on orange buttons */
+    --orange-text: #a84a2a;   /* small orange text and icons on the light panels */
+    --amber-soft: #fbe3c6;
+    --indigo: #2e3b70;
+    --indigo-soft: #e9ecf7;
+    --success: #2f7d63;
+
+    --radius-lg: 22px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+
+    --font-display: 'Fraunces Variable', Georgia, 'Times New Roman', serif;
+    --font-body: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+    /* where the water's surface is, from the top of the page */
+    --surface: 148px;
+    --gutter: clamp(16px, 3vw, 40px);
+}
+
+@media (max-width: 720px) {
+    :root {
+        --surface: 112px;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html,
+body,
+#root {
+    height: 100%;
+}
+
+body {
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.55;
+    color: var(--ink);
+    background: var(--water-deep);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: default;
+}
+
+:focus-visible {
+    outline: 3px solid var(--amber);
+    outline-offset: 2px;
+}
+
+img {
+    display: block;
+    max-width: 100%;
+}
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Buttons */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 13px 22px;
+    border: none;
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 16px;
+    line-height: 1.2;
+    text-decoration: none;
+    transition: background 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.btn svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+}
+
+.btn-primary {
+    background: var(--orange);
+    color: var(--ink);
+    box-shadow: 0 8px 20px -8px rgba(217, 103, 63, 0.75);
+}
+
+.btn-primary:hover:not(:disabled) {
+    background: var(--orange-deep);
+    transform: translateY(-1px);
+}
+
+.btn-secondary {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1.5px var(--line), inset 0 0 0 1.5px rgba(29, 34, 68, 0.1);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background: var(--indigo-soft);
+}
+
+.btn-ghost {
+    background: rgba(255, 255, 255, 0.55);
+    color: var(--on-sky);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8), 0 4px 14px -6px rgba(27, 47, 87, 0.35);
+    backdrop-filter: blur(6px);
+}
+
+.btn-ghost:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.8);
+}
+
+.btn-small {
+    padding: 8px 14px;
+    font-size: 14px;
+}
+
+.btn:disabled {
+    opacity: 0.5;
+}
+
+.link-button {
+    border: none;
+    background: none;
+    color: var(--orange-text);
+    font-weight: 600;
+    font-size: 14px;
+    padding: 2px 4px;
+    border-radius: 6px;
+}
+
+.link-button:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.link-button:disabled {
+    color: var(--ink-faint);
+}

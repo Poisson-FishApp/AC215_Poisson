@@ -1,0 +1,427 @@
+/* The background scene (components/Scene.jsx). Everything here sits behind the app, ignores the
+   pointer, and only animates transform and opacity. */
+
+.scene {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ sky */
+.sky {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: calc(var(--surface) + 10px);
+    background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 38%, var(--sky-low) 68%, var(--sky-horizon) 100%);
+}
+
+.sun {
+    position: absolute;
+    left: 44%;
+    top: calc(var(--surface) - 118px);
+    width: 170px;
+    height: 170px;
+    margin-left: -85px;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--sun) 0 24%, rgba(255, 214, 140, 0.55) 30%, rgba(255, 196, 120, 0.22) 48%, rgba(255, 190, 120, 0) 70%);
+}
+
+.cloud {
+    position: absolute;
+    left: 0;
+    fill: rgba(255, 232, 208, 0.9);
+    animation: drift linear infinite;
+}
+
+.cloud-1 { top: 12px; width: 170px; opacity: 0.63; animation-duration: 140s; animation-delay: -30s; }
+.cloud-2 { top: 38px; width: 120px; opacity: 0.39; animation-duration: 190s; animation-delay: -120s; }
+.cloud-3 { top: 2px; width: 110px; opacity: 0.45; animation-duration: 230s; animation-delay: -170s; }
+
+.birds {
+    position: absolute;
+    left: 30%;
+    top: 24%;
+    width: 72px;
+    fill: none;
+    stroke: rgba(27, 47, 87, 0.5);
+    stroke-width: 2;
+    stroke-linecap: round;
+    animation: glide 30s ease-in-out infinite alternate;
+}
+
+/* ------------------------------------------------------------------ surface */
+.surface {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(var(--surface) - 58px);
+    height: 90px;
+}
+
+.wave {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 200%;
+    height: 100%;
+    animation: wave-slide linear infinite;
+}
+
+.wave-back {
+    z-index: 1;
+    fill: #b5a9be;
+    animation-duration: 38s;
+}
+
+.wave-mid {
+    z-index: 2;
+    fill: #5a7bb2;
+    animation-duration: 26s;
+    animation-direction: reverse;
+}
+
+.wave-front {
+    z-index: 4;
+    fill: var(--water-top);
+    animation-duration: 18s;
+}
+
+/* ------------------------------------------------------------------ boat, line and hook */
+.rig {
+    position: absolute;
+    z-index: 3;
+    left: min(62%, calc(100% - 260px));
+    top: calc(var(--surface) - 88px);
+    width: 200px;
+}
+
+.rig-bob {
+    position: relative;
+    animation: bob 6s ease-in-out infinite;
+    transform-origin: 40% 85%;
+}
+
+.boat {
+    display: block;
+    width: 200px;
+    height: 110px;
+}
+
+/* the boat and angler in silhouette against the low sun */
+.boat path,
+.boat rect,
+.boat circle {
+    fill: #2a2441;
+    stroke: #2a2441;
+}
+
+.boat .boat-rod,
+.boat .boat-vest-strap {
+    fill: none;
+}
+
+.line {
+    position: absolute;
+    left: 175px;
+    top: 9px;
+    width: 1.5px;
+    height: clamp(220px, 44vh, 480px);
+    background: linear-gradient(180deg, rgba(27, 47, 87, 0.6) 0 76px, rgba(240, 246, 255, 0.55) 84px, rgba(240, 246, 255, 0.35));
+    transform-origin: top center;
+    animation: sway 7s ease-in-out infinite;
+}
+
+.hook {
+    position: absolute;
+    bottom: -52px;
+    left: -14px;
+    width: 30px;
+    height: 60px;
+    stroke: #f3e7d3;
+}
+
+.hook .lure {
+    fill: var(--amber);
+    stroke: none;
+}
+
+/* ------------------------------------------------------------------ water */
+.water {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--surface);
+    bottom: 0;
+    background: linear-gradient(180deg, var(--water-top) 0%, var(--water-mid) 32%, var(--water-deep) 70%, var(--water-floor) 100%);
+}
+
+/* the sun's reflection just under the surface */
+.glints {
+    position: absolute;
+    left: 44%;
+    top: 4px;
+    width: 0;
+}
+
+.glints span {
+    position: absolute;
+    height: 2px;
+    border-radius: 2px;
+    background: rgba(255, 214, 150, 0.65);
+    animation: glint 4s ease-in-out infinite;
+}
+
+.glints span:nth-child(1) { width: 90px; left: -45px; top: 4px; }
+.glints span:nth-child(2) { width: 60px; left: -20px; top: 14px; animation-delay: -1s; }
+.glints span:nth-child(3) { width: 70px; left: -55px; top: 24px; animation-delay: -2s; opacity: 0.6; }
+.glints span:nth-child(4) { width: 36px; left: -10px; top: 36px; animation-delay: -3s; opacity: 0.5; }
+.glints span:nth-child(5) { width: 24px; left: -30px; top: 48px; animation-delay: -1.5s; opacity: 0.4; }
+
+.rays {
+    position: absolute;
+    inset: 0;
+}
+
+.scene-start .rays {
+    display: none;
+}
+
+.rays span {
+    position: absolute;
+    top: -20px;
+    height: 70%;
+    width: 90px;
+    background: linear-gradient(180deg, rgba(255, 222, 170, 0.17), rgba(255, 222, 170, 0));
+    transform: skewX(-18deg);
+    transform-origin: top;
+    animation: ray 9s ease-in-out infinite alternate;
+}
+
+.rays span:nth-child(1) { left: 32%; width: 60px; }
+.rays span:nth-child(2) { left: 40%; width: 120px; animation-delay: -3s; }
+.rays span:nth-child(3) { left: 50%; width: 50px; animation-delay: -5s; }
+.rays span:nth-child(4) { left: 21%; width: 90px; animation-delay: -7s; }
+
+/* fish */
+.swimmers {
+    position: absolute;
+    inset: 0 0 12% 0;
+}
+
+.swimmer {
+    position: absolute;
+    left: 0;
+    animation: swim linear infinite;
+    fill: #5d6ca8;
+    opacity: 0.55;
+}
+
+.swimmer.reverse {
+    animation-name: swim-back;
+}
+
+.swimmer.reverse .fish-shape {
+    transform: scaleX(-1);
+}
+
+/* the logo's fish, in its own orange */
+.swimmer.warm {
+    fill: var(--orange);
+    opacity: 0.7;
+}
+
+.swimmer.far {
+    fill: #3b4a82;
+    opacity: 0.6;
+}
+
+.swimmer.school {
+    width: 130px;
+    height: 40px;
+    fill: #7f8cc0;
+    opacity: 0.45;
+}
+
+.swimmer.school .bob {
+    position: absolute;
+    width: 30px;
+}
+
+.bob {
+    animation: bob-fish 5s ease-in-out infinite;
+}
+
+.fish-shape {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.fish-eye {
+    fill: var(--water-deep);
+    opacity: 0.6;
+}
+
+.bubbles span {
+    position: absolute;
+    bottom: 10%;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.2px solid rgba(220, 230, 255, 0.35);
+    animation: rise 14s linear infinite;
+    opacity: 0;
+}
+
+.bubbles span:nth-child(1) { left: 6%; }
+.bubbles span:nth-child(2) { left: 8%; width: 4px; height: 4px; animation-delay: -4s; }
+.bubbles span:nth-child(3) { left: 47%; animation-delay: -8s; animation-duration: 18s; }
+.bubbles span:nth-child(4) { left: 89%; width: 5px; height: 5px; animation-delay: -2s; }
+.bubbles span:nth-child(5) { left: 91%; animation-delay: -10s; animation-duration: 16s; }
+.bubbles span:nth-child(6) { left: 73%; width: 4px; height: 4px; animation-delay: -6s; }
+
+/* sea floor and kelp */
+.seafloor {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 30%;
+}
+
+.dunes {
+    position: absolute;
+    inset: auto 0 0 0;
+    width: 100%;
+    height: 50%;
+}
+
+.dune-back {
+    fill: #142046;
+}
+
+.dune-front {
+    fill: #0d1734;
+}
+
+.kelp {
+    position: absolute;
+    bottom: 4%;
+    width: 44px;
+    fill: #1d3a4e;
+    stroke: #1d3a4e;
+    transform-origin: bottom center;
+    animation: kelp 8s ease-in-out infinite alternate;
+}
+
+.kelp.far {
+    fill: #182a48;
+    stroke: #182a48;
+    bottom: 9%;
+}
+
+/* ------------------------------------------------------------------ motion */
+@keyframes wave-slide {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+}
+
+@keyframes bob {
+    0%, 100% { transform: translateY(0) rotate(-1.2deg); }
+    50% { transform: translateY(5px) rotate(1.2deg); }
+}
+
+@keyframes sway {
+    0%, 100% { transform: rotate(-1.5deg); }
+    50% { transform: rotate(1.5deg); }
+}
+
+@keyframes swim {
+    from { transform: translateX(-200px); }
+    to { transform: translateX(calc(100vw + 40px)); }
+}
+
+@keyframes swim-back {
+    from { transform: translateX(calc(100vw + 40px)); }
+    to { transform: translateX(-200px); }
+}
+
+@keyframes bob-fish {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+}
+
+@keyframes rise {
+    0% { transform: translateY(0); opacity: 0; }
+    10% { opacity: 1; }
+    90% { opacity: 0.8; }
+    100% { transform: translateY(-60vh); opacity: 0; }
+}
+
+@keyframes kelp {
+    from { transform: rotate(-3deg); }
+    to { transform: rotate(3deg); }
+}
+
+@keyframes ray {
+    from { opacity: 0.4; }
+    to { opacity: 1; }
+}
+
+@keyframes glint {
+    0%, 100% { opacity: 0.25; transform: scaleX(0.7); }
+    50% { opacity: 0.9; transform: scaleX(1); }
+}
+
+@keyframes drift {
+    from { transform: translateX(-220px); }
+    to { transform: translateX(calc(100vw + 40px)); }
+}
+
+@keyframes glide {
+    from { transform: translate(0, 0); }
+    to { transform: translate(60px, -6px); }
+}
+
+/* Small screens: a smaller boat, tucked to the right */
+@media (max-width: 720px) {
+    .rig {
+        left: auto;
+        right: 4px;
+        top: calc(var(--surface) - 66px);
+        transform: scale(0.62);
+        transform-origin: top right;
+    }
+
+    .sun {
+        left: 58%;
+        top: calc(var(--surface) - 86px);
+        width: 110px;
+        height: 110px;
+        margin-left: -55px;
+    }
+
+    .glints {
+        left: 58%;
+    }
+
+    .cloud-1 { width: 120px; }
+
+    /* the rig is scaled down here, so the surface is further down its line */
+    .line {
+        background: linear-gradient(180deg, rgba(27, 47, 87, 0.6) 0 94px, rgba(240, 246, 255, 0.55) 102px, rgba(240, 246, 255, 0.35));
+    }
+
+    .birds {
+        display: none;
+    }
+}
+
+/* Motion off (the system's reduced-motion setting; hooks/useMotion.js):
+   everything holds still where it is */
+:root[data-motion='off'] .scene *,
+:root[data-motion='off'] .scene *::before,
+:root[data-motion='off'] .scene *::after {
+    animation-play-state: paused !important;
+}

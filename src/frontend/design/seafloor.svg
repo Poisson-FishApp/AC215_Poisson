@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The sea-floor dunes (Scene.jsx, seafloor). In the app this 1440 x 160 drawing is stretched to the
+     full width of the screen and squashed to about 15% of the water's height, so keep the shapes long
+     and low, and keep them touching the left edge, the right edge and the bottom. The backdrop is ignored. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 160">
+  <rect id="backdrop" x="0" y="0" width="1440" height="160" fill="#1c2c5c"/>
+  <path id="dune-back" fill="#142046" d="M0 70 C180 40 360 90 560 64 C760 38 940 84 1140 60 C1280 44 1380 56 1440 50 V160 H0 Z"/>
+  <path id="dune-front" fill="#0d1734" d="M0 112 C220 86 420 128 660 104 C880 82 1080 124 1300 100 C1360 94 1410 98 1440 96 V160 H0 Z"/>
+</svg>

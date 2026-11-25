@@ -3,55 +3,18 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
-    <meta http-equiv="Pragma" content="no-cache" />
-    <meta http-equiv="Expires" content="0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#4a7fbb">
+    <meta name="description" content="Identify your catch from a photo and see the fishing regulations that apply.">
     <title>Poisson</title>
-    <link rel="icon" href="assets/fish-logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <!-- The API's URL: empty here; serve.sh rewrites it on Cloud Run (see src/api.js) -->
+    <script src="/config.js"></script>
 </head>
 
 <body>
-    <div class="app">
-        <!-- Header -->
-        <header class="header">
-            <button class="back-button hidden" id="back-button" aria-label="Back to start">‹</button>
-            <div class="logo">
-                <img src="assets/fish-logo.svg" alt="" class="logo-icon">
-                <h1>Poisson</h1>
-            </div>
-        </header>
-
-        <!-- Screen 1: start -->
-        <main class="screen start-screen" id="start-screen">
-            <img src="assets/fish-logo.svg" alt="" class="start-icon">
-            <h2>What did you catch?</h2>
-            <p class="start-subtitle">Upload a photo of your fish to identify the species and see the fishing
-                regulations that apply.</p>
-
-            <!-- The label opens the file picker (or the camera on a phone) -->
-            <label class="primary-button" for="photo-input">📷 Upload a fish photo</label>
-            <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
-
-            <button class="secondary-button" id="skip-button">Skip, just ask a question</button>
-        </main>
-
-        <!-- Screen 2: chat -->
-        <main class="screen chat-screen hidden" id="chat-screen">
-            <div class="messages" id="messages" aria-live="polite"></div>
-
-            <form class="chat-input" id="chat-form">
-                <!-- maxlength: the API's limit on a question (src/api-service/api/limits.py) -->
-                <input type="text" id="chat-text" placeholder="ask a fishy question..." autocomplete="off" maxlength="1000">
-                <button type="submit" id="send-button" aria-label="Send">➤</button>
-            </form>
-        </main>
-    </div>
-
-    <script src="config.js"></script>
-    <script src="api.js"></script>
-    <script src="main.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
 </body>
 
 </html>

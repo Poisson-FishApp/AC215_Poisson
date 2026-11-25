@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 64" fill="none" stroke="#efe3c7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-  <!-- Body and crossed tail, after the Poisson mockup logo -->
-  <path d="M44 32 C56 10, 92 8, 112 32 C92 56, 56 54, 44 32 Z"/>
-  <path d="M44 32 L10 10 M44 32 L10 54"/>
-  <circle cx="94" cy="28" r="4" fill="#efe3c7" stroke="none"/>
-</svg>

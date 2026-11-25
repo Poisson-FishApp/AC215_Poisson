@@ -55,7 +55,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 | Component | Folder | What it does |
 |---|---|---|
-| Web app | [`src/frontend`](src/frontend/README.md) | Photo upload or skip → where and when it was caught (the photo's GPS, the device, or a list) → optional crop → species → chat with cited sources. Static HTML/CSS/JS |
+| Web app | [`src/frontend`](src/frontend/README.md) | Photo upload or skip → where and when it was caught (the photo's GPS, the device, or a list) → optional crop → species → chat with cited sources. React + Vite |
 | API | [`src/api-service`](src/api-service/README.md) | FastAPI backend the web app calls: `/predict`, `/detect`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions`. Forwards to the services below; size and rate limits on `/chat`; structured request logs |
 | Fish identifier | [`src/zero-shot-deploy`](src/zero-shot-deploy/README.md) | Serves a zero-shot release: BioCLIP 2 choosing between ~1,970 species, weighed by the jurisdiction. GPU on the VM, CPU on Cloud Run (~2 s a photo) |
 | Zero-shot pipeline | [`src/zero-shot`](src/zero-shot/README.md) | Builds the classes (the regulations' species plus GBIF records near anglers), location tiers and evaluation; data versioned with DVC; publishes releases. **77.5% on iNaturalist test photos at their real location** (68.9% without) |
@@ -78,7 +78,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 ```
                           ┌────────────────────┐
-  browser  ─────────────► │ frontend           │  static HTML/CSS/JS
+  browser  ─────────────► │ frontend           │  React + Vite
                           └─────────┬──────────┘
                                     │ /locate*  /detect  /predict  /chat
                           ┌─────────▼──────────┐
@@ -118,7 +118,7 @@ Poisson/
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
 ├── screenshots/                # UI and deployment screenshots
 └── src/
-    ├── frontend/               # web app: index.html, main.js, api.js, config.js
+    ├── frontend/               # web app: React + Vite (src/App.jsx, src/api.js, public/config.js)
     ├── api-service/            # FastAPI backend: api/ (main, limits, monitoring, service_auth), tests/
     ├── zero-shot/              # zero-shot pipeline: cli.py, release.py; geo/fishbase/gbif .dvc
     ├── zero-shot-deploy/       # fish identifier server; Dockerfile (GPU), Dockerfile.cpu (Cloud Run)

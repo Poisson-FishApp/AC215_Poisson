@@ -25,15 +25,23 @@
 services:
     # ---------------------------------------------------------------- app
     frontend:
-        image: poisson-frontend-simple
-        build: ./src/frontend
+        image: poisson-frontend
+        # The Vite dev server (the image's "dev" stage): edits in src/frontend reload in the browser
+        build:
+            context: ./src/frontend
+            target: dev
         container_name: poisson-frontend
-        # Image entrypoint is bash; -c-1 disables caching so edits show on reload
-        command: ["-c", "http-server -c-1 -p 8080"]
         ports:
             - 8080:8080
+        environment:
+            # Watch by polling: a bind mount from Windows/macOS doesn't pass file events in
+            - VITE_POLLING=true
+            # VITE_USE_PLACEHOLDERS=true clicks through the UI without the API
+            - VITE_USE_PLACEHOLDERS=${VITE_USE_PLACEHOLDERS:-false}
         volumes:
             - ./src/frontend:/app
+            # the image's node_modules (Linux builds), not the host's
+            - /app/node_modules
         depends_on:
             - api-service
 

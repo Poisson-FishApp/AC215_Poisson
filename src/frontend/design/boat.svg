@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 200 110">
+  <!-- Generator: Adobe Illustrator 30.1.0, SVG Export Plug-In . SVG Version: 2.1.1 Build 136)  -->
+  <defs>
+    <style>
+      .st0 {
+        stroke: #c65a45;
+        stroke-width: .6px;
+      }
+
+      .st0, .st1, .st2, .st3 {
+        fill: none;
+      }
+
+      .st1 {
+        stroke-width: 2px;
+      }
+
+      .st1, .st2, .st4, .st3 {
+        stroke: #2a2441;
+      }
+
+      .st2 {
+        stroke-width: 2.5px;
+      }
+
+      .st2, .st3 {
+        stroke-linecap: round;
+      }
+
+      .st4 {
+        fill: #2a2441;
+      }
+
+      .st3 {
+        stroke-width: 2.4px;
+      }
+
+      .st5 {
+        fill: #f2bd84;
+      }
+    </style>
+  </defs>
+  <rect id="backdrop" class="st5" width="200" height="110"/>
+  <g id="boat">
+    <path id="motor" class="st4" d="M2,56h12v16l-4,20h-4l2-20-6-2v-14Z"/>
+    <path id="vest" class="st4" d="M88,40c4-4,18-4,22,0l4,30h-30l4-30Z"/>
+    <path id="vest-straps" class="st1" d="M93,40l2,30M105,40l-2,30"/>
+    <path id="arm" class="st4" d="M108,44l20-4,2,4-20,8-2-8Z"/>
+    <circle id="head" class="st4" cx="99" cy="31" r="7"/>
+    <path id="hat" class="st4" d="M89.57,31.89l17.46-5.38c.31-.1.34-.56.04-.74,0,0-3.81-2.32-3.85-2.37-3.3-5.57-12.77-2.62-12.25,3.88l-1.85,4.03c-.14.31.14.68.45.59Z"/>
+    <rect id="cooler" class="st4" x="40" y="58" width="26" height="12" rx="2" ry="2"/>
+    <path id="cooler-lid" class="st4" d="M42,58h22c1.1,0,2,.9,2,2h0c0,1.1-.9,2-2,2h-22c-1.1,0-2-.9-2-2h0c0-1.1.9-2,2-2Z"/>
+    <path id="hull" class="st4" d="M8,70h142c-2,10-10,20-26,24H34c-14-2-22-10-26-24Z"/>
+    <path id="stripe" class="st4" d="M10.5,77h136l-1.5,4H12.5l-2-4Z"/>
+    <path id="bottom" class="st4" d="M16,88h124c-6,5-12,8-20,8H36c-8,0-15-3-20-8Z"/>
+    <path id="rail" class="st2" d="M8,70h142"/>
+    <path id="rod" class="st3" d="M126,44c20-18,36-30,50-36"/>
+  </g>
+  <circle id="rod-tip-marker" class="st0" cx="176" cy="8" r="2"/>
+</svg>

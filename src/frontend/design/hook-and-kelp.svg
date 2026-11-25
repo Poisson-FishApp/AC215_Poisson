@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The hook with its lure (Scene.jsx, Hook: a 30 x 60 box; the line attaches at the top of the eye)
+     and a kelp stalk (Scene.jsx, Kelp: a 40 x 200 box, rooted at the bottom middle).
+     The kelp is reused at several heights and in two shades. The hook and the kelp stalk are strokes.
+     Colours as in styles/scene.css. Guides, labels and the backdrop are ignored. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 230">
+  <rect id="backdrop" x="0" y="0" width="120" height="230" fill="#2b4677"/>
+  <g id="guides" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-dasharray="3 3" stroke-width="0.5">
+    <rect id="box-hook" x="10" y="10" width="30" height="60"/>
+    <rect id="box-kelp" x="70" y="10" width="40" height="200"/>
+  </g>
+  <g id="labels" fill="#ffffff" fill-opacity="0.6" font-family="Arial, sans-serif" font-size="8">
+    <text x="10" y="84">hook</text>
+    <text x="70" y="222">kelp</text>
+  </g>
+
+  <g id="hook" transform="translate(10 10)" stroke="#f3e7d3">
+    <circle id="hook-eye" cx="15" cy="5" r="3.2" fill="none" stroke-width="2"/>
+    <path id="hook-shank" d="M15 8 V40 C15 50 4 50 4 42 L8 38" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path id="lure" d="M15 14 C21 18 21 26 15 30 C9 26 9 18 15 14 Z" fill="#f0a25a" stroke="none"/>
+  </g>
+
+  <g id="kelp" transform="translate(70 10)" fill="#1d3a4e" stroke="#1d3a4e">
+    <path id="kelp-stalk" d="M20 200 C10 160 30 130 18 96 C8 66 28 40 20 0" fill="none" stroke-width="5" stroke-linecap="round"/>
+    <path id="kelp-leaf-1" d="M19 150 C8 144 4 132 6 124 C14 128 20 138 19 150 Z"/>
+    <path id="kelp-leaf-2" d="M21 112 C32 106 36 94 34 86 C26 90 20 100 21 112 Z"/>
+    <path id="kelp-leaf-3" d="M19 66 C8 60 6 48 8 42 C16 46 20 56 19 66 Z"/>
+  </g>
+</svg>

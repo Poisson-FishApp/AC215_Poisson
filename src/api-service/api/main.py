@@ -14,7 +14,7 @@ Endpoints:
 - GET  /jurisdictions  the choices for picking a location by hand
   (the /locate endpoints forward to the location-service)
 
-Response shapes are the ones the frontend expects (see src/frontend/api.js).
+Response shapes are the ones the frontend expects (see src/frontend/src/api.js).
 
 On Cloud Run the services are private, so every forwarded request carries an ID token
 (service_auth.py); in docker compose they're reached over plain http:// without one.
