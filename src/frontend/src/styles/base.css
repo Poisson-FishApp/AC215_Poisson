@@ -17,7 +17,6 @@
 
     /* panels and text */
     --panel: rgba(253, 249, 243, 0.93);
-    --panel-solid: #fdf9f3;
     --panel-border: rgba(255, 255, 255, 0.65);
     --panel-shadow: 0 24px 60px -20px rgba(8, 12, 36, 0.55), 0 2px 6px rgba(8, 12, 36, 0.12);
     --ink: #1d2244;
@@ -36,7 +35,7 @@
     --amber-soft: #fbe3c6;
     --indigo: #2e3b70;
     --indigo-soft: #e9ecf7;
-    --success: #2f7d63;
+    --indigo-hover: #dde2f2;   /* hover on the light indigo buttons */
 
     --radius-lg: 22px;
     --radius-md: 14px;

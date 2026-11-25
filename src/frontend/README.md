@@ -2,7 +2,7 @@
 
 The Poisson web app: **React 18 + Vite**. Every backend call goes to the API service (`src/api-service`) through `src/api.js`.
 
-The look is a golden-hour fishing scene. A warm sky with drifting clouds sits over the water's surface, with an angler's boat in silhouette whose line and hook run down into the water. Below are fish (one of them the logo's fish), light rays and kelp in deep blue water. The app sits on light frosted panels on top. The logo is the word "Poisson" whose first "o" is an orange fish and whose "i" is dotted with a bubble. The accents are one orange family, from the sky's amber to the logo fish's orange (`base.css`). The editable source drawings for the logo and the background shapes are in `design/`. The layout adapts to the screen:
+The look is a golden-hour fishing scene. A warm sky with drifting clouds sits over the water's surface, with an angler's boat in silhouette whose line and hook run down into the water. Below are fish (one of them the logo's fish), light rays and kelp in deep blue water. The app sits on light frosted panels on top. The logo is the word "Poisson", with an orange fish in its first "o" and two bubbles cut through the second; the fish on its own is the chat avatar and the browser-tab icon. The accents are one orange family, from the sky's amber to the logo fish's orange (`base.css`). The editable source drawings for the logo and the background shapes are in `design/`. The layout adapts to the screen:
 
 - **Wide screens (≥ 1000 px):** the catch panel (photo, species, confidence, location, date) and the chat sit side by side.
 - **Narrow screens and phones:** one column, with the catch as a compact strip above the chat.
@@ -80,7 +80,7 @@ npm run build                              # production bundle in dist/
 | `src/**/*.test.js(x)` | Vitest tests: helpers, and the app's flows against a mocked API |
 | `public/config.js` | The API's URL when it isn't port 9000 of this host (Cloud Run); empty in the repo |
 | `public/favicon.svg` | The logo's fish |
-| `design/` | Editable SVG drawings of the logo and the background shapes; changes are copied into `Logo.jsx`, `Scene.jsx` and `favicon.svg` by hand |
+| `design/` | Editable SVG drawings (Illustrator, Inkscape, Figma) of the logo (`wordmark.svg`, `fish-mark.svg`) and the background shapes. Not part of the build: after editing one, copy its paths into `src/components/Logo.jsx`, `Scene.jsx` or `public/favicon.svg` |
 | `Dockerfile` | `dev` stage (compose: Vite dev server); default stage runs the tests, builds, and serves `dist/` with `http-server` (`serve.sh`, Cloud Run) |
 
 Fonts (Fraunces for headings, Inter for text) are bundled from `@fontsource-variable`, so the app makes no calls to font CDNs.
