@@ -55,13 +55,6 @@ export const RetryIcon = (p) => (
     </Icon>
 );
 
-export const HookIcon = (p) => (
-    <Icon {...p}>
-        <circle cx="14" cy="4" r="1.8" />
-        <path d="M14 6v9a4.5 4.5 0 0 1-9 0v-1.5l2.5 2" />
-    </Icon>
-);
-
 export const FishIcon = (p) => (
     <Icon {...p}>
         <path d="M3 12c3-5 10-6 15 0-5 6-12 5-15 0z" />
@@ -85,8 +78,8 @@ export const ExternalIcon = (p) => (
 
 export const AddPhotoIcon = (p) => (
     <Icon {...p}>
-        <path d="M13 6h2l1.5-2h-6L9 6H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6" />
-        <circle cx="11" cy="12.5" r="3.2" />
-        <path d="M19 3v6M16 6h6" />
+        <path d="M14.5 8l-1.5-2H9L7.5 8H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6" />
+        <circle cx="11" cy="14" r="3.2" />
+        <path d="M19.5 3v6M16.5 6h6" />
     </Icon>
 );

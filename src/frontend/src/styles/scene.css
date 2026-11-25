@@ -97,6 +97,12 @@
     width: 200px;
 }
 
+/* the chat page: a smaller boat, still sitting on the water (88px down the rig) */
+.page-chat .rig {
+    transform: scale(0.8);
+    transform-origin: 40% 88px;
+}
+
 .rig-bob {
     position: relative;
     animation: bob 6s ease-in-out infinite;
@@ -156,28 +162,6 @@
     bottom: 0;
     background: linear-gradient(180deg, var(--water-top) 0%, var(--water-mid) 32%, var(--water-deep) 70%, var(--water-floor) 100%);
 }
-
-/* the sun's reflection just under the surface */
-.glints {
-    position: absolute;
-    left: 44%;
-    top: 4px;
-    width: 0;
-}
-
-.glints span {
-    position: absolute;
-    height: 2px;
-    border-radius: 2px;
-    background: rgba(255, 214, 150, 0.65);
-    animation: glint 4s ease-in-out infinite;
-}
-
-.glints span:nth-child(1) { width: 90px; left: -45px; top: 4px; }
-.glints span:nth-child(2) { width: 60px; left: -20px; top: 14px; animation-delay: -1s; }
-.glints span:nth-child(3) { width: 70px; left: -55px; top: 24px; animation-delay: -2s; opacity: 0.6; }
-.glints span:nth-child(4) { width: 36px; left: -10px; top: 36px; animation-delay: -3s; opacity: 0.5; }
-.glints span:nth-child(5) { width: 24px; left: -30px; top: 48px; animation-delay: -1.5s; opacity: 0.4; }
 
 .rays {
     position: absolute;
@@ -369,11 +353,6 @@
     to { opacity: 1; }
 }
 
-@keyframes glint {
-    0%, 100% { opacity: 0.25; transform: scaleX(0.7); }
-    50% { opacity: 0.9; transform: scaleX(1); }
-}
-
 @keyframes drift {
     from { transform: translateX(-220px); }
     to { transform: translateX(calc(100vw + 40px)); }
@@ -394,16 +373,18 @@
         transform-origin: top right;
     }
 
+    .page-chat .rig {
+        top: calc(var(--surface) - 53px);
+        transform: scale(0.5);
+        transform-origin: top right;
+    }
+
     .sun {
         left: 58%;
         top: calc(var(--surface) - 86px);
         width: 110px;
         height: 110px;
         margin-left: -55px;
-    }
-
-    .glints {
-        left: 58%;
     }
 
     .cloud-1 { width: 120px; }

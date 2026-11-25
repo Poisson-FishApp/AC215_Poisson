@@ -88,11 +88,11 @@ const FISH = {
 
 // Fish crossing the water: depth (top, as % of the water), size, speed, direction
 const SWIMMERS = [
-    { kind: 'mark', top: 16, size: 100, duration: 70, delay: -18, tone: 'warm' },
-    { kind: 'tuna', top: 38, size: 150, duration: 55, delay: -40, reverse: true },
+    { kind: 'mark', top: 42, size: 100, duration: 70, delay: -18, tone: 'warm' },
+    { kind: 'tuna', top: 26, size: 150, duration: 55, delay: -40, reverse: true },
     { kind: 'round', top: 60, size: 90, duration: 85, delay: -5 },
     { kind: 'bass', top: 74, size: 70, duration: 95, delay: -60, reverse: true, tone: 'far' },
-    { kind: 'round', top: 30, size: 60, duration: 110, delay: -80, tone: 'far' },
+    { kind: 'round', top: 12, size: 60, duration: 110, delay: -80, tone: 'far' },
 ];
 
 // Schools of minnows: offsets of each fish within the school
@@ -167,9 +167,6 @@ export default function Scene({ start = false }) {
             </div>
 
             <div className="water">
-                <div className="glints">
-                    <span /><span /><span /><span /><span />
-                </div>
                 <div className="rays">
                     <span /><span /><span /><span />
                 </div>

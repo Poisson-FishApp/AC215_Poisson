@@ -11,8 +11,8 @@ export default function StartScreen({ onPhoto, onChat }) {
     return (
         <main className="start">
             <section className="start-hero">
-                <p className="eyebrow">Stay hooked on the rules of recreational fishing</p>
                 <h1>What did you <em>catch</em>?</h1>
+                <p className="eyebrow">Stay hooked on the rules of recreational fishing</p>
                 <p className="start-lead">
                     Snap a photo of your fish. Poisson identifies the species and tells you the
                     regulations that apply where you caught it.

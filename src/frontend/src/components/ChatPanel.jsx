@@ -129,7 +129,7 @@ function Composer({ busy, onSend, onPhoto }) {
                 disabled={busy} testId="chat-photo-input" />
             <label htmlFor="question" className="visually-hidden">Your question</label>
             <textarea id="question" ref={box} rows={1} value={text} maxLength={MAX_QUESTION}
-                placeholder={busy ? 'One moment…' : 'Ask a fishing question…'}
+                placeholder={busy ? 'One moment…' : 'Ask a fishy question…'}
                 onChange={(e) => setText(e.target.value)} onPaste={paste}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }} />
             {text.length > MAX_QUESTION - 200 && <span className="counter">{MAX_QUESTION - text.length}</span>}

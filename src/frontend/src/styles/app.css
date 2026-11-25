@@ -43,7 +43,7 @@
 /* the wordmark (components/Logo.jsx) */
 .logo-word {
     display: block;
-    height: 62px;
+    height: 52px;
     width: auto;
     filter: drop-shadow(0 1px 8px rgba(255, 255, 255, 0.45));
 }
@@ -63,8 +63,13 @@
 }
 
 /* the boat sits over the right of the top bar on narrow screens: keep the button clear of it */
+/* the chat page: a shallower sky and a smaller logo without the tagline, so the chat gets more room */
+.page-chat .logo-word { height: 42px; }
+.page-chat .logo-tag { display: none; }
+
 @media (max-width: 720px) {
-    .logo-word { height: 44px; }
+    .logo-word { height: 40px; }
+    .page-chat .logo-word { height: 34px; }
     .logo-tag { display: none; }
     .topbar { height: calc(var(--surface) - 36px); }
     /* logo and buttons on the left, the boat on the right */
@@ -105,30 +110,40 @@
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(320px, 430px);
     grid-template-areas: 'hero card' 'steps card';
+    /* centered when it all fits; "safe": when it doesn't, start at the top and scroll, rather than
+       pushing the heading up out of reach under the top bar */
     align-content: center;
+    align-content: safe center;
     align-items: center;
-    column-gap: clamp(32px, 6vw, 88px);
+    column-gap: clamp(32px, 4vw, 64px);
     row-gap: 0;
-    width: 100%;
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 64px var(--gutter) 48px;
+    /* the content is at most 1200px wide, but the scrolling area is the whole width, so the
+       scrollbar sits at the window's edge */
+    --content: 1200px;
+    padding: 64px max(var(--gutter), calc((100% - var(--content)) / 2 + var(--gutter))) 48px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(251, 241, 228, 0.28) transparent;
 }
 
 .start-hero {
     grid-area: hero;
     align-self: end;
     color: var(--on-water);
+    container-type: inline-size;   /* so the heading can size itself to this column */
 }
 
 .start-hero .eyebrow {
     color: var(--amber);
-    margin-bottom: 14px;
+    margin-top: 16px;
 }
 
+/* one line on wide screens: the heading is about 9.4 times its font size across, so 10.4% of the
+   column's width (cqi) always fits */
 .start-hero h1 {
     font-family: var(--font-display);
     font-size: clamp(40px, 5.4vw, 68px);
+    font-size: min(68px, 10.4cqi);
+    white-space: nowrap;
     font-weight: 500;
     line-height: 1.04;
     letter-spacing: -0.015em;
@@ -141,7 +156,7 @@
 
 .start-lead {
     max-width: 520px;
-    margin-top: 18px;
+    margin-top: 12px;
     font-size: 18px;
     color: var(--on-water-soft);
 }
@@ -211,8 +226,12 @@
     color: var(--on-water-soft);
 }
 
+/* level with the heading, and kept in view while the left column scrolls */
 .start-card {
     grid-area: card;
+    align-self: start;
+    position: sticky;
+    top: 24px;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -305,14 +324,15 @@
         grid-template-areas: 'hero' 'card' 'steps';
         align-content: start;
         row-gap: 28px;
-        max-width: 560px;
+        --content: 560px;
         padding-top: 52px;
     }
 
+    .start-hero h1 { font-size: clamp(40px, 5.4vw, 68px); white-space: normal; }
     .start-lead { font-size: 16px; }
     .steps { margin-top: 0; gap: 12px; }
     .step-icon { width: 38px; height: 38px; border-radius: 12px; }
-    .start-card { padding: 22px; }
+    .start-card { position: static; padding: 22px; }
 }
 
 /* ------------------------------------------------------------------ chat workspace */
@@ -325,7 +345,7 @@
     width: 100%;
     max-width: 1280px;
     margin: 0 auto;
-    padding: 58px var(--gutter) var(--gutter);
+    padding: 48px var(--gutter) var(--gutter);
 }
 
 @media (min-width: 1500px) {
@@ -346,13 +366,23 @@
     max-height: 100%;
 }
 
+/* 4:3, but on a short screen the photo shrinks (down to 110px tall) so the whole panel fits
+   without scrolling; only the photo gives way, the text below keeps its size */
 .catch-photo {
     position: relative;
+    flex: 0 1 auto;
+    min-height: 110px;
     aspect-ratio: 4 / 3;
     margin: 12px 12px 0;
     border-radius: 16px;
     overflow: hidden;
     background: linear-gradient(170deg, #50639d, var(--water-mid));
+}
+
+.catch-body,
+.catch-list,
+.catch-actions {
+    flex-shrink: 0;
 }
 
 .catch-photo img {
@@ -361,16 +391,64 @@
     object-fit: cover;
 }
 
-.catch-photo-empty {
-    display: grid;
-    place-items: center;
-    height: 100%;
-    color: rgba(255, 244, 230, 0.6);
+/* no photo yet: the spot is a dashed upload target (PhotoPicker's tile), like the start screen's */
+.catch-photo-add {
+    aspect-ratio: auto;
+    min-height: 0;
+    background: none;
 }
 
-.catch-photo-empty svg {
-    width: 56px;
-    height: 56px;
+.photo-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    height: 100%;
+    padding: 26px 16px 22px;
+    border: 1.5px dashed rgba(46, 59, 112, 0.28);
+    border-radius: inherit;
+    background:
+        radial-gradient(120% 80% at 50% 0%, rgba(236, 154, 84, 0.14), transparent 70%),
+        rgba(255, 255, 255, 0.6);
+    color: var(--indigo);
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.photo-tile:hover:not(:disabled),
+.photo-tile.dragging {
+    border-color: var(--orange-text);
+    background: var(--amber-soft);
+}
+
+.photo-tile:disabled {
+    opacity: 0.6;
+}
+
+.photo-tile-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--orange);
+    color: var(--ink);
+}
+
+.photo-tile-icon svg {
+    width: 22px;
+    height: 22px;
+}
+
+.photo-tile-label {
+    font-weight: 600;
+    font-size: 15px;
+}
+
+.photo-tile-hint {
+    font-size: 13px;
+    color: var(--ink-faint);
 }
 
 /* a light sweeping over the photo while it's identified */
@@ -503,15 +581,26 @@
     padding: 12px 20px 20px;
 }
 
+/* a faint fish in the corner, cut off by the panel's edge: clipped by its own box, so the part
+   outside the panel doesn't make the panel scroll */
 .catch-watermark {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 102px;
+    height: 98px;
+    overflow: hidden;
+    color: var(--ink);
+    opacity: 0.04;
+    pointer-events: none;
+}
+
+.catch-watermark svg {
     position: absolute;
     right: -18px;
     bottom: -22px;
     width: 120px;
     height: 120px;
-    color: var(--ink);
-    opacity: 0.04;
-    pointer-events: none;
 }
 
 /* skeletons */
@@ -832,7 +921,8 @@
     padding: 8px 14px;
     border: none;
     border-radius: 999px;
-    background: var(--indigo-soft);
+    background: var(--secondary-bg);
+    box-shadow: inset 0 0 0 1px var(--secondary-line);
     color: var(--indigo);
     font-size: 14px;
     font-weight: 600;
@@ -845,21 +935,17 @@
 }
 
 .chip:hover:not(:disabled) {
-    background: var(--indigo-hover);
+    background: var(--indigo-soft);
 }
 
 .chip-solid {
     background: var(--orange);
+    box-shadow: none;
     color: var(--ink);
 }
 
 .chip-solid:hover:not(:disabled) {
     background: var(--orange-deep);
-}
-
-.chip-quiet {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--line);
 }
 
 .chip.chosen {
@@ -994,10 +1080,9 @@
     scrollbar-width: none;
 }
 
+/* suggested questions: secondary chips, in the regular weight since they're sentences */
 .chip-suggest {
     flex-shrink: 0;
-    background: #fff;
-    box-shadow: inset 0 0 0 1px rgba(46, 59, 112, 0.18);
     font-weight: 500;
 }
 
@@ -1046,8 +1131,8 @@
     flex-shrink: 0;
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
     background: var(--orange);
@@ -1130,11 +1215,12 @@
     flex-shrink: 0;
     display: grid;
     place-items: center;
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
     border: none;
     border-radius: 50%;
-    background: var(--indigo-soft);
+    background: var(--secondary-bg);
+    box-shadow: inset 0 0 0 1px var(--secondary-line);
     color: var(--indigo);
     transition: background 0.15s;
 }
@@ -1145,7 +1231,7 @@
 }
 
 .attach:hover:not(:disabled) {
-    background: var(--indigo-hover);
+    background: var(--indigo-soft);
 }
 
 .attach:disabled {
@@ -1223,7 +1309,7 @@
         grid-template-rows: auto minmax(0, 1fr);
         gap: 12px;
         max-width: 760px;
-        padding-top: 50px;
+        padding-top: 44px;
     }
 
     /* the catch as a strip: photo, species and place, and the photo button */
@@ -1237,14 +1323,31 @@
         flex-shrink: 0;
         width: 64px;
         height: 64px;
+        min-height: 0;
         aspect-ratio: auto;
         margin: 10px 0 10px 10px;
         border-radius: 12px;
     }
 
-    .catch-photo-empty svg {
-        width: 28px;
-        height: 28px;
+    /* the empty spot in the strip: just the round icon */
+    .photo-tile {
+        padding: 0;
+        border-radius: 12px;
+    }
+
+    .photo-tile-label,
+    .photo-tile-hint {
+        display: none;
+    }
+
+    .photo-tile-icon {
+        width: 36px;
+        height: 36px;
+    }
+
+    .photo-tile-icon svg {
+        width: 18px;
+        height: 18px;
     }
 
     .catch-body {
@@ -1305,7 +1408,7 @@
 
 @media (max-width: 560px) {
     .workspace {
-        padding: 46px 10px 10px;
+        padding: 40px 10px 10px;
     }
 
     .catch-actions .btn {
@@ -1336,12 +1439,6 @@
     .composer {
         padding: 10px;
         gap: 8px;
-    }
-
-    .attach,
-    .send {
-        width: 44px;
-        height: 44px;
     }
 }
 

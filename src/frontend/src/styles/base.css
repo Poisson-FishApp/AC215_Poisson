@@ -35,7 +35,8 @@
     --amber-soft: #fbe3c6;
     --indigo: #2e3b70;
     --indigo-soft: #e9ecf7;
-    --indigo-hover: #dde2f2;   /* hover on the light indigo buttons */
+    --secondary-bg: rgba(255, 255, 255, 0.88);
+    --secondary-line: rgba(46, 59, 112, 0.2);
 
     --radius-lg: 22px;
     --radius-md: 14px;
@@ -45,13 +46,27 @@
     --font-body: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
     /* where the water's surface is, from the top of the page */
-    --surface: 148px;
+    --surface: 128px;
     --gutter: clamp(16px, 3vw, 40px);
+}
+
+/* the wrapper around the scene and the app (App.jsx): no box of its own */
+.page {
+    display: contents;
+}
+
+/* the chat page: the surface higher up, so the sky and the top bar are shallower */
+.page-chat {
+    --surface: 104px;
 }
 
 @media (max-width: 720px) {
     :root {
-        --surface: 112px;
+        --surface: 100px;
+    }
+
+    .page-chat {
+        --surface: 88px;
     }
 }
 
@@ -147,25 +162,19 @@ img {
     transform: translateY(-1px);
 }
 
+/* Every button is one of three kinds:
+     primary    orange, dark text: the main action (.btn-primary, .chip-solid, .send)
+     secondary  white with a thin outline: everything else (.btn-secondary, .chip, .attach)
+     icon       a 44px circle in either look (.attach, .send)
+   all with fully rounded ends */
 .btn-secondary {
-    background: transparent;
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1.5px var(--line), inset 0 0 0 1.5px rgba(29, 34, 68, 0.1);
+    background: var(--secondary-bg);
+    color: var(--indigo);
+    box-shadow: inset 0 0 0 1px var(--secondary-line);
 }
 
 .btn-secondary:hover:not(:disabled) {
     background: var(--indigo-soft);
-}
-
-.btn-ghost {
-    background: rgba(255, 255, 255, 0.55);
-    color: var(--on-sky);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8), 0 4px 14px -6px rgba(27, 47, 87, 0.35);
-    backdrop-filter: blur(6px);
-}
-
-.btn-ghost:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.8);
 }
 
 .btn-small {

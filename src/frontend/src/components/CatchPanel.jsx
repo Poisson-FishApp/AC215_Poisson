@@ -1,5 +1,5 @@
 import PhotoPicker from './PhotoPicker.jsx';
-import { CalendarIcon, FishIcon, HookIcon, PinIcon } from './Icons.jsx';
+import { CalendarIcon, FishIcon, PinIcon } from './Icons.jsx';
 import { formatDate, percent, placeLabel } from '../lib/format.js';
 
 function SpeciesSummary({ info }) {
@@ -96,12 +96,18 @@ export default function CatchPanel({ info, catches = [], activeKey, busy, onChan
     const place = info.place;
     return (
         <aside className="catch panel" aria-label="Your catch">
-            <div className="catch-photo">
-                {info.photoUrl
-                    ? <img src={info.photoUrl} alt="Your fish" />
-                    : <div className="catch-photo-empty"><HookIcon /></div>}
-                {info.identifying && <span className="scan" aria-hidden="true" />}
-            </div>
+            {info.photoUrl ? (
+                <div className="catch-photo">
+                    <img src={info.photoUrl} alt="Your fish" />
+                    {info.identifying && <span className="scan" aria-hidden="true" />}
+                </div>
+            ) : (
+                // No photo yet: the photo's spot is where to add one
+                <div className="catch-photo catch-photo-add">
+                    <PhotoPicker tile onPick={onPhoto} disabled={busy} testId="panel-photo-input"
+                        label="Add a photo of your catch" />
+                </div>
+            )}
 
             <div className="catch-body">
                 <SpeciesSummary info={info} />
@@ -128,11 +134,13 @@ export default function CatchPanel({ info, catches = [], activeKey, busy, onChan
             {catches.length > 1 &&
                 <CatchList catches={catches} activeKey={activeKey} busy={busy} onSelect={onSelect} />}
 
-            <div className="catch-actions">
-                <PhotoPicker onPick={onPhoto} disabled={busy} testId="panel-photo-input"
-                    label={catches.length ? 'Add another fish' : 'Add a photo'} className="btn btn-secondary btn-small" />
-            </div>
-            <FishIcon className="catch-watermark" aria-hidden="true" />
+            {info.photoUrl && (
+                <div className="catch-actions">
+                    <PhotoPicker onPick={onPhoto} disabled={busy} testId="panel-photo-input"
+                        label="Add another fish" className="btn btn-secondary btn-small" />
+                </div>
+            )}
+            <span className="catch-watermark" aria-hidden="true"><FishIcon /></span>
         </aside>
     );
 }

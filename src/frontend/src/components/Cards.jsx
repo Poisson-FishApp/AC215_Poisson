@@ -51,7 +51,7 @@ export function AskWhereCard({ item, answer }) {
                 )}
                 <button type="button" className={`chip ${value === 'list' ? 'chosen' : ''}`} disabled={done}
                     onClick={() => answer('list')}>Choose from a list</button>
-                <button type="button" className={`chip chip-quiet ${value === 'skip' ? 'chosen' : ''}`} disabled={done}
+                <button type="button" className={`chip ${value === 'skip' ? 'chosen' : ''}`} disabled={done}
                     onClick={() => answer('skip')}>Skip</button>
             </div>
         </div>
