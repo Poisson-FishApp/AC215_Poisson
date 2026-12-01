@@ -11,6 +11,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 ## Contents
 
+- [Changes since Milestone 3](#changes-since-milestone-3)
 - [Changes since Milestone 2](#changes-since-milestone-2)
 - [Components](#components)
 - [How it fits together](#how-it-fits-together)
@@ -27,6 +28,21 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [Testing and CI](#testing-and-ci)
 - [Troubleshooting](#troubleshooting)
 - [Project proposal](#project-proposal)
+
+## Changes since Milestone 3
+
+**Application design document.** [docs/design.md](docs/design.md): the user interface (mockups from MS2 and MS3, the current screens, the primary flows), the solution and technical architecture, the data flow, sequence diagrams, the API contract and the code organization.
+
+**Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 50% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
+
+**Automated tests** ([docs/testing.md](docs/testing.md)): unit and integration tests for every backend service (api-service, location-service, detector-service, zero-shot-deploy, rag-service; 71–96% line coverage), system tests of the user flows against the running app with stand-in models (`docker-compose.ci.yml`, no GCP credentials needed), and frontend tests at two levels: the app's flows with the API mocked, and components on their own.
+
+**Frontend.** A refined UI (logo, spacing, a disclaimer) and three features around the fish detector:
+- **Adjustable crop:** the detector's box is drawn on the photo and can be dragged before confirming, instead of a fixed crop preview.
+- **Several fish in one photo:** the detector returns every fish it finds (duplicates merged); the app offers to identify the next one, as another catch, without asking the detector again.
+- **Wrong species?** The angler names the fish; the photo as classified, the prediction and the correction are stored by the API's new `/feedback` endpoint as labelled examples (`FEEDBACK_DIR`, optionally a bucket), and the questions switch to the corrected species. Scoring a release against these corrections is the next step.
+
+**API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).
 
 ## Changes since Milestone 2
 
