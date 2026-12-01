@@ -492,7 +492,7 @@ Poisson/
     ├── api-service/                # FastAPI gateway: api/ (main, limits, monitoring, service_auth), tests/
     ├── location-service/           # jurisdiction + catch date server, tests/
     ├── detector-service/           # fish detector server (ONNX), tests/
-    ├── zero-shot-deploy/           # fish identifier server (BioCLIP 2)
+    ├── zero-shot-deploy/           # fish identifier server (BioCLIP 2), tests/
     ├── llm-rag/                    # rag_service.py + chat.py (served), and the RAG pipeline (below), tests/
     ├── cnn-deploy/                 # previous classifier server (kept, not default)
     │   # ---------- data science (offline pipelines, training, evaluation)

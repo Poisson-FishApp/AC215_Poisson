@@ -76,6 +76,11 @@ src/detector-service/tests/
 ├── helpers.py               # a stand-in ONNX session
 ├── unit/                    # letterbox math, cutoff, margin, decoding, model download
 └── integration/             # the HTTP endpoints
+src/zero-shot-deploy/tests/
+├── conftest.py              # runs the service on the CPU (a Mac would pick its GPU)
+├── helpers.py               # a stand-in BioCLIP that always sees one class, and a small classes list
+├── unit/                    # state tiers and weights, the confidence cutoff, the answer, decoding, release download
+└── integration/             # the HTTP endpoints
 src/llm-rag/tests/
 ├── conftest.py              # a fake web and a fake Gemini; skips live-website tests unless asked
 ├── helpers.py, chat_fakes.py
@@ -95,6 +100,7 @@ Counts as of this writing; CI's run page shows the current ones.
 | api-service | 23 | 42 | 5 | 98% |
 | location-service | 43 | 6 | — | 83% |
 | detector-service | 9 | 6 | — | 80% |
+| zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service) | 71 | 21 (+56 live, opt-in) | — | 71% |
 | frontend | 21 (Vitest) | | | 78% |
 
@@ -107,6 +113,9 @@ Counts as of this writing; CI's run page shows the current ones.
 - **detector-service.**
   - *Unit:* mapping the model's box back through the letterbox to image pixels; clipping; the confidence cutoff; the 15% margin; decoding; loading the model from a local file or downloading it from GCS once.
   - *Integration:* the endpoints, the off switch (`DETECTOR_ENABLED=false`), `400` for empty or unreadable uploads.
+- **zero-shot-deploy.**
+  - *Unit:* each class's tier (home / nearby / elsewhere) for a state, `non_fish` home everywhere, unknown states refused; the tier weights as log-priors, computed once per state; the answer: the class the model sees, confidences as a softmax, `top_k` sorted and capped, `confirmed` only at or above the threshold and never for `non_fish`, the RAG keys; that a state multiplies each class's probability by its tier's weight and can change the answer; decoding (RGB, PNG with alpha, the EXIF rotation, non-images refused); finding the newest complete release in the bucket, downloading the release and the BioCLIP weights it names once (cached files skipped, a pinned release never lists the bucket); loading a release from disk, the `CONFIDENCE_THRESHOLD` override, and refusing a release whose features don't match its classes.
+  - *Integration:* `/health`; `/predict` with `state` and `top_k`; `400` for an unknown state, an empty or unreadable upload; `422` without a file.
 - **llm-rag.**
   - *Unit:* citation renumbering, state detection in questions, location handling, recent-history trimming; species-tag fingerprints; the regulation-discovery agent, its tools (allowed domains, bot-protection detection, link listing, PDF inspection) and the review and apply steps; change detection in the regional download.
   - *Integration:* rag-service's `/chat` and `/health` with a fake index and Gemini (`200`, `400`, `502`, `503`, size limits); publishing and fetching the index with a real in-process ChromaDB, refusing mismatched versions and unsafe archives.
@@ -134,7 +143,7 @@ uv run pytest tests/integration/test_api.py -v      # one file
 uv run pytest -k rate_limit -v                      # tests whose name matches
 ```
 
-The same works in `src/location-service`, `src/detector-service` and `src/llm-rag`. The live-website tests in
+The same works in `src/location-service`, `src/detector-service`, `src/zero-shot-deploy` and `src/llm-rag`. The live-website tests in
 llm-rag are skipped unless you ask for them: `RUN_NETWORK_TESTS=1 uv run pytest -rs`.
 
 ### Exactly as CI does: in the service's Docker image
@@ -191,12 +200,12 @@ open htmlcov/index.html   # line-by-line: what ran and what didn't
 In Docker, as CI does it: `docker run --rm poisson-api-service:test pytest tests/unit tests/integration --cov --cov-fail-under=50`.
 
 **The minimum is 50% line coverage for each backend service** (api-service, location-service,
-detector-service, rag-service), measured over its unit and integration tests together; CI fails below it
+detector-service, zero-shot-deploy, rag-service), measured over its unit and integration tests together; CI fails below it
 (`--cov-fail-under=50`). What's measured is set in each service's `pyproject.toml` under
 `[tool.coverage.run]`:
 
 - api-service: the `api/` package.
-- location-service, detector-service: the service modules (not the tests).
+- location-service, detector-service, zero-shot-deploy: the service modules (not the tests).
 - llm-rag: everything rag-service runs, plus the regulation-discovery tools. The pipeline entry points
   `cli.py` and `chunking.py` are left out: they call Vertex AI and GCS end to end and are exercised by the
   end-to-end pipeline (`pipeline/`), not unit tests.
@@ -253,7 +262,7 @@ the same images, the same pytest arguments. Run the failing job's commands local
 
 | Not in CI | Why | How it's checked instead |
 |---|---|---|
-| The real model servers (zero-shot-deploy, cnn-deploy) and the real rag-service answering with Gemini | Need GCP credentials, a 1.7 GB model and a ChromaDB index | `pipeline/check.py`: the end-to-end pipeline runs the whole app and sends a photo and questions through it, locally or against Cloud Run after a deploy (`pipeline/README.md`) |
+| The real models: BioCLIP 2 in zero-shot-deploy (its tests stub the model), cnn-deploy, and the real rag-service answering with Gemini | Need GCP credentials, a 1.7 GB model and a ChromaDB index | `pipeline/check.py`: the end-to-end pipeline runs the whole app and sends a photo and questions through it, locally or against Cloud Run after a deploy (`pipeline/README.md`) |
 | The data and training pipelines (image-preprocessing, zero-shot, fish-detection, cnn-training) | Need the datasets, GPUs and cloud storage | Linted in CI. Checked by their own steps: the leakage audit (`python cli.py --audit`), evaluation reports, W&B metrics |
 | The live agency websites (llm-rag) | Slow, and fail when a site is down | Opt-in: `RUN_NETWORK_TESTS=1 pytest -rs` |
 | Notebooks | Exploration, not app code | Excluded from linting (`ruff.toml`) |

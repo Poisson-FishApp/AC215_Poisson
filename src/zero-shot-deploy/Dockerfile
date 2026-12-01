@@ -53,6 +53,7 @@ ENV MODEL_DIR=/tmp/poisson-zero-shot
 # Expose the port that the server listens on (8000 is ChromaDB's and 8001 cnn-deploy's in the root compose file).
 EXPOSE 8002
 
+# Tests: Dockerfile.cpu's `test` stage (CI); or locally, `uv run pytest` (README).
 # Default: pull the release and serve POST /predict.
 # One-off prediction instead:  docker run ... <image> python zero_shot_deploy.py predict /images/fish.jpg
 CMD ["python", "zero_shot_deploy.py", "serve"]

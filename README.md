@@ -351,7 +351,7 @@ Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on 
 
 | Tests | Where | Run (from the repo root) |
 |---|---|---|
-| Unit and integration, per service | `src/{api-service,location-service,detector-service,llm-rag}/tests/{unit,integration}/` | `cd src/api-service && uv run pytest` (same in each folder); or in Docker as CI does: `docker build --target test -t poisson-api-service:test src/api-service && docker run --rm poisson-api-service:test` |
+| Unit and integration, per service | `src/{api-service,location-service,detector-service,zero-shot-deploy,llm-rag}/tests/{unit,integration}/` | `cd src/api-service && uv run pytest` (same in each folder); or in Docker as CI does: `docker build --target test -t poisson-api-service:test src/api-service && docker run --rm poisson-api-service:test` |
 | System: the user flows across the running app | `src/api-service/tests/system/` | `docker compose -f docker-compose.ci.yml up -d --build --wait`, then `mkdir -p test-results && docker compose -f docker-compose.ci.yml run --rm system-tests`, then `docker compose -f docker-compose.ci.yml down` |
 | Frontend | `src/frontend/src/**/*.test.js(x)` | `cd src/frontend && npm ci && npm test` |
 | Coverage | | `cd src/api-service && uv run pytest tests/unit tests/integration --cov --cov-report=term-missing` |

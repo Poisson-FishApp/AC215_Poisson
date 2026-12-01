@@ -33,3 +33,5 @@
 LICENSE
 README.md
 cache
+# tests/ is copied only into the test stage (docker build -f Dockerfile.cpu --target test)
+.pytest_cache

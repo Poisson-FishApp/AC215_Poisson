@@ -181,3 +181,18 @@ uv run python zero_shot_deploy.py predict path/to/fish.jpg --state Florida    # 
   The test photos only cover species that were classes before the GBIF species were added; see `zero-shot`'s README.
 - **Most GBIF species have no `rag_keys`.** Only 73 of 1,418 belong to a group a regulation document covers (pinfish → `porgies`). For the others the app answers "cannot confirm", since no regulation applies.
 - **One photo at a time per request.** On CPU (Docker on a Mac) a prediction takes about a second; on the VM's GPU, a fraction of that; on Cloud Run, about 2 s.
+
+## 6. Tests
+
+```bash
+uv run pytest                     # or, as CI does (the CPU image; the CUDA one is ~15 GB):
+docker build -f Dockerfile.cpu --target test -t poisson-zero-shot-deploy:test . && docker run --rm poisson-zero-shot-deploy:test
+```
+
+BioCLIP is stubbed (`tests/helpers.py`: a model that always sees one class, and a four-class `classes.csv`),
+so the tests check the service's own work without downloading a release or the weights. `tests/unit/`:
+each class's tier for a state and the tier weights, the confidence cutoff, the answer's shape and `top_k`,
+that a state multiplies each class's probability by its tier's weight, decoding (including the EXIF
+rotation), finding and downloading the newest complete release, and loading one from disk.
+`tests/integration/`: the HTTP endpoints, `state` and `top_k`, and input validation. More in
+[docs/testing.md](../../docs/testing.md).
