@@ -1022,14 +1022,100 @@
     accent-color: var(--orange-text);
 }
 
-.crop-preview {
-    width: 100%;
-    max-width: 260px;
-    border-radius: 12px;
+/* the crop card: the photo with the detector's boxes, the chosen one adjustable */
+.card-crop {
+    max-width: 420px;
 }
 
-.crop-preview.skeleton {
-    height: 160px;
+.box-editor {
+    position: relative;
+    width: 100%;
+    max-width: 380px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: #111;
+    user-select: none;
+    touch-action: none;
+}
+
+.box-editor img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.box-chosen,
+.box-other {
+    position: absolute;
+    box-sizing: border-box;
+    border-radius: 4px;
+}
+
+.box-chosen {
+    border: 2px solid var(--orange);
+    box-shadow: 0 0 0 9999px rgba(10, 14, 36, 0.45);
+    cursor: move;
+}
+
+.box-editor.disabled .box-chosen {
+    cursor: default;
+}
+
+.box-other {
+    border: 2px dashed rgba(255, 255, 255, 0.85);
+    background: rgba(255, 255, 255, 0.08);
+    padding: 0;
+    cursor: pointer;
+}
+
+.box-other:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.box-handle {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    background: var(--orange);
+    border: 2px solid #fff;
+    border-radius: 50%;
+}
+
+.box-editor.disabled .box-handle {
+    display: none;
+}
+
+.box-handle-n  { top: -8px; left: 50%; margin-left: -7px; cursor: ns-resize; }
+.box-handle-s  { bottom: -8px; left: 50%; margin-left: -7px; cursor: ns-resize; }
+.box-handle-w  { left: -8px; top: 50%; margin-top: -7px; cursor: ew-resize; }
+.box-handle-e  { right: -8px; top: 50%; margin-top: -7px; cursor: ew-resize; }
+.box-handle-nw { top: -8px; left: -8px; cursor: nwse-resize; }
+.box-handle-se { bottom: -8px; right: -8px; cursor: nwse-resize; }
+.box-handle-ne { top: -8px; right: -8px; cursor: nesw-resize; }
+.box-handle-sw { bottom: -8px; left: -8px; cursor: nesw-resize; }
+
+/* "Wrong species?" in the catch panel */
+.feedback-open {
+    margin-top: 6px;
+    font-size: 13px;
+}
+
+.feedback {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.feedback input {
+    width: 100%;
+}
+
+.feedback-thanks {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--ink-soft);
 }
 
 .guesses {

@@ -125,8 +125,8 @@ flowchart TD
 |---|---|---|---|
 | 1 | Start | Chooses **Upload a fish photo** (camera on a phone, drag-and-drop on a computer) | |
 | 2 | Location | With GPS in the photo: the place and date, with **Change**. Without: *use my current location*, *choose from a list* or *skip*. Near a boundary (state vs. federal waters), both sides are offered | `POST /locate/photo`; then `POST /locate` (device GPS or the choice); `GET /jurisdictions` for the list |
-| 3 | Crop | The detector's crop: confirm it, or use the full photo. Skipped when no fish is found or the detector is off | `POST /detect` |
-| 4 | Species | Confident: the common and scientific names and a match bar. Not confident: the top guesses with percentages. Changing the location later identifies the fish again | `POST /predict` (photo + jurisdiction) |
+| 3 | Crop | The photo with the detector's box drawn on it: drag its edges to adjust, tap another fish if several were found, then confirm, or use the full photo. Skipped when no fish is found or the detector is off | `POST /detect` (once per photo) |
+| 4 | Species | Confident: the common and scientific names and a match bar. Not confident: the top guesses with percentages. Changing the location later identifies the fish again. **Wrong species?** lets the angler name the fish: the photo and correction are kept as a labelled example, and the questions switch to that species. With more fish in the photo, "identify the next one too?" starts another catch from the next box | `POST /predict` (photo + jurisdiction); `POST /feedback` |
 | 5 | First answer | Whether the fish can be kept, size and bag limits and seasons for that place and date, with `[1]`-style citations and a Sources list | `POST /chat` with no message, the species, its `rag_keys` and the location |
 | 6 | Chat | Follow-up questions; suggested questions above the input box; another photo can be added at any time and becomes the fish the questions are about | `POST /chat` with the message and history |
 
@@ -262,7 +262,8 @@ location-service 8003, detector-service 8004, rag-service 8005.
 | **Versioned data (DVC + Git tags)** | documents, species lists, GBIF/geo data, image datasets | Every model and index can be traced to the exact data it was built from |
 | **Retrieval-augmented generation** | rag-service | Answers come from official documents, filtered by jurisdiction and species and cited, instead of the LLM's memory |
 | **Zero-shot classification with a location prior** | zero-shot-deploy | No training data needed per species, so classes follow where anglers fish; the jurisdiction re-weights (never removes) species by how likely they are there |
-| **Graceful degradation** | api-service, frontend | An unreachable detector disables the crop step; no location service sends the angler to the list; a failed identification leaves the chat working |
+| **Graceful degradation** | api-service, frontend | An unreachable detector disables the crop step; no location service sends the angler to the list; a failed identification leaves the chat working; a correction that can't be stored is still logged |
+| **Feedback loop** | api-service (`feedback.py`), frontend | "Wrong species?" stores the photo as classified with the prediction and the angler's correction (`FEEDBACK_DIR`, optionally a bucket): human-labelled examples the models can be scored against, collected from real use |
 | **Service-to-service authentication** | `api/service_auth.py` | On Cloud Run every call to a private service carries a Google ID token for that service; nothing is reachable from the internet except the frontend and API |
 | **Configuration through environment** | every service | The same image runs locally, on a VM and on Cloud Run; URLs, releases, limits and switches (`CLASSIFIER`, `DETECTOR_ENABLED`) are environment variables |
 | **Structured logging** | `api/monitoring.py` | One JSON entry per request with downstream calls, latency and model version, searchable in Cloud Logging, without the question's text or the caller's IP |
@@ -433,7 +434,8 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
 | `GET` | `/jurisdictions` | | `{"states": [51], "federal": [7], "outside": "Outside US waters"}` | `503` |
-| `POST` | `/detect` | multipart: `file` | `{enabled, found, width, height, box?: [x1, y1, x2, y2], confidence?}` | `400` not an image; detector down → `200 {enabled: false}` |
+| `POST` | `/detect` | multipart: `file` | `{enabled, found, width, height, box?: [x1, y1, x2, y2], confidence?, boxes: [{box, confidence}]}` (every fish, most confident first; `box` is the first) | `400` not an image; detector down → `200 {enabled: false}` |
+| `POST` | `/feedback` | multipart: `file` (the photo as classified), `correct` (the angler's species name), `predicted?`, `confidence?`, `jurisdiction?`, `model?`, `note?` | `{stored, id}` | `400` not an image / empty; `422` over the size limits; `429` rate limit |
 | `POST` | `/predict` | multipart: `file`, `jurisdiction?`; query `crop` (bool) | `{species, confidence, common_name, scientific_name, confirmed, rag_keys, tier, top_k: [...], model}` | `400` not an image / unknown jurisdiction; `502` identifier error; `503` identifier unavailable or slower than 180 s |
 | `POST` | `/chat` | JSON: `{message: str \| null, species?, rag_keys: [str], history: [{role: "user" \| "bot", text}], location?: {jurisdiction, kind, nearest_state?, catch_date?}}` | `{answer, sources: [{state, title, section, link}]}` | `400` neither message nor species; `422` over the size limits; `429` rate limit (`Retry-After`); `502` Gemini failed; `503` rag-service or index unavailable |
 
@@ -457,7 +459,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | Service | Endpoint | Request | Response |
 |---|---|---|---|
 | location-service | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions`, `GET /health` | as above | `LocationContext`; `/health`: `{status, release, jurisdictions}` |
-| detector-service | `POST /detect`, `GET /health` | multipart `file` | as above; `/health`: `{status, enabled, model}` |
+| detector-service | `POST /detect`, `GET /health` | multipart `file` | as above (`boxes`: duplicates merged by NMS, at most `DETECTOR_MAX_BOXES`); `/health`: `{status, enabled, model}` |
 | zero-shot-deploy | `POST /predict?state=&top_k=`, `GET /health` | multipart `file` | `{species, common_name, scientific_name, confidence, tier, confirmed, rag_keys, state, top_k, model}` |
 | rag-service | `POST /chat`, `GET /health` | JSON `{question, species, rag_keys, location, history}` | `{answer, sources}`; `/health`: `{status, chromadb, chunks, index}` |
 
@@ -534,8 +536,9 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 
 ## 9. Known limitations
 
-- Photos of a person holding a fish can mislead the classifier; the auto-crop helps. Species no regulation
-  covers get "cannot confirm".
+- Photos of a person holding a fish can mislead the classifier; the auto-crop helps, and the angler can adjust
+  it. Species no regulation covers get "cannot confirm".
+- The species corrections anglers send are stored, not yet used: scoring a release against them is a next step.
 - Regulation documents cover 18 states; elsewhere the chat answers from federal rules only and says so.
 - Federal (Title 50) chunks have no species tags, and federal documents aren't filtered by region.
 - On Cloud Run, the first photo after idling waits for the classifier to start (up to a couple of minutes).

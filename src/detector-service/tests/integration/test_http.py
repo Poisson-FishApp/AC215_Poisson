@@ -42,7 +42,15 @@ def test_the_off_switch():
     health = client.get("/health").json()
     assert health == {"status": "ok", "enabled": False, "model": None}
     body = client.post("/detect", files={"file": ("f.jpg", image_bytes(), "image/jpeg")}).json()
-    assert body == {"enabled": False, "found": False, "width": 0, "height": 0}
+    assert body == {"enabled": False, "found": False, "width": 0, "height": 0, "boxes": []}
+
+
+def test_several_fish_come_back_as_boxes():
+    detector = fake_detector(160.0, 320.0, 120.0, 80.0, 0.9, (480.0, 320.0, 120.0, 80.0, 0.6))
+    client = TestClient(create_app(detector))
+    body = client.post("/detect", files={"file": ("f.jpg", image_bytes(640, 640), "image/jpeg")}).json()
+    assert body["found"] and [round(b["confidence"], 2) for b in body["boxes"]] == [0.9, 0.6]
+    assert body["box"] == body["boxes"][0]["box"]
 
 
 def test_an_unreadable_image_is_a_400():

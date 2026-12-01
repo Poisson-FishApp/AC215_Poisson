@@ -6,6 +6,8 @@ Endpoints:
                        confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
 - POST /detect         find the fish in a photo without classifying (the auto-crop preview,
                        forwarded to the detector-service; enabled is false when it's off or down)
+- POST /feedback       the angler says the species was wrong (and what it was): the photo and the
+                       correction are kept for a human-labelled test set (feedback.py)
 - POST /chat           answer a fishing-regulations question with cited sources (forwarded to the
                        rag-service: llm-rag retrieval from ChromaDB + Gemini); size- and
                        rate-limited, since it spends Gemini calls (limits.py)
@@ -31,7 +33,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from api import limits, monitoring
+from api import feedback, limits, monitoring
 from api.service_auth import auth_headers
 
 monitoring.configure()
@@ -99,13 +101,24 @@ class Prediction(BaseModel):
     model: str | None = None
 
 
+class Box(BaseModel):
+    box: list[int]  # [x1, y1, x2, y2], margin-expanded, in image pixels
+    confidence: float
+
+
 class Detection(BaseModel):
     enabled: bool  # detector-service running with DETECTOR_ENABLED (not false)
     found: bool
     width: int  # original image size the box coordinates refer to
     height: int
-    box: list[int] | None = None  # [x1, y1, x2, y2], margin-expanded, in image pixels
+    box: list[int] | None = None  # the most confident fish: [x1, y1, x2, y2], margin-expanded, in image pixels
     confidence: float | None = None
+    boxes: list[Box] = []  # every fish found, most confident first (box / confidence are boxes[0])
+
+
+class FeedbackReceipt(BaseModel):
+    stored: bool  # the photo and correction were saved (feedback.py); False: logged only
+    id: str
 
 
 class ChatTurn(BaseModel):
@@ -218,12 +231,53 @@ async def detect(file: UploadFile = File(...)):
     reported as disabled instead of failing the photo flow."""
     try:
         result = await _forward_photo("detector-service", f"{DETECTOR_URL}/detect", file, timeout=30.0)
-        monitoring.note(found=result.get("found"), confidence=result.get("confidence"))
+        monitoring.note(
+            found=result.get("found"), confidence=result.get("confidence"), fish=len(result.get("boxes") or [])
+        )
         return result
     except HTTPException as error:
         if error.status_code == 503:
             return {"enabled": False, "found": False, "width": 0, "height": 0}
         raise
+
+
+@app.post("/feedback", response_model=FeedbackReceipt)
+async def give_feedback(
+    http_request: Request,
+    file: UploadFile = File(...),
+    predicted: str | None = Form(None, max_length=limits.MAX_SPECIES_CHARS),
+    correct: str = Form(..., min_length=1, max_length=limits.MAX_SPECIES_CHARS),
+    confidence: float | None = Form(None, ge=0, le=1),
+    jurisdiction: str | None = Form(None, max_length=100),
+    model: str | None = Form(None, max_length=100),
+    note: str | None = Form(None, max_length=limits.MAX_NOTE_CHARS),
+):
+    """The angler's correction: "it's not a scup, it's a pinfish". The photo (the crop they confirmed,
+    as classified) and the fields are stored under FEEDBACK_DIR and, if set, FEEDBACK_BUCKET, as
+    labelled examples the models can be scored against. Rate-limited like the chat."""
+    if not (file.content_type or "").startswith("image/"):
+        raise HTTPException(status_code=400, detail="Upload an image file")
+    image = await file.read()
+    if not image:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    if len(image) > limits.MAX_FEEDBACK_IMAGE_BYTES:
+        raise HTTPException(status_code=422, detail="The photo is too large")
+    limits.check_chat_rate(http_request)
+    record = {
+        "predicted": predicted,
+        "correct": correct.strip(),
+        "confidence": confidence,
+        "jurisdiction": jurisdiction,
+        "model": model,
+        "note": note.strip() if note else None,
+        "content_type": file.content_type,
+    }
+    # The correction goes in the log as well, so it's counted even when nothing can be stored
+    monitoring.note(
+        feedback=True, predicted=predicted, correct=record["correct"], jurisdiction=jurisdiction, model=model
+    )
+    feedback_id, stored = await feedback.store(image, record)
+    return {"stored": stored, "id": feedback_id}
 
 
 @app.post("/chat", response_model=ChatResponse)

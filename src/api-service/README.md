@@ -18,7 +18,8 @@ This runs `docker compose up --build api-service` from the root `docker-compose.
 |---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` |
 | `POST` | `/predict` | form data: `file` (the photo), optional `jurisdiction` (a state or `Federal - <region>`; leave it out or send `none` when unknown or outside US waters); query `crop=false` makes the CNN skip its own crop | `{"species", "confidence", "common_name", "scientific_name", "confirmed", "rag_keys", "tier", "top_k", "model"}`; CNN: `{"species", "confidence"}` |
-| `POST` | `/detect` | form data: `file` | `{"enabled", "found", "width", "height", "box", "confidence"}`; `enabled: false` when the detector is off or down |
+| `POST` | `/detect` | form data: `file` | `{"enabled", "found", "width", "height", "box", "confidence", "boxes": [{"box", "confidence"}]}` (every fish found, most confident first; `box` is the first); `enabled: false` when the detector is off or down |
+| `POST` | `/feedback` | form data: `file` (the photo as classified), `correct` (the angler's name for the species, ≤ 100 characters); optional `predicted` (the class key), `confidence`, `jurisdiction`, `model`, `note` (≤ 500) | `{"stored": bool, "id": "<date>/<time>-<random>"}`. Rate-limited like `/chat`. The photo and a JSON record go under `FEEDBACK_DIR` and, if set, `gs://FEEDBACK_BUCKET/FEEDBACK_PREFIX/`; the correction is also in the request log |
 | `POST` | `/chat` | JSON `{"message": str or null, "species": str or null, "rag_keys": [str], "history": [{"role": "user" or "bot", "text": str}], "location": {"jurisdiction", "kind", "nearest_state", "catch_date"} or null}` | `{"answer": str, "sources": [{"state", "title", "section", "link"}]}` |
 | `POST` | `/locate/photo` | form data: `file` (the original photo), optional `client_date` (`YYYY-MM-DD`) | a `LocationContext` |
 | `POST` | `/locate` | JSON: `{"latitude", "longitude", "accuracy_m"}` (device GPS) or `{"jurisdiction", "nearest_state"}` (the angler's choice); optional `catch_date`, `photo_taken_at`, `client_date` | a `LocationContext` |
@@ -80,6 +81,8 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 | `CHAT_RATE_LIMIT` | `10` | Questions per client per minute |
 | `PREDICT_TIMEOUT` | `180` | Seconds `/predict` waits for the identifier (a cold start on Cloud Run can take over a minute); Cloud Run's request timeout is 300 s. `/detect` waits 30 s, then skips the crop step |
 | `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
+| `FEEDBACK_DIR` | `/tmp/poisson-feedback` | Where `/feedback` keeps the photo and record (on Cloud Run, `/tmp` is in memory and gone with the instance) |
+| `FEEDBACK_BUCKET`, `FEEDBACK_PREFIX` | empty, `feedback` | Also upload each correction to `gs://<bucket>/<prefix>/<date>/<id>.{jpg,json}`, with the service account's token. The account needs `roles/storage.objectCreator` on the bucket; a failed upload is logged, not an error |
 | `GCP_PROJECT` | | On Cloud Run: groups each log entry with Cloud Run's log of the request |
 
 **On Cloud Run** the API is public and the services it calls are private: every request to an `https://` service carries a Google ID token for it, fetched as the API's service account and reused for 50 minutes (`api/service_auth.py`). The image listens on `PORT` (Cloud Run's 8080), or 9000.

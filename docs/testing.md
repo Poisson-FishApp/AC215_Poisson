@@ -88,7 +88,7 @@ src/llm-rag/tests/
 └── integration/             # rag_service over HTTP, the index with a real ChromaDB, live websites (opt-in)
 src/frontend/src/
 ├── App.test.jsx             # the app's screens and flow, with the API mocked
-├── components/*.test.jsx    # one component on its own (the catch panel)
+├── components/*.test.jsx    # one component on its own: the catch panel, the box editor, the crop and more-fish cards
 └── lib/*.test.js            # formatting and rich-text helpers
 ```
 
@@ -98,22 +98,23 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 23 | 42 | 5 | 98% |
+| api-service | 28 | 55 | 5 | 96% |
 | location-service | 43 | 6 | — | 83% |
-| detector-service | 9 | 6 | — | 80% |
+| detector-service | 15 | 7 | — | 82% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service) | 71 | 21 (+56 live, opt-in) | — | 71% |
-| frontend | 34 (Vitest) | | | 78% |
+| frontend | 55 (Vitest) | | | 82% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.
-  - *Integration:* each endpoint's response shape; what `/predict` and `/chat` forward; error mapping (`400`, `502`, `503` when a service is down); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never containing the question's text.
+  - *Integration:* each endpoint's response shape; what `/predict` and `/chat` forward; `/detect` passing every fish through (and an older detector's single box); error mapping (`400`, `502`, `503` when a service is down); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never containing the question's text; `/feedback` storing the photo and record, with and without a bucket, a failed upload still succeeding, nothing storable reported, bad input refused, rate-limited.
+  - *Unit (feedback.py):* ids under a date folder, the local files, the bucket upload's two objects and token, a refused upload raising.
 - **location-service.**
   - *Unit:* 23 known points (state vs. federal waters at the 3 and 9 nm lines, council boundaries, the Great Lakes, Canada, the Bahamas); photos with GPS and dates in their EXIF (JPEG and HEIC, east of 180°, southern hemisphere, no GPS, a blank fix, a stated GPS error); which date wins; manual choices; bad requests.
   - *Integration:* each endpoint's status codes and shapes.
 - **detector-service.**
-  - *Unit:* mapping the model's box back through the letterbox to image pixels; clipping; the confidence cutoff; the 15% margin; decoding; loading the model from a local file or downloading it from GCS once.
-  - *Integration:* the endpoints, the off switch (`DETECTOR_ENABLED=false`), `400` for empty or unreadable uploads.
+  - *Unit:* mapping the model's box back through the letterbox to image pixels; clipping; the confidence cutoff; the 15% margin; every fish listed most confident first, duplicates of one fish merged (NMS), the cap, IoU; decoding; loading the model from a local file or downloading it from GCS once.
+  - *Integration:* the endpoints, several fish as `boxes`, the off switch (`DETECTOR_ENABLED=false`), `400` for empty or unreadable uploads.
 - **zero-shot-deploy.**
   - *Unit:* each class's tier (home / nearby / elsewhere) for a state, `non_fish` home everywhere, unknown states refused; the tier weights as log-priors, computed once per state; the answer: the class the model sees, confidences as a softmax, `top_k` sorted and capped, `confirmed` only at or above the threshold and never for `non_fish`, the RAG keys; that a state multiplies each class's probability by its tier's weight and can change the answer; decoding (RGB, PNG with alpha, the EXIF rotation, non-images refused); finding the newest complete release in the bucket, downloading the release and the BioCLIP weights it names once (cached files skipped, a pinned release never lists the bucket); loading a release from disk, the `CONFIDENCE_THRESHOLD` override, and refusing a release whose features don't match its classes.
   - *Integration:* `/health`; `/predict` with `state` and `top_k`; `400` for an unknown state, an empty or unreadable upload; `422` without a file.
@@ -128,8 +129,8 @@ Counts as of this writing; CI's run page shows the current ones.
   - **Flow 2:** a photo without GPS keeps its date → the list of places → a federal choice → a question.
   - Bad input refused before it reaches a model.
 - **frontend.** Two levels, like the backend:
-  - *Flows* (`App.test.jsx`): the whole app rendered with the API mocked. The start screen, photo and skip paths, the location and crop steps, chat rendering with linked sources, retry, several fish in one conversation. These are the frontend's integration tests: they prove the screens chain together, but a failure says "the photo flow broke", not where.
-  - *Components* (`components/*.test.jsx`): one component rendered on its own with fake props and callbacks, so every branch is pinned down and a failure names the component and the state. The catch panel: each state of a catch (no photo, identifying, a species with its scientific name and confidence, the top three of the guesses, no fish found), that a scientific name equal to the common name isn't repeated, the picker ignoring a non-image, the location line (place, date, federal-waters label, the Change button calling back once), the catch list with several fish (the active one marked, switching passes its key), and which controls freeze while the app is busy, with the active catch staying clickable. The catch panel was done first as the pattern to copy; `ChatPanel` and `Cards` are the next candidates.
+  - *Flows* (`App.test.jsx`): the whole app rendered with the API mocked. The start screen, photo and skip paths, the location and crop steps, chat rendering with linked sources, retry, several fish in one conversation; the detector finding two fish (the boxes on the photo, the chosen one identified, the next one offered and identified without asking the detector again, declining the crop); correcting the species (the feedback sent with the photo, prediction and context, then the corrected species' regulations; a failed send reported). These are the frontend's integration tests: they prove the screens chain together, but a failure says "the photo flow broke", not where.
+  - *Components* (`components/*.test.jsx`): one component rendered on its own with fake props and callbacks, so every branch is pinned down and a failure names the component and the state. The catch panel: each state of a catch (no photo, identifying, a species with its scientific name and confidence, the top three of the guesses, no fish found), that a scientific name equal to the common name isn't repeated, the picker ignoring a non-image, the location line (place, date, federal-waters label, the Change button calling back once), the catch list with several fish (the active one marked, switching passes its key), which controls freeze while the app is busy, and the "Wrong species?" form (the other guesses as suggestions, the trimmed name sent, cancel, the thanks and failure states). The box editor: the box arithmetic (move, resize from an edge or corner, never smaller than a fish or outside the image), the photo shown unrotated with the chosen box and the other fish, choosing another fish, dragging and resizing in image pixels, nothing once disabled. The crop card (confirm the chosen box, pick another fish, decline, frozen once answered) and the "another fish" card.
   - *Helpers* (`lib/*.test.js`): the formatting and rich-text functions.
 
 ## Running the tests yourself

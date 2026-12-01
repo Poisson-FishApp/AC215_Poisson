@@ -4,10 +4,12 @@ Find the fish in a photo (the auto-crop preview), for the app's confirm-crop ste
 
   1. Pull the ONNX fish detector (trained by fish-detection) from gs://<BUCKET>/<DETECTOR_MODEL>
   2. Take an input image (CLI path or HTTP upload)
-  3. Return the margin-expanded box of the most confident fish, in original-image pixels
+  3. Return the margin-expanded boxes of the fish it found (most confident first), in
+     original-image pixels
 
-The frontend shows this box as a crop preview; if the angler confirms, it crops
-client-side and sends the crop to the classifier. This service never classifies.
+The frontend shows the first box as a crop preview the angler can adjust; if they confirm, it
+crops client-side and sends the crop to the classifier. The other boxes are the other fish in the
+photo, offered one at a time. This service never classifies.
 
 DETECTOR_ENABLED=false is the off switch: the model isn't downloaded and /detect
 answers {"enabled": false, ...}, which makes the app skip the crop step entirely.
@@ -45,6 +47,8 @@ ENABLED = os.environ.get("DETECTOR_ENABLED", "true").lower() not in ("false", "0
 DETECTOR_MODEL = os.environ.get("DETECTOR_MODEL", "models/fish-detector/run_1794104166/best.onnx")
 DETECTOR_CONF = float(os.environ.get("DETECTOR_CONF", "0.30"))  # below this, report no fish
 DETECTOR_MARGIN = float(os.environ.get("DETECTOR_MARGIN", "0.15"))  # grow the box; training boxes are loose
+DETECTOR_MAX_BOXES = int(os.environ.get("DETECTOR_MAX_BOXES", "5"))  # at most this many fish per photo
+DETECTOR_NMS_IOU = float(os.environ.get("DETECTOR_NMS_IOU", "0.5"))  # boxes overlapping more are the same fish
 DETECTOR_SIZE = 640  # must match the ONNX export imgsz
 
 
@@ -73,6 +77,15 @@ class Detector:
         uint8 RGB array (H, W, 3) -> (x1, y1, x2, y2, confidence) of the most
         confident fish in original-image pixels, or None if none clears DETECTOR_CONF.
         """
+        boxes = self.boxes(image)
+        return boxes[0] if boxes else None
+
+    def boxes(self, image):
+        """
+        uint8 RGB array (H, W, 3) -> [(x1, y1, x2, y2, confidence), ...] of the fish in the photo,
+        most confident first, in original-image pixels: every box over DETECTOR_CONF, with the
+        duplicates the model proposes for the same fish merged (NMS), at most DETECTOR_MAX_BOXES.
+        """
         height, width = image.shape[:2]
         scale = min(DETECTOR_SIZE / height, DETECTOR_SIZE / width)
         new_w, new_h = round(width * scale), round(height * scale)
@@ -85,42 +98,56 @@ class Detector:
         # (1, 4 + classes, anchors): xywh in detector-input pixels, then class scores
         pred = self.session.run(None, {self.input_name: batch})[0][0]
         scores = pred[4:].max(axis=0)
-        i = int(scores.argmax())
-        if scores[i] < DETECTOR_CONF:
-            return None
-        xc, yc, w, h = pred[:4, i]
-        x1, y1 = (xc - w / 2 - pad_x) / scale, (yc - h / 2 - pad_y) / scale
-        x2, y2 = (xc + w / 2 - pad_x) / scale, (yc + h / 2 - pad_y) / scale
-        x1, x2 = (min(max(x, 0), width) for x in (x1, x2))
-        y1, y2 = (min(max(y, 0), height) for y in (y1, y2))
-        if x2 - x1 < 8 or y2 - y1 < 8:  # degenerate or off-frame box: treat as no fish
-            return None
-        return x1, y1, x2, y2, float(scores[i])
+        found = []
+        for i in np.argsort(-scores):  # most confident first
+            if scores[i] < DETECTOR_CONF:
+                break
+            xc, yc, w, h = pred[:4, i]
+            x1, y1 = (xc - w / 2 - pad_x) / scale, (yc - h / 2 - pad_y) / scale
+            x2, y2 = (xc + w / 2 - pad_x) / scale, (yc + h / 2 - pad_y) / scale
+            x1, x2 = (min(max(x, 0), width) for x in (x1, x2))
+            y1, y2 = (min(max(y, 0), height) for y in (y1, y2))
+            if x2 - x1 < 8 or y2 - y1 < 8:  # degenerate or off-frame box: not a fish
+                continue
+            box = (x1, y1, x2, y2)
+            # The model proposes several boxes for one fish: keep the most confident (NMS)
+            if any(_iou(box, kept[:4]) > DETECTOR_NMS_IOU for kept in found):
+                continue
+            found.append((x1, y1, x2, y2, float(scores[i])))
+            if len(found) == DETECTOR_MAX_BOXES:
+                break
+        return found
 
     def detect(self, image_bytes):
         """
-        Raw image bytes -> {"enabled", "found", "width", "height", "box", "confidence"}.
-        The box is margin-expanded, in pixels of the image as decoded here (EXIF
-        rotation ignored, matching the frontend's imageOrientation: 'none').
+        Raw image bytes -> {"enabled", "found", "width", "height", "box", "confidence", "boxes"}.
+        box / confidence: the most confident fish; boxes: every fish, most confident first, as
+        {"box", "confidence"}. Boxes are margin-expanded, in pixels of the image as decoded here
+        (EXIF rotation ignored, matching the frontend's imageOrientation: 'none').
         """
         image = _decode(image_bytes)
         height, width = image.shape[:2]
-        result = {"enabled": True, "found": False, "width": width, "height": height}
-        box = self.best_box(image)
-        if box:
-            x1, y1, x2, y2, conf = box
+        result = {"enabled": True, "found": False, "width": width, "height": height, "boxes": []}
+        for x1, y1, x2, y2, conf in self.boxes(image):
             # Expand the box: training boxes are loose, so detector crops include
             # context around the fish; a margin also forgives a slightly-off box
             dx, dy = (x2 - x1) * DETECTOR_MARGIN, (y2 - y1) * DETECTOR_MARGIN
+            box = [int(max(x1 - dx, 0)), int(max(y1 - dy, 0)), int(min(x2 + dx, width)), int(min(y2 + dy, height))]
+            result["boxes"].append({"box": box, "confidence": conf})
+        if result["boxes"]:
             result["found"] = True
-            result["box"] = [
-                int(max(x1 - dx, 0)),
-                int(max(y1 - dy, 0)),
-                int(min(x2 + dx, width)),
-                int(min(y2 + dy, height)),
-            ]
-            result["confidence"] = conf
+            result["box"] = result["boxes"][0]["box"]
+            result["confidence"] = result["boxes"][0]["confidence"]
         return result
+
+
+def _iou(a, b):
+    """Intersection over union of two (x1, y1, x2, y2) boxes."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
 
 
 def _decode(image_bytes):
@@ -152,7 +179,7 @@ def create_app(detector):
         if not image:
             raise HTTPException(status_code=400, detail="The uploaded file is empty")
         if detector is None:
-            return {"enabled": False, "found": False, "width": 0, "height": 0}
+            return {"enabled": False, "found": False, "width": 0, "height": 0, "boxes": []}
         try:
             return detector.detect(image)
         except ValueError as e:

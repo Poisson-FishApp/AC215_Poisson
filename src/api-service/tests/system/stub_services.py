@@ -24,10 +24,18 @@ def health():
 
 @app.post("/detect")
 async def detect(file: UploadFile = File(...)):
-    """detector-service: one fish, as a box in the (fixed-size) test photo's pixels."""
+    """detector-service: two fish, as boxes in a fixed 32x32 frame (the app scales them to the photo)."""
     if not await file.read():
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
-    return {"enabled": True, "found": True, "width": 32, "height": 32, "box": [4, 6, 28, 26], "confidence": 0.91}
+    return {
+        "enabled": True,
+        "found": True,
+        "width": 32,
+        "height": 32,
+        "box": [4, 6, 18, 20],
+        "confidence": 0.91,
+        "boxes": [{"box": [4, 6, 18, 20], "confidence": 0.91}, {"box": [19, 14, 30, 28], "confidence": 0.62}],
+    }
 
 
 @app.post("/predict")

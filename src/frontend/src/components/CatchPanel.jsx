@@ -1,8 +1,51 @@
+import { useId, useState } from 'react';
 import PhotoPicker from './PhotoPicker.jsx';
 import { CalendarIcon, FishIcon, PinIcon } from './Icons.jsx';
 import { formatDate, percent, placeLabel } from '../lib/format.js';
 
-function SpeciesSummary({ info }) {
+/**
+ * "Wrong species?": the angler names the fish, which is sent as feedback (a labelled example) and
+ * becomes the species the questions are about. Offered once per catch.
+ */
+function Feedback({ info, busy, onFeedback }) {
+    const [open, setOpen] = useState(false);
+    const [name, setName] = useState('');
+    const listId = useId();
+    const options = (info.topK || []).map((g) => g.name).filter((n) => n && n !== info.species);
+    if (info.feedback === 'sent') return <p className="feedback-thanks">Thanks! That helps Poisson learn.</p>;
+    if (info.feedback === 'failed') return <p className="feedback-thanks">Sorry, that didn't send. Please try again later.</p>;
+    if (!open) {
+        return (
+            <button type="button" className="link-button feedback-open" disabled={busy} onClick={() => setOpen(true)}>
+                {info.species ? 'Wrong species?' : 'None of these?'}
+            </button>
+        );
+    }
+    const submit = (e) => {
+        e.preventDefault();
+        const correct = name.trim();
+        if (!correct || busy) return;
+        onFeedback(correct);
+    };
+    return (
+        <form className="feedback" onSubmit={submit}>
+            <label className="field">
+                <span className="field-label">What is it?</span>
+                <input type="text" list={listId} value={name} maxLength={100} placeholder="e.g. pinfish"
+                    disabled={busy} onChange={(e) => setName(e.target.value)} />
+                {options.length > 0 && (
+                    <datalist id={listId}>{options.map((n) => <option key={n} value={n} />)}</datalist>
+                )}
+            </label>
+            <div className="card-actions">
+                <button type="submit" className="chip chip-solid" disabled={busy || !name.trim()}>Send correction</button>
+                <button type="button" className="chip" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+            </div>
+        </form>
+    );
+}
+
+function SpeciesSummary({ info, busy, onFeedback }) {
     if (info.identifying) {
         return (
             <div className="species species-loading" aria-live="polite">
@@ -25,6 +68,8 @@ function SpeciesSummary({ info }) {
                         <span className="confidence-label">{percent(info.confidence)} match</span>
                     </div>
                 )}
+                {info.corrected && <p className="species-sci species-help">As you told us.</p>}
+                {onFeedback && !info.corrected && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
             </div>
         );
     }
@@ -38,6 +83,7 @@ function SpeciesSummary({ info }) {
                         <li key={g.name}><span>{g.name}</span><span>{percent(g.confidence)}</span></li>
                     ))}
                 </ul>
+                {onFeedback && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
             </div>
         );
     }
@@ -92,7 +138,7 @@ function CatchList({ catches, activeKey, busy, onSelect }) {
 }
 
 /** The catch at a glance: photo, species, where and when. A side panel on wide screens, a strip on narrow ones. */
-export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect }) {
+export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect, onFeedback }) {
     const place = info.place;
     return (
         <aside className="catch panel" aria-label="Your catch">
@@ -110,7 +156,7 @@ export default function CatchPanel({ info, catches = [], activeKey, busy, onChan
             )}
 
             <div className="catch-body">
-                <SpeciesSummary info={info} />
+                <SpeciesSummary info={info} busy={busy} onFeedback={onFeedback} />
 
                 <dl className="catch-facts">
                     <div>

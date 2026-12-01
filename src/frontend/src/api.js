@@ -34,15 +34,17 @@ async function json(response, what) {
 
 /**
  * Find the fish in a photo without classifying it (the auto-crop preview).
- * `box` is [x1, y1, x2, y2] in pixels of the `width` x `height` original image.
- * enabled is false when no detector is configured (DETECTOR_MODEL on cnn-deploy).
+ * `boxes` are every fish found, most confident first, each [x1, y1, x2, y2] in pixels of the
+ * `width` x `height` original image (as stored: EXIF rotation ignored); `box` / `confidence` are
+ * the first. enabled is false when the detector is off or down.
  * @param {File} imageFile
- * @returns {Promise<{enabled: boolean, found: boolean, width: number, height: number, box?: number[], confidence?: number}>}
+ * @returns {Promise<{enabled: boolean, found: boolean, width: number, height: number, box?: number[], confidence?: number,
+ *   boxes?: Array<{box: number[], confidence: number}>}>}
  */
 export async function detectFish(imageFile) {
     if (USE_PLACEHOLDERS) {
         await delay(600);
-        return { enabled: false, found: false, width: 0, height: 0 };
+        return { enabled: false, found: false, width: 0, height: 0, boxes: [] };
     }
     const form = new FormData();
     form.append('file', imageFile);
@@ -72,6 +74,29 @@ export async function identifyFish(imageFile, location = null, crop = true) {
     // The classifier favours the species found there; none (outside US waters): no preference
     if (location && location.kind !== 'none') form.append('jurisdiction', location.jurisdiction);
     return json(await fetch(`${API_BASE_URL}/predict?crop=${crop}`, { method: 'POST', body: form }), 'Identify');
+}
+
+/**
+ * The angler says the species was wrong, and what it was. The photo (the crop that was classified)
+ * and the correction are kept as a labelled example (api-service's /feedback).
+ * @param {{photo: File, predicted: string|null, correct: string, confidence: number|null,
+ *          jurisdiction: string|null, model: string|null, note?: string}} report
+ * @returns {Promise<{stored: boolean, id: string}>}
+ */
+export async function sendFeedback({ photo, predicted, correct, confidence, jurisdiction, model, note }) {
+    if (USE_PLACEHOLDERS) {
+        await delay(400);
+        return { stored: false, id: 'placeholder' };
+    }
+    const form = new FormData();
+    form.append('file', photo);
+    form.append('correct', correct);
+    if (predicted) form.append('predicted', predicted);
+    if (confidence != null) form.append('confidence', String(confidence));
+    if (jurisdiction) form.append('jurisdiction', jurisdiction);
+    if (model) form.append('model', model);
+    if (note) form.append('note', note);
+    return json(await fetch(`${API_BASE_URL}/feedback`, { method: 'POST', body: form }), 'Feedback');
 }
 
 /**

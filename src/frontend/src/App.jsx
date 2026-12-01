@@ -32,7 +32,7 @@ export default function App() {
                     <main className="workspace">
                         <CatchPanel info={convo.catchInfo} catches={convo.catches} activeKey={convo.activeKey}
                             busy={convo.busy} onChangeLocation={() => convo.changeLocation()}
-                            onPhoto={convo.addPhoto} onSelect={convo.selectCatch} />
+                            onPhoto={convo.addPhoto} onSelect={convo.selectCatch} onFeedback={convo.correctSpecies} />
                         <ChatPanel convo={convo} />
                     </main>
                 ) : (

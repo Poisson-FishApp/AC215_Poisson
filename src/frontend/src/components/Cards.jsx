@@ -3,6 +3,7 @@
 
 import { useId, useState } from 'react';
 import { CalendarIcon, PinIcon } from './Icons.jsx';
+import BoxEditor from './BoxEditor.jsx';
 import { formatDate, jurisdictionLabel, localDate, percent, placeLabel } from '../lib/format.js';
 
 function DateField({ value, onChange, disabled }) {
@@ -136,19 +137,47 @@ export function ChooseListCard({ item, answer }) {
     );
 }
 
-/** The detector's crop: is this the fish to identify? */
+/**
+ * The detector's crop, drawn on the photo: the angler can drag it, pick another fish it found, and
+ * confirm. Answers {use: true, box, index} (image pixels) or {use: false}.
+ */
 export function CropCard({ item, answer }) {
-    const { url, done, value } = item;
+    const { url, width, height, boxes, done, value } = item;
+    const [index, setIndex] = useState(item.index || 0);
+    const [box, setBox] = useState(boxes[index]);
+    const choose = (i) => { setIndex(i); setBox(boxes[i]); };
+    const several = boxes.length > 1;
+    return (
+        <div className={`card card-crop ${done ? 'done' : ''}`}>
+            <p>
+                {several ? `I found ${boxes.length} fish! ` : 'I found a fish! '}
+                Is this the one you want identified? Drag the box if it needs adjusting
+                {several ? ', or tap another fish.' : '.'}
+            </p>
+            <BoxEditor url={url} width={width} height={height} boxes={boxes} index={index} box={box}
+                disabled={done} onChange={setBox} onSelect={choose} />
+            <div className="card-actions">
+                <button type="button" className={`chip chip-solid ${value && value.use ? 'chosen' : ''}`} disabled={done}
+                    onClick={() => answer({ use: true, box, index })}>Yes, that's my fish</button>
+                <button type="button" className={`chip ${value && value.use === false ? 'chosen' : ''}`} disabled={done}
+                    onClick={() => answer({ use: false })}>No, use the full photo</button>
+            </div>
+        </div>
+    );
+}
+
+/** The detector saw another fish in the same photo: identify it too? Answers true or false. */
+export function MoreFishCard({ item, answer }) {
+    const { remaining, done, value } = item;
     return (
         <div className={`card ${done ? 'done' : ''}`}>
-            <p>I found a fish! Is this the one you want identified?</p>
-            {url === null && <div className="crop-preview skeleton" aria-label="Preparing the crop" />}
-            {url && <img className="crop-preview" src={url} alt="Cropped fish photo" />}
+            <p>I also spotted {remaining === 1 ? 'another fish' : `${remaining} more fish`} in this photo. Identify
+                {remaining === 1 ? ' it' : ' the next one'} too?</p>
             <div className="card-actions">
                 <button type="button" className={`chip chip-solid ${value === true ? 'chosen' : ''}`} disabled={done}
-                    onClick={() => answer(true)}>Yes, that's my fish</button>
+                    onClick={() => answer(true)}>Yes, the next fish</button>
                 <button type="button" className={`chip ${value === false ? 'chosen' : ''}`} disabled={done}
-                    onClick={() => answer(false)}>No, use the full photo</button>
+                    onClick={() => answer(false)}>No thanks</button>
             </div>
         </div>
     );

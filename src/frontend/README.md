@@ -39,12 +39,14 @@ npm run build                              # production bundle in dist/
      - **Skip.**
    - The date comes from the photo if it has one. A photo older than a month gets a note that today's rules are shown.
    - "Use my current location" only appears on `https://` pages or `localhost`, because browsers don't share the device's location with plain `http://` pages.
-3. **Crop:** if the detector finds a fish, it shows the crop and asks "Is this the one you want identified?". The confirmed crop (or the full photo) is what gets identified.
+3. **Crop:** if the detector finds a fish, it draws the box on the photo and asks "Is this the one you want identified?". The box can be dragged by its edges, corners or middle; with several fish in the photo, tapping another box chooses it. The confirmed crop (or the full photo) is what gets identified.
 4. **Species:** identified with the confirmed location, so species found there are favoured. The catch panel shows the result:
    - **Confident:** the common and scientific names with a match bar, then a first answer with the species' regulations for that location.
    - **Not confident:** the top guesses with their percentages. Tapping one asks about its rules.
    - **No fish found:** it says so.
+   - **Wrong species?** (or **None of these?**): the angler names the fish, with the other guesses as suggestions. The photo as classified, the prediction and the correction are sent as feedback (a labelled example), and the questions are then about the corrected species, starting with its regulations.
    - Changing the location afterwards (from the panel or the chat) identifies the fish again.
+   - **More fish in the photo:** once the first is identified, "I also spotted another fish in this photo. Identify it too?" starts another catch from the detector's next box (the detector isn't asked again), with the same location.
 5. **More fish:** add another photo during the chat, in any of these ways:
    - the photo button in the input bar
    - **Add another fish** in the catch panel
@@ -74,7 +76,7 @@ npm run build                              # production bundle in dist/
 | `src/hooks/useConversation.js` | The conversation state and the photo → location → crop → species → chat flow; every catch in the conversation |
 | `src/hooks/useMotion.js` | Background animation off when the system asks for reduced motion |
 | `src/api.js` | **The only place that talks to the backend** (below) |
-| `src/components/` | `Scene` (background), `Logo`, `StartScreen`, `PhotoPicker`, `CatchPanel`, `ChatPanel`, `Cards` (location, crop, guesses), `RichText`, `Icons` |
+| `src/components/` | `Scene` (background), `Logo`, `StartScreen`, `PhotoPicker`, `CatchPanel` (with the species feedback form), `ChatPanel`, `Cards` (location, crop, more fish, guesses), `BoxEditor` (the adjustable box on the photo), `RichText`, `Icons` |
 | `src/lib/` | `format.js` (names, dates, labels), `richText.js` (answer Markdown and citations) |
 | `src/styles/` | `base.css` (palette, type, buttons), `scene.css` (background), `app.css` (layout, panels, chat) |
 | `src/**/*.test.js(x)` | Vitest tests: helpers, and the app's flows against a mocked API |
@@ -89,7 +91,8 @@ Fonts (Fraunces for headings, Inter for text) are bundled from `@fontsource-vari
 
 | Function in `src/api.js` | API endpoint | Sends | Gets |
 |---|---|---|---|
-| `detectFish(file)` | `POST /detect` | the photo | the detector's box, or `enabled: false` |
+| `detectFish(file)` | `POST /detect` | the photo | the detector's boxes (every fish, most confident first), or `enabled: false` |
+| `sendFeedback({photo, predicted, correct, confidence, jurisdiction, model})` | `POST /feedback` | the photo as classified, the class key predicted, the angler's name for the species, and the context | `{stored, id}` |
 | `identifyFish(file, location, crop)` | `POST /predict` | the photo (or crop), and `jurisdiction` unless the location is unknown or outside US waters | `{species, confidence, common_name, scientific_name, confirmed, rag_keys, tier, top_k}` (the CNN: only `{species, confidence}`, counted as confirmed) |
 | `sendChatMessage({message, species, history, location, ragKeys})` | `POST /chat` | the question (`null` for the first answer after a photo), the species' display name and `rag_keys`, the last 20 messages, the location (`jurisdiction`, `kind`, `nearest_state`, `catch_date`) | `{answer, sources: [{state, title, section, link}]}`; on failure an `Error` with the HTTP `status` |
 | `locatePhoto(file)` | `POST /locate/photo` | the **original** photo (resizing drops its GPS) and the device's date | a `LocationContext` |

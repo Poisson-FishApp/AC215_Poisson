@@ -23,6 +23,8 @@ MAX_RAG_KEYS = 20  # a class has a few (its own key and its groups')
 MAX_KEY_CHARS = 100
 MAX_HISTORY_TURNS = 20  # rag-service only uses the last 6 (rag_config.HISTORY_TURNS)
 MAX_TURN_CHARS = 8000  # the bot's own answers come back in the history, and can be long
+MAX_NOTE_CHARS = 500  # a /feedback note
+MAX_FEEDBACK_IMAGE_BYTES = 12 * 1024 * 1024  # a phone photo is a few MB; a crop much less
 
 CHAT_RATE_LIMIT = int(os.environ.get("CHAT_RATE_LIMIT", "10"))  # questions per client per minute; 0: off
 WINDOW = 60.0  # seconds

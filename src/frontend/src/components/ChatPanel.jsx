@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import RichText from './RichText.jsx';
-import { AskWhereCard, ChooseListCard, ConfirmWhereCard, CropCard, GuessesCard, PlaceCard, SetLocationCard } from './Cards.jsx';
+import { AskWhereCard, ChooseListCard, ConfirmWhereCard, CropCard, GuessesCard, MoreFishCard, PlaceCard, SetLocationCard } from './Cards.jsx';
 import { ExternalIcon, RetryIcon, SendIcon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import PhotoPicker from './PhotoPicker.jsx';
@@ -84,6 +84,7 @@ function Item({ item, convo }) {
         case 'confirmWhere': return <ConfirmWhereCard item={item} answer={respond} />;
         case 'chooseList': return <ChooseListCard item={item} answer={respond} />;
         case 'crop': return <CropCard item={item} answer={respond} />;
+        case 'moreFish': return <MoreFishCard item={item} answer={respond} />;
         case 'setLocation': return <SetLocationCard item={item} busy={busy} onSet={() => changeLocation(item.id)} />;
         case 'guesses': return <GuessesCard item={item} busy={busy} onAsk={send} />;
         case 'note': return (
@@ -93,7 +94,7 @@ function Item({ item, convo }) {
     }
 }
 
-const FROM_BOT = new Set(['bot', 'typing', 'place', 'askWhere', 'confirmWhere', 'chooseList', 'crop', 'setLocation', 'guesses']);
+const FROM_BOT = new Set(['bot', 'typing', 'place', 'askWhere', 'confirmWhere', 'chooseList', 'crop', 'moreFish', 'setLocation', 'guesses']);
 
 function Composer({ busy, onSend, onPhoto }) {
     const [text, setText] = useState('');

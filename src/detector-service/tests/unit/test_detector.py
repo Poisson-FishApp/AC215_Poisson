@@ -38,7 +38,54 @@ def test_detect_without_a_fish():
         "found": False,
         "width": 200,
         "height": 100,
+        "boxes": [],
     }
+
+
+# Two fish side by side in a 640x640 image (scale 1, no padding), and a weaker duplicate of the first
+LEFT, RIGHT = (160.0, 320.0, 120.0, 80.0, 0.9), (480.0, 320.0, 120.0, 80.0, 0.6)
+LEFT_AGAIN = (170.0, 325.0, 120.0, 80.0, 0.5)  # overlaps LEFT by well over half: the same fish
+
+
+def test_boxes_lists_every_fish_most_confident_first():
+    image = np.zeros((640, 640, 3), dtype=np.uint8)
+    boxes = fake_detector(*RIGHT, LEFT).boxes(image)
+    assert [b[4] for b in boxes] == pytest.approx([0.9, 0.6])
+    assert boxes[0][:4] == pytest.approx((100, 280, 220, 360))
+    assert boxes[1][:4] == pytest.approx((420, 280, 540, 360))
+
+
+def test_boxes_merges_duplicates_of_the_same_fish():
+    image = np.zeros((640, 640, 3), dtype=np.uint8)
+    boxes = fake_detector(*LEFT, LEFT_AGAIN, RIGHT).boxes(image)
+    assert [b[4] for b in boxes] == pytest.approx([0.9, 0.6])  # LEFT_AGAIN folded into LEFT
+
+
+def test_boxes_skips_the_ones_below_the_cutoff():
+    image = np.zeros((640, 640, 3), dtype=np.uint8)
+    faint = (480.0, 320.0, 120.0, 80.0, detector_service.DETECTOR_CONF - 0.01)
+    assert len(fake_detector(*LEFT, faint).boxes(image)) == 1
+
+
+def test_boxes_are_capped(monkeypatch):
+    monkeypatch.setattr(detector_service, "DETECTOR_MAX_BOXES", 1)
+    image = np.zeros((640, 640, 3), dtype=np.uint8)
+    assert len(fake_detector(*LEFT, RIGHT).boxes(image)) == 1
+
+
+def test_iou():
+    assert detector_service._iou((0, 0, 10, 10), (0, 0, 10, 10)) == 1.0
+    assert detector_service._iou((0, 0, 10, 10), (5, 0, 15, 10)) == pytest.approx(1 / 3)
+    assert detector_service._iou((0, 0, 10, 10), (20, 20, 30, 30)) == 0.0
+
+
+def test_detect_returns_every_fish_with_the_margin():
+    result = fake_detector(*LEFT, RIGHT).detect(image_bytes(640, 640))
+    assert result["found"] and len(result["boxes"]) == 2
+    assert result["boxes"][0] == {"box": [82, 268, 238, 372], "confidence": pytest.approx(0.9)}
+    assert result["boxes"][1]["box"] == [402, 268, 558, 372]
+    assert result["box"] == result["boxes"][0]["box"]  # the first fish, as before
+    assert result["confidence"] == pytest.approx(0.9)
 
 
 def test_decode_gives_rgb_pixels():

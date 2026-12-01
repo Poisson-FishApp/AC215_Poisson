@@ -10,7 +10,7 @@ const EMPTY = { photoUrl: null, species: null, scientificName: null, confidence:
 const FLORIDA = { jurisdiction: 'Florida', kind: 'state', label: 'Florida', catch_date: '2026-11-08' };
 
 function panel(info = {}, props = {}) {
-    const handlers = { onChangeLocation: vi.fn(), onPhoto: vi.fn(), onSelect: vi.fn() };
+    const handlers = { onChangeLocation: vi.fn(), onPhoto: vi.fn(), onSelect: vi.fn(), onFeedback: vi.fn() };
     render(<CatchPanel info={{ ...EMPTY, ...info }} {...handlers} {...props} />);
     return handlers;
 }
@@ -124,5 +124,50 @@ describe('several catches', () => {
         panel({ photoUrl: 'blob:a' }, { catches, activeKey: 'a', busy: true });
         expect(screen.getByRole('button', { name: /asking about this one/i })).toBeEnabled();
         expect(screen.getByRole('button', { name: 'Ask about Photo 3' })).toBeDisabled();
+    });
+});
+
+describe('wrong species?', () => {
+    const identified = { photoUrl: 'blob:photo', species: 'Scup', confidence: 0.8,
+                         topK: [{ name: 'Scup', confidence: 0.8 }, { name: 'Pinfish', confidence: 0.1 }] };
+
+    it('asks what the fish is and sends the name, with the other guesses as suggestions', async () => {
+        const user = userEvent.setup();
+        const { onFeedback } = panel(identified);
+        await user.click(screen.getByRole('button', { name: 'Wrong species?' }));
+        const input = screen.getByRole('combobox', { name: 'What is it?' });
+        expect(screen.getByRole('button', { name: 'Send correction' })).toBeDisabled();
+        expect(document.querySelectorAll('datalist option')).toHaveLength(1);  // Pinfish, not Scup itself
+        await user.type(input, '  pinfish ');
+        await user.click(screen.getByRole('button', { name: 'Send correction' }));
+        expect(onFeedback).toHaveBeenCalledWith('pinfish');
+    });
+
+    it('is offered for guesses too, and can be cancelled', async () => {
+        const user = userEvent.setup();
+        panel({ photoUrl: 'blob:photo', guesses: [{ name: 'Scup', confidence: 0.4 }] });
+        await user.click(screen.getByRole('button', { name: 'None of these?' }));
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'None of these?' })).toBeInTheDocument();
+    });
+
+    it('thanks the angler once sent, and shows the corrected species as theirs', () => {
+        panel({ ...identified, species: 'Pinfish', feedback: 'sent', corrected: true });
+        expect(screen.getByRole('heading', { name: 'Pinfish' })).toBeInTheDocument();
+        expect(screen.getByText('As you told us.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Wrong species?' })).not.toBeInTheDocument();
+    });
+
+    it('says so when sending failed', () => {
+        panel({ ...identified, feedback: 'failed' });
+        expect(screen.getByText(/didn't send/i)).toBeInTheDocument();
+    });
+
+    it('is not offered without a handler, or while busy', () => {
+        render(<CatchPanel info={{ ...EMPTY, ...identified }} onChangeLocation={vi.fn()} onPhoto={vi.fn()} onSelect={vi.fn()} />);
+        expect(screen.queryByRole('button', { name: 'Wrong species?' })).not.toBeInTheDocument();
+        panel(identified, { busy: true });
+        expect(screen.getByRole('button', { name: 'Wrong species?' })).toBeDisabled();
     });
 });

@@ -328,6 +328,7 @@ DETECTION = {
     "height": 768,
     "box": [100, 150, 600, 500],
     "confidence": 0.93,
+    "boxes": [{"box": [100, 150, 600, 500], "confidence": 0.93}, {"box": [700, 100, 900, 300], "confidence": 0.41}],
 }
 
 
@@ -361,3 +362,25 @@ def test_detect_reports_disabled_when_the_detector_is_down(monkeypatch):
 def test_detect_rejects_non_images():
     response = client.post("/detect", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert response.status_code == 400
+
+
+def test_detect_passes_every_fish_through(monkeypatch):
+    async def fake_post(self, url, **kwargs):
+        return FakeResponse(200, DETECTION)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    body = client.post("/detect", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")}).json()
+    assert [b["confidence"] for b in body["boxes"]] == [0.93, 0.41]
+    assert body["box"] == body["boxes"][0]["box"]
+
+
+def test_detect_without_boxes_from_an_older_detector(monkeypatch):
+    """A detector-service that only answers box / confidence still fits the response shape."""
+    older = {key: value for key, value in DETECTION.items() if key != "boxes"}
+
+    async def fake_post(self, url, **kwargs):
+        return FakeResponse(200, older)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    body = client.post("/detect", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")}).json()
+    assert body["found"] and body["boxes"] == []

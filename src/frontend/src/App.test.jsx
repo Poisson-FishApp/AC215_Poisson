@@ -9,6 +9,7 @@ vi.mock('./api.js', () => ({
     detectFish: vi.fn(),
     identifyFish: vi.fn(),
     sendChatMessage: vi.fn(),
+    sendFeedback: vi.fn(),
     locatePhoto: vi.fn(),
     locate: vi.fn(),
     getJurisdictions: vi.fn(),
@@ -164,5 +165,102 @@ describe('identifying a photo', () => {
         await waitFor(() => expect(api.sendChatMessage).toHaveBeenLastCalledWith(expect.objectContaining({
             message: 'Bag limit?', species: 'Largemouth bass', ragKeys: ['largemouth_bass'],
         })));
+    });
+});
+
+describe('the detector found fish', () => {
+    const twoFish = { enabled: true, found: true, width: 1000, height: 800, box: [100, 100, 300, 200], confidence: 0.9,
+                      boxes: [{ box: [100, 100, 300, 200], confidence: 0.9 }, { box: [500, 300, 700, 500], confidence: 0.6 }] };
+
+    it('shows the boxes on the photo, identifies the chosen fish, then offers the next one', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue(twoFish);
+        api.identifyFish
+            .mockResolvedValueOnce({ species: 'scup', common_name: 'scup', confidence: 0.9, confirmed: true, rag_keys: ['scup'] })
+            .mockResolvedValueOnce({ species: 'pinfish', common_name: 'pinfish', confidence: 0.8, confirmed: true, rag_keys: [] });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+
+        // The crop card: two fish, the first chosen; no crop in jsdom (createImageBitmap is missing), so the
+        // full photo is sent, but the flow is the same
+        await screen.findByText(/I found 2 fish!/);
+        expect(screen.getByRole('button', { name: 'Choose fish 2' })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /yes, that's my fish/i }));
+        await screen.findByRole('heading', { name: 'Scup' });
+        expect(api.detectFish).toHaveBeenCalledTimes(1);
+
+        // Another fish? Yes: the detector isn't asked again, the second box is chosen
+        await user.click(await screen.findByRole('button', { name: /yes, the next fish/i }));
+        const cards = await screen.findAllByText(/I found 2 fish!/);
+        expect(cards).toHaveLength(2);
+        expect(screen.getByRole('button', { name: 'Choose fish 1' })).toBeInTheDocument();
+        await user.click(screen.getAllByRole('button', { name: /yes, that's my fish/i })[1]);
+        await screen.findByRole('heading', { name: 'Pinfish' });
+        expect(api.detectFish).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Your catches · 2')).toBeInTheDocument();
+        expect(screen.getAllByText(/I also spotted/)).toHaveLength(1);  // not asked again: none left
+    });
+
+    it('lets the angler decline the crop', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ ...twoFish, boxes: twoFish.boxes.slice(0, 1) });
+        api.identifyFish.mockResolvedValue({ species: 'scup', common_name: 'scup', confidence: 0.9, confirmed: true, rag_keys: ['scup'] });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await user.click(await screen.findByRole('button', { name: /use the full photo/i }));
+        await screen.findByRole('heading', { name: 'Scup' });
+        expect(api.identifyFish.mock.calls[0][2]).toBe(false);  // crop=false: the photo as sent
+        expect(screen.queryByText(/I also spotted/)).not.toBeInTheDocument();
+    });
+});
+
+describe('correcting the species', () => {
+    it('sends the feedback with the photo and prediction, then answers about the corrected fish', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue({ species: 'scup', common_name: 'scup', confidence: 0.8, confirmed: true,
+                                            rag_keys: ['scup'], model: 'release_1/bioclip-2@abcdef0',
+                                            top_k: [{ species: 'scup', common_name: 'scup', confidence: 0.8 },
+                                                    { species: 'pinfish', common_name: 'pinfish', confidence: 0.1 }] });
+        api.sendFeedback.mockResolvedValue({ stored: true, id: '2026-12-01/x' });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await screen.findByRole('heading', { name: 'Scup' });
+        await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+
+        await user.click(await screen.findByRole('button', { name: 'Wrong species?' }));
+        await user.type(screen.getByRole('combobox', { name: 'What is it?' }), 'pinfish');
+        await user.click(screen.getByRole('button', { name: 'Send correction' }));
+
+        await screen.findByText(/as you told us/i);
+        expect(api.sendFeedback).toHaveBeenCalledWith(expect.objectContaining({
+            predicted: 'scup', correct: 'pinfish', confidence: 0.8, jurisdiction: 'Florida', model: 'release_1/bioclip-2@abcdef0',
+        }));
+        expect(api.sendFeedback.mock.calls[0][0].photo).toBeInstanceOf(File);
+        expect(screen.getByRole('heading', { name: 'Pinfish' })).toBeInTheDocument();
+        expect(screen.getByText("It's actually a pinfish.")).toBeInTheDocument();
+        // The regulations for the corrected species: no question, the species, no rag keys
+        const last = api.sendChatMessage.mock.calls.at(-1)[0];
+        expect(last).toMatchObject({ message: null, species: 'Pinfish', ragKeys: [] });
+    });
+
+    it('reports a failed send and keeps the species', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue({ species: 'scup', common_name: 'scup', confidence: 0.8, confirmed: true, rag_keys: ['scup'] });
+        api.sendFeedback.mockRejectedValue(new Error('Feedback failed: 503'));
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await screen.findByRole('heading', { name: 'Scup' });
+        await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+        await user.click(await screen.findByRole('button', { name: 'Wrong species?' }));
+        await user.type(screen.getByRole('combobox', { name: 'What is it?' }), 'pinfish');
+        await user.click(screen.getByRole('button', { name: 'Send correction' }));
+        await screen.findByText(/didn't send/i);
+        expect(screen.getByRole('heading', { name: 'Scup' })).toBeInTheDocument();
     });
 });

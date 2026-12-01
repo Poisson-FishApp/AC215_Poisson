@@ -25,6 +25,13 @@ const EMPTY_CATCH = {
     photo: null,         // the photo (a File), to identify again if the location changes
     croppedPhoto: null,  // the auto-crop the angler confirmed (a File), classified instead of the photo
     cropAsked: false,    // the crop question was answered for this photo
+    detection: null,     // what the detector found in the photo (every fish), asked once per photo
+    boxIndex: 0,         // which of the detector's fish this catch is
+    speciesKey: null,    // the classifier's class key for the species (sent back with feedback)
+    topK: [],            // the classifier's top guesses, as {name, scientificName, confidence}
+    model: null,         // which classifier release answered
+    feedback: null,      // 'sent' | 'failed' once the angler corrected the species
+    corrected: false,    // the species is the angler's correction, not the classifier's
 };
 
 let nextItemId = 1;
@@ -45,8 +52,13 @@ export default function useConversation() {
         history: [],          // [{role: 'user' | 'bot', text}], sent with each question
         place: null,          // confirmed LocationContext, sent with each question
         photo: null,          // the photo, to identify again if the location changes
+        photoUrl: null,       // the photo as uploaded (an object URL), for the crop card
         croppedPhoto: null,   // the auto-crop the angler confirmed (a File), classified instead of the photo
         cropAsked: false,     // the crop question was answered for this photo; don't ask again
+        detection: null,      // the detector's answer for the photo (every fish), fetched once per photo
+        boxIndex: 0,          // which of its fish this catch is
+        moreFishOffered: false, // "identify the next fish too?" was asked for this catch
+        speciesKey: null,     // the classifier's class key, sent back with feedback
         activeKey: null,      // the active catch
         busy: false,
     });
@@ -112,8 +124,9 @@ export default function useConversation() {
         pending.current.clear();
         objectUrls.current.forEach((url) => URL.revokeObjectURL(url));
         objectUrls.current = [];
-        s.current = { species: null, ragKeys: [], history: [], place: null, photo: null,
-                      croppedPhoto: null, cropAsked: false, activeKey: null, busy: false };
+        s.current = { species: null, ragKeys: [], history: [], place: null, photo: null, photoUrl: null,
+                      croppedPhoto: null, cropAsked: false, detection: null, boxIndex: 0, moreFishOffered: false,
+                      speciesKey: null, activeKey: null, busy: false };
         setItems([]);
         setBusyState(false);
         setCatches([]);
@@ -289,33 +302,67 @@ export default function useConversation() {
     }
 
     // ---------------------------------------------------------------- crop and identify
-    /** Show the detector's crop; resolves to the cropped photo (a File), or null to use the full photo. */
-    async function confirmCrop(file, detection) {
-        const [x1, y1, x2, y2] = detection.box;
-        const cardId = nextItemId++;
-        let canvas = null;
-        const choice = ask({ type: 'crop', id: cardId, url: null });
+    /** The detector's fish as boxes (image pixels), most confident first. */
+    const detectionBoxes = (detection) => (
+        detection.boxes && detection.boxes.length ? detection.boxes.map((b) => b.box) : [detection.box]
+    );
 
-        // Crop client-side with the box the detector saw. imageOrientation 'none' keeps the
-        // pixels aligned with the server, which ignores EXIF rotation.
-        createImageBitmap(file, { imageOrientation: 'none' }).then((bitmap) => {
+    /** Crop the photo to a box (image pixels, as stored). Resolves to a File, or null if it couldn't. */
+    async function cropPhoto(file, detection, [x1, y1, x2, y2]) {
+        try {
+            // imageOrientation 'none' keeps the pixels aligned with the detector, which ignores EXIF rotation
+            const bitmap = await createImageBitmap(file, { imageOrientation: 'none' });
             const sx = bitmap.width / detection.width;
             const sy = bitmap.height / detection.height;
-            canvas = document.createElement('canvas');
+            const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round((x2 - x1) * sx));
             canvas.height = Math.max(1, Math.round((y2 - y1) * sy));
             canvas.getContext('2d')
                 .drawImage(bitmap, x1 * sx, y1 * sy, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
-            update(cardId, { url: canvas.toDataURL('image/jpeg', 0.9) });
-        }).catch(() => update(cardId, { url: false }));
+            return await new Promise((resolve) => {
+                canvas.toBlob((blob) => resolve(blob ? new File([blob], 'crop.jpg', { type: 'image/jpeg' }) : null),
+                    'image/jpeg', 0.92);
+            });
+        } catch (error) {
+            console.error(error);
+            return null;
+        }
+    }
 
-        const useCrop = await choice;
-        addUserMessage(useCrop ? "Yes, that's my fish" : 'No, use the full photo');
-        if (!useCrop || !canvas) return null;
-        return new Promise((resolve) => {
-            canvas.toBlob((blob) => resolve(blob ? new File([blob], 'crop.jpg', { type: 'image/jpeg' }) : null),
-                'image/jpeg', 0.92);
+    /**
+     * Show the detector's boxes on the photo, with the chosen one adjustable. Resolves to
+     * {file, index}: the cropped photo (a File) and which fish it is, or file null for the full photo.
+     */
+    async function confirmCrop(file, detection, index) {
+        const boxes = detectionBoxes(detection);
+        const choice = await ask({ type: 'crop', url: s.current.photoUrl, width: detection.width,
+                                   height: detection.height, boxes, index });
+        addUserMessage(choice.use ? "Yes, that's my fish" : 'No, use the full photo');
+        if (!choice.use) return { file: null, index };
+        return { file: await cropPhoto(file, detection, choice.box), index: choice.index };
+    }
+
+    /** The detector saw more fish than this catch: offer to identify the next one (not blocking the chat). */
+    function offerMoreFish(file) {
+        const id = conv.current;
+        const st = s.current;
+        const boxes = st.detection && st.detection.found ? detectionBoxes(st.detection) : [];
+        const remaining = boxes.length - (st.boxIndex + 1);
+        if (remaining <= 0 || st.moreFishOffered) return;
+        st.moreFishOffered = true;
+        const next = st.boxIndex + 1;
+        const detection = st.detection;
+        ask({ type: 'moreFish', remaining }).then((yes) => {
+            if (!yes || id !== conv.current || s.current.busy) return;
+            addUserMessage('Yes, the next fish');
+            identifyNextFish(file, detection, next);
         });
+    }
+
+    /** Another catch from the same photo: the detector's next fish, with the same location. */
+    async function identifyNextFish(file, detection, index) {
+        beginCatch(file, { detection, boxIndex: index });
+        await identifyAndAnswer(file);
     }
 
     /** Identify the fish in the photo, then the first answer: species and its regulations. */
@@ -330,14 +377,19 @@ export default function useConversation() {
         if (!st.cropAsked) {
             const t = typing('Looking for the fish');
             try {
-                const detection = await api.detectFish(file);
+                // Asked once per photo: a second catch from the same photo reuses the detection
+                const detection = st.detection || await api.detectFish(file);
                 if (id !== conv.current) return;
+                st.detection = detection;
+                patchCatch({ detection }, key);
                 if (detection.enabled && detection.found) {
                     remove(t);
                     st.cropAsked = true;
-                    st.croppedPhoto = await confirmCrop(file, detection);
+                    const crop = await confirmCrop(file, detection, st.boxIndex);
                     if (id !== conv.current) return;
-                    patchCatch({ cropAsked: true, croppedPhoto: st.croppedPhoto,
+                    st.croppedPhoto = crop.file;
+                    st.boxIndex = crop.index;
+                    patchCatch({ cropAsked: true, croppedPhoto: st.croppedPhoto, boxIndex: st.boxIndex,
                                  ...(st.croppedPhoto ? { photoUrl: objectUrl(st.croppedPhoto) } : {}) }, key);
                 }
             } catch (error) {
@@ -349,8 +401,10 @@ export default function useConversation() {
 
         st.species = null;
         st.ragKeys = [];
+        st.speciesKey = null;
         patchCatch({ species: null, scientificName: null, confidence: null, guesses: null, noFish: false,
-                     ragKeys: [], identifying: true }, key);
+                     ragKeys: [], identifying: true, speciesKey: null, topK: [], model: null, feedback: null,
+                     corrected: false }, key);
         const t = typing('Identifying your fish');
         let result;
         try {
@@ -369,15 +423,20 @@ export default function useConversation() {
         }
         if (id !== conv.current) return;
 
+        // The classifier's guesses and release: shown as alternatives, and sent back with a correction
+        const topK = (result.top_k || []).filter((guess) => guess.species !== 'non_fish')
+            .map((guess) => ({ name: speciesName(guess), scientificName: guess.scientific_name,
+                               confidence: guess.confidence }));
+        st.speciesKey = result.species || null;
+        patchCatch({ topK, model: result.model || null, speciesKey: st.speciesKey }, key);
+
         if (result.confirmed === false) {
             // Not sure enough to name the species: say so, with the classifier's top guesses
             if (result.species === 'non_fish') {
                 patchCatch({ identifying: false, noFish: true }, key);
                 addBotMessage("I can't find a fish in this photo. Try another photo of the fish, or ask me a question.");
             } else {
-                const guesses = (result.top_k || []).filter((guess) => guess.species !== 'non_fish')
-                    .map((guess) => ({ name: speciesName(guess), scientificName: guess.scientific_name,
-                                       confidence: guess.confidence }));
+                const guesses = topK;
                 patchCatch({ identifying: false, guesses }, key);
                 const list = guesses.map((g) => `• ${g.name}: ${Math.round(g.confidence * 100)}%`).join('\n');
                 const text = "I can't confirm the species from this photo." +
@@ -387,6 +446,7 @@ export default function useConversation() {
                 push({ type: 'guesses', guesses });
             }
             setBusy(false);
+            offerMoreFish(file);
             return;
         }
         st.species = speciesName(result);
@@ -395,17 +455,58 @@ export default function useConversation() {
                      confidence: result.confidence ?? null, ragKeys: st.ragKeys }, key);
         // message null = no question typed: the species' regulations
         await askQuestion(null);
+        if (id !== conv.current) return;
+        offerMoreFish(file);
+    }
+
+    // ---------------------------------------------------------------- feedback
+    /**
+     * "Wrong species?": the angler's name for the fish. Sent as feedback (the photo as classified, the
+     * prediction and the correction), then the questions are about the corrected species.
+     */
+    async function correctSpecies(correct) {
+        const st = s.current;
+        const name = correct.trim();
+        if (!name || st.busy || !st.photo) return;
+        const id = conv.current;
+        const key = st.activeKey;
+        const current = catches.find((c) => c.key === key) || EMPTY_CATCH;
+        setBusy(true);
+        try {
+            await api.sendFeedback({
+                photo: st.croppedPhoto || st.photo,
+                predicted: st.speciesKey,
+                correct: name,
+                confidence: current.confidence,
+                jurisdiction: st.place && st.place.kind !== 'none' ? st.place.jurisdiction : null,
+                model: current.model,
+            });
+        } catch (error) {
+            if (id !== conv.current) return;
+            console.error(error);
+            patchCatch({ feedback: 'failed' }, key);
+            setBusy(false);
+            return;
+        }
+        if (id !== conv.current) return;
+        st.species = speciesName({ common_name: name });
+        st.ragKeys = [];   // the regulations search goes by the name
+        patchCatch({ feedback: 'sent', corrected: true, species: st.species, scientificName: null,
+                     confidence: null, guesses: null, noFish: false, ragKeys: [] }, key);
+        addUserMessage(`It's actually a ${name}.`);
+        await askQuestion(null);   // its regulations
     }
 
     // ---------------------------------------------------------------- photos
-    /** A new catch: the active one from now on. */
-    function beginCatch(file) {
+    /** A new catch: the active one from now on. `extra`: a further fish from an already-detected photo. */
+    function beginCatch(file, extra = {}) {
         const st = s.current;
         const key = nextItemId++;
-        const url = objectUrl(file);
-        Object.assign(st, { photo: file, croppedPhoto: null, cropAsked: false, species: null, ragKeys: [],
-                            activeKey: key });
-        setCatches((list) => [...list, { ...EMPTY_CATCH, key, photoUrl: url, photo: file }]);
+        const url = extra.detection ? st.photoUrl : objectUrl(file);
+        Object.assign(st, { photo: file, photoUrl: url, croppedPhoto: null, cropAsked: false, species: null, ragKeys: [],
+                            detection: extra.detection || null, boxIndex: extra.boxIndex || 0, moreFishOffered: false,
+                            speciesKey: null, activeKey: key });
+        setCatches((list) => [...list, { ...EMPTY_CATCH, key, photoUrl: url, photo: file, ...extra }]);
         setActiveKey(key);
         push({ type: 'image', url, catchKey: key });
     }
@@ -467,7 +568,9 @@ export default function useConversation() {
         if (st.busy || key === st.activeKey) return;
         const c = catches.find((entry) => entry.key === key);
         if (!c) return;
-        Object.assign(st, { photo: c.photo, croppedPhoto: c.croppedPhoto, cropAsked: c.cropAsked,
+        Object.assign(st, { photo: c.photo, photoUrl: c.photo ? objectUrl(c.photo) : null, croppedPhoto: c.croppedPhoto,
+                            cropAsked: c.cropAsked, detection: c.detection, boxIndex: c.boxIndex || 0,
+                            moreFishOffered: true, speciesKey: c.speciesKey,
                             species: c.species, ragKeys: c.ragKeys || [], activeKey: key });
         setActiveKey(key);
         push({ type: 'note', url: c.photoUrl,
@@ -501,5 +604,6 @@ export default function useConversation() {
     return {
         screen, items, busy, catchInfo, catches, activeKey, suggestions,
         startWithPhoto, addPhoto, selectCatch, startChat, goHome, send, retry, answer, changeLocation,
+        correctSpecies,
     };
 }
