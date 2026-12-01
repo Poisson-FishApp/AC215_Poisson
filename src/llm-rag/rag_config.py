@@ -10,20 +10,21 @@ What a change needs before it takes effect:
 - Retrieval, conversation and generation: nothing for `--query` / `--chat`; restart rag-service
   for the app (`docker compose restart rag-service`).
 """
+
 import os
 
 # --- Vertex AI ---
-GCP_LOCATION = "global"            # location for Gemini and the embedding model
+GCP_LOCATION = "global"  # location for Gemini and the embedding model
 
 
 # --- Chunking (chunking.py) ---
 # Sizes are in characters; Gemini averages roughly 4 characters per token,
 # so a 1600-character chunk is about 400 tokens
-CHUNK_CHARS = 1600                 # target size of a text chunk
-OVERLAP_CHARS = 200                # characters repeated between neighbouring text chunks
-MIN_CHARS = 200                    # chunks shorter than this are merged into a neighbour
-TABLE_ROWS = 20                    # max table rows per chunk (the header row is repeated in each)
-SECTION_LEVELS = 2                 # heading levels shown in each chunk's "Section:" line
+CHUNK_CHARS = 1600  # target size of a text chunk
+OVERLAP_CHARS = 200  # characters repeated between neighbouring text chunks
+MIN_CHARS = 200  # chunks shorter than this are merged into a neighbour
+TABLE_ROWS = 20  # max table rows per chunk (the header row is repeated in each)
+SECTION_LEVELS = 2  # heading levels shown in each chunk's "Section:" line
 # Where the text splitter prefers to cut, in order: paragraphs, lines, sentences, clauses, words
 SEPARATORS = ["\n\n", "\n", ". ", "; ", " ", ""]
 
@@ -35,9 +36,9 @@ EMBEDDING_DIMENSION = 256
 # answer them. The two must stay a matching pair.
 DOCUMENT_TASK_TYPE = "RETRIEVAL_DOCUMENT"
 QUERY_TASK_TYPE = "RETRIEVAL_QUERY"
-EMBEDDING_BATCH_SIZE = 100         # chunks per embedding request (Vertex AI allows up to 250)
-EMBEDDING_MAX_RETRIES = 5          # retries per batch on API errors and dropped connections
-EMBEDDING_RETRY_DELAY = 5          # seconds before the first retry; doubles on each retry
+EMBEDDING_BATCH_SIZE = 100  # chunks per embedding request (Vertex AI allows up to 250)
+EMBEDDING_MAX_RETRIES = 5  # retries per batch on API errors and dropped connections
+EMBEDDING_RETRY_DELAY = 5  # seconds before the first retry; doubles on each retry
 
 
 # --- Vector database ---
@@ -54,8 +55,8 @@ COLLECTION_NAME = "chunks-collection"
 
 
 # --- Retrieval ---
-QUERY_N_RESULTS = 5                # chunks printed by --query
-CHAT_N_RESULTS = 10                # chunks given to the LLM by --chat
+QUERY_N_RESULTS = 5  # chunks printed by --query
+CHAT_N_RESULTS = 10  # chunks given to the LLM by --chat
 # Share of the results reserved for chunks tagged with the question's species (rounded up).
 # The rest come from the same search without the species filter, so general rules
 # (licenses, gear, closed waters) still come through. 0 turns the species search off.
@@ -63,8 +64,8 @@ SPECIES_FRACTION = 0.5
 
 
 # --- Conversation (the app's chat, through rag_service.py) ---
-HISTORY_TURNS = 6                  # earlier messages given to the LLM for follow-up questions; 0: none
-HISTORY_TURN_CHARS = 1000          # each earlier message is cut to this many characters
+HISTORY_TURNS = 6  # earlier messages given to the LLM for follow-up questions; 0: none
+HISTORY_TURN_CHARS = 1000  # each earlier message is cut to this many characters
 # Requests bigger than a real chat are refused (422) before any Gemini call; the same limits as
 # api-service's api/limits.py, which the public app goes through
 MAX_QUESTION_CHARS = 1000
@@ -76,8 +77,8 @@ MAX_TURN_CHARS = 8000
 
 
 # --- Generation ---
-GENERATIVE_MODEL = "gemini-3.1-flash-lite"   # answers --chat and extracts species (--extract-species)
-DISCOVERY_MODEL = "gemini-3.1-flash-lite"    # runs the --discover agent and judges what it finds
+GENERATIVE_MODEL = "gemini-3.1-flash-lite"  # answers --chat and extracts species (--extract-species)
+DISCOVERY_MODEL = "gemini-3.1-flash-lite"  # runs the --discover agent and judges what it finds
 TEMPERATURE = 0.2
 
 # The LLM's instructions for --chat. Each excerpt it receives is numbered and labeled with its

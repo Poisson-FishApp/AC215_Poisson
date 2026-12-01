@@ -1,14 +1,14 @@
 """rag_index.py (publishing and fetching the index for embedded mode) and chat.py's embedded client,
 with a real ChromaDB in a temporary folder and an in-memory stand-in for the GCS bucket."""
+
 import json
 import os
 
 os.environ.setdefault("GCP_PROJECT", "test-project")  # chat.py reads it at import
 
+import chat
 import chromadb
 import pytest
-
-import chat
 import rag_index
 import rag_service
 
@@ -60,9 +60,12 @@ def build_index(folder, name="index_test"):
     """A tiny index like --publish-index's: two chunks with metadata, plus its index.json."""
     client = chat.embedded_client(folder)
     collection = client.create_collection(name=chat.COLLECTION_NAME, metadata={"hnsw:space": "cosine"})
-    collection.add(ids=["fl-1", "ga-1"], documents=["Dolphin: 10 per person.", "Bass: 10 per day."],
-                   metadatas=[{"state": "Florida", "sp_dolphin": True}, {"state": "Georgia"}],
-                   embeddings=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    collection.add(
+        ids=["fl-1", "ga-1"],
+        documents=["Dolphin: 10 per person.", "Bass: 10 per day."],
+        metadatas=[{"state": "Florida", "sp_dolphin": True}, {"state": "Georgia"}],
+        embeddings=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+    )
     chromadb.api.client.SharedSystemClient.clear_system_cache()
     metadata = rag_index.build_metadata(name, chunks=2, species_tagged_chunks=1)
     with open(os.path.join(folder, rag_index.METADATA), "w", encoding="utf-8") as f:
@@ -77,11 +80,14 @@ def test_metadata_records_versions():
     rag_index.check(metadata)  # this code can use what it just built
 
 
-@pytest.mark.parametrize("field,value,message", [
-    ("chromadb_version", "9.9.9", "chromadb 9.9.9"),
-    ("embedding_config", "other-model|768|RETRIEVAL_DOCUMENT", "other-model"),
-    ("collection", "old-collection", "old-collection"),
-])
+@pytest.mark.parametrize(
+    "field,value,message",
+    [
+        ("chromadb_version", "9.9.9", "chromadb 9.9.9"),
+        ("embedding_config", "other-model|768|RETRIEVAL_DOCUMENT", "other-model"),
+        ("collection", "old-collection", "old-collection"),
+    ],
+)
 def test_check_refuses_an_index_this_code_cant_use(field, value, message):
     metadata = {**rag_index.build_metadata("index_x", 1, 0), field: value}
     with pytest.raises(rag_index.IndexMismatch, match=message):
@@ -134,6 +140,7 @@ def test_latest_without_any_published_index(tmp_path):
 def test_unpack_refuses_paths_outside_the_folder(tmp_path):
     import io
     import tarfile
+
     archive = tmp_path / "evil.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         info = tarfile.TarInfo("../escaped.txt")
@@ -145,6 +152,7 @@ def test_unpack_refuses_paths_outside_the_folder(tmp_path):
 
 
 # --- rag_service.prepare_index ---
+
 
 def test_prepare_index_uses_the_server_without_chromadb_path(monkeypatch):
     monkeypatch.setattr(rag_service, "CHROMADB_PATH", None)

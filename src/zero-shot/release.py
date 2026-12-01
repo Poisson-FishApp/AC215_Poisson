@@ -22,9 +22,8 @@ import shutil
 import subprocess
 import time
 
-import torch
-
 import model_store
+import torch
 from bioclip2 import CLASS_TABLE, CLASSES, CLASSES_CSV, PROMPT, embed_classes
 from regions import TIERS, WEIGHTS
 
@@ -68,8 +67,20 @@ def scores():
     if summary.get("model") != model_store.MODEL_ID or summary.get("classes") != len(CLASSES):
         print("Not including test scores: results/ is from other classes or another model (rerun --evaluate)")
         return None
-    return {key: summary[key] for key in ("data_dir", "source", "images", "accuracy", f"top_3_accuracy",
-                                          "macro_accuracy", "thresholds", "located") if key in summary}
+    return {
+        key: summary[key]
+        for key in (
+            "data_dir",
+            "source",
+            "images",
+            "accuracy",
+            "top_3_accuracy",
+            "macro_accuracy",
+            "thresholds",
+            "located",
+        )
+        if key in summary
+    }
 
 
 def build():
@@ -89,8 +100,11 @@ def build():
     info = {
         "release": name,
         "created": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
-        "bioclip": {"repo": model_store.BIOCLIP_REPO, "revision": model_store.BIOCLIP_REVISION,
-                    "gcs_prefix": model_store.GCS_PREFIX},
+        "bioclip": {
+            "repo": model_store.BIOCLIP_REPO,
+            "revision": model_store.BIOCLIP_REVISION,
+            "gcs_prefix": model_store.GCS_PREFIX,
+        },
         "prompt": PROMPT,
         "classes": len(CLASSES),
         "text_features": list(features.shape),
@@ -104,8 +118,10 @@ def build():
     assert list(CLASSES) == list(CLASS_TABLE.index)
     with open(os.path.join(out, "release.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2)
-    print(f"Built {out}: {info['classes']} classes, features {info['text_features']}, "
-          f"commit {info['git_commit'][:7]}, data {info['data']['tag']}")
+    print(
+        f"Built {out}: {info['classes']} classes, features {info['text_features']}, "
+        f"commit {info['git_commit'][:7]}, data {info['data']['tag']}"
+    )
     return out
 
 

@@ -1,0 +1,44 @@
+# Checks that run on your staged files before every `git commit`: the same lint and format rules CI enforces.
+# One-time setup (from the repo root):  pip install pre-commit  &&  pre-commit install
+# Run on every file by hand:            pre-commit run --all-files
+exclude: |
+  (?x)^(
+    .*\.geojson|
+    .*\.lock|
+    .*package-lock\.json|
+    pipeline/output/.*|
+    .*/logs/.*
+  )$
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--unsafe]           # docker-compose files use !reset tags
+      - id: check-json
+        exclude: ^src/frontend/.*\.json$
+      - id: check-added-large-files
+        args: [--maxkb=1024]       # data belongs in DVC / GCS, not git
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  # Python: lint (Flake8-style rules, import order) and format (Black-style), from ruff.toml
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Frontend: ESLint from src/frontend/eslint.config.js (needs `npm ci` in src/frontend once)
+  - repo: local
+    hooks:
+      - id: eslint
+        name: eslint (frontend)
+        entry: bash -c 'cd src/frontend && npx --no-install eslint --max-warnings=0 .'
+        language: system
+        files: ^src/frontend/.*\.(js|jsx)$
+        pass_filenames: false

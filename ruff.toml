@@ -1,0 +1,37 @@
+# Ruff: the Python linter and formatter for every service (a faster drop-in for Flake8 + Black + isort).
+# Run from the repo root:  uvx ruff check .   and   uvx ruff format --check .
+# CI (.github/workflows/ci.yml) and the pre-commit hooks (.pre-commit-config.yaml) use this file.
+
+line-length = 120
+target-version = "py312"
+extend-exclude = [
+    "**/.venv",
+    "**/node_modules",
+    "**/docker-volumes",
+    "**/*.ipynb",            # notebooks: exploration, not app code
+    "src/llm-rag/docs",
+    "src/llm-rag/species",
+    "src/llm-rag/outputs",
+]
+
+[lint]
+select = [
+    "E",   # pycodestyle errors (Flake8)
+    "W",   # pycodestyle warnings (Flake8)
+    "F",   # pyflakes: unused imports and variables, undefined names (Flake8)
+    "I",   # import sorting (isort)
+    "B",   # bugbear: likely bugs (mutable defaults, loop variables in closures, ...)
+    "UP",  # pyupgrade: modern syntax for Python 3.12
+]
+ignore = [
+    "E501",  # long lines: the formatter wraps code; long strings and comments are left alone
+    "B008",  # calls in argument defaults: FastAPI's File(...), Form(...) and Depends() work this way
+    "B905",  # zip() without strict=: the zips here pair lists of equal length by construction
+]
+
+[lint.per-file-ignores]
+# Tests put the service folder on sys.path before importing it
+"**/tests/**" = ["E402"]
+
+[format]
+quote-style = "double"

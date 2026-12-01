@@ -10,17 +10,17 @@ uploads it here; rag-service downloads it at startup when CHROMADB_PATH is set:
 The same pinned chromadb library (uv.lock) builds and reads the index, and fetch() refuses an index
 built by another version or with other embedding settings, instead of failing on a query later.
 """
+
 import json
 import os
 import re
 import shutil
 import tarfile
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import chromadb
-
-from rag_config import EMBEDDING_MODEL, EMBEDDING_DIMENSION, DOCUMENT_TASK_TYPE, COLLECTION_NAME
+from rag_config import COLLECTION_NAME, DOCUMENT_TASK_TYPE, EMBEDDING_DIMENSION, EMBEDDING_MODEL
 
 PREFIX = "chromadb"
 LATEST = f"{PREFIX}/LATEST"
@@ -35,7 +35,7 @@ class IndexMismatch(RuntimeError):
 
 
 def new_name():
-    return datetime.now(timezone.utc).strftime("index_%Y%m%dT%H%M%SZ")
+    return datetime.now(UTC).strftime("index_%Y%m%dT%H%M%SZ")
 
 
 def docs_version(dvc_file="docs.dvc"):
@@ -49,7 +49,7 @@ def docs_version(dvc_file="docs.dvc"):
 def build_metadata(name, chunks, species_tagged_chunks):
     return {
         "name": name,
-        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "chromadb_version": chromadb.__version__,
         "collection": COLLECTION_NAME,
         "embedding_config": EMBEDDING_CONFIG,
@@ -63,15 +63,19 @@ def check(metadata):
     """Raise IndexMismatch unless this code can read the index and query it correctly."""
     problems = []
     if metadata.get("chromadb_version") != chromadb.__version__:
-        problems.append(f"built with chromadb {metadata.get('chromadb_version')}, "
-                        f"this image has {chromadb.__version__}")
+        problems.append(
+            f"built with chromadb {metadata.get('chromadb_version')}, this image has {chromadb.__version__}"
+        )
     if metadata.get("embedding_config") != EMBEDDING_CONFIG:
         problems.append(f"embedded with {metadata.get('embedding_config')}, rag_config.py says {EMBEDDING_CONFIG}")
     if metadata.get("collection") != COLLECTION_NAME:
         problems.append(f"collection {metadata.get('collection')!r}, expected {COLLECTION_NAME!r}")
     if problems:
-        raise IndexMismatch(f"Index {metadata.get('name')} can't be used: " + "; ".join(problems)
-                            + ". Republish it with `python cli.py --publish-index`.")
+        raise IndexMismatch(
+            f"Index {metadata.get('name')} can't be used: "
+            + "; ".join(problems)
+            + ". Republish it with `python cli.py --publish-index`."
+        )
 
 
 def pack(folder, archive_path):
@@ -94,19 +98,22 @@ def publish(bucket, folder, metadata):
         pack(folder, archive)
         bucket.blob(f"{PREFIX}/{name}/{ARCHIVE}").upload_from_filename(archive)
     bucket.blob(f"{PREFIX}/{name}/{METADATA}").upload_from_string(
-        json.dumps(metadata, indent=2), content_type="application/json")
+        json.dumps(metadata, indent=2), content_type="application/json"
+    )
     # Last, so rag-service never sees a LATEST whose files aren't all uploaded yet
     bucket.blob(LATEST).upload_from_string(name, content_type="text/plain")
     return f"gs://{bucket.name}/{PREFIX}/{name}/"
 
 
 def resolve(bucket, name):
-    """"latest" -> the name in LATEST; any other name is used as given."""
+    """ "latest" -> the name in LATEST; any other name is used as given."""
     if name != "latest":
         return name
     blob = bucket.blob(LATEST)
     if not blob.exists():
-        raise FileNotFoundError(f"No gs://{bucket.name}/{LATEST}: publish an index with `python cli.py --publish-index`")
+        raise FileNotFoundError(
+            f"No gs://{bucket.name}/{LATEST}: publish an index with `python cli.py --publish-index`"
+        )
     return blob.download_as_text().strip()
 
 

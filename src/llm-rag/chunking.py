@@ -8,12 +8,13 @@ Documents are Markdown (see regs_data_input/*download.py). Each document is:
 5. prefixed with "State – Title" and the section path, so the embedding (and the LLM)
    can tell which state and document a chunk comes from
 """
+
 import re
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # Chunk sizes and limits: tune them in rag_config.py
-from rag_config import CHUNK_CHARS, OVERLAP_CHARS, MIN_CHARS, TABLE_ROWS, SECTION_LEVELS, SEPARATORS
+from rag_config import CHUNK_CHARS, MIN_CHARS, OVERLAP_CHARS, SECTION_LEVELS, SEPARATORS, TABLE_ROWS
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 TABLE_SEPARATOR_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
@@ -49,7 +50,7 @@ def clean_text(text):
 def split_sections(text):
     """Split Markdown into (heading_path, body) pairs, one per heading."""
     sections = []
-    path = []          # list of (level, heading)
+    path = []  # list of (level, heading)
     body = []
 
     def flush():
@@ -135,8 +136,11 @@ def merge_short(pieces):
     """Merge pieces shorter than MIN_CHARS into a neighbour, as long as the result stays a reasonable size."""
     merged = []
     for piece in pieces:
-        if merged and (len(piece) < MIN_CHARS or len(merged[-1]) < MIN_CHARS) \
-                and len(merged[-1]) + len(piece) <= CHUNK_CHARS * 1.5:
+        if (
+            merged
+            and (len(piece) < MIN_CHARS or len(merged[-1]) < MIN_CHARS)
+            and len(merged[-1]) + len(piece) <= CHUNK_CHARS * 1.5
+        ):
             merged[-1] = merged[-1] + "\n\n" + piece
         else:
             merged.append(piece)

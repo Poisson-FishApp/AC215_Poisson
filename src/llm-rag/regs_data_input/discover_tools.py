@@ -9,6 +9,7 @@ tools_for(state) returns the tool functions bound to one state, ready for google
 function calling. Can also be run on its own to try the tools by hand:
 `python discover_tools.py links Georgia [url]` or `python discover_tools.py inspect Georgia <url>`.
 """
+
 import re
 import sys
 import time
@@ -16,15 +17,15 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlparse
 
 import lxml.html
+import pandas as pd
 import pymupdf  # PyMuPDF
 import pymupdf4llm
-import pandas as pd
 
 # Imported as regs_data_input.discover_tools from cli.py, or run directly from this folder
 try:
-    from regs_data_input.regional_regs_download import session, extract_html, clean_text, clean_pdf_text
+    from regs_data_input.regional_regs_download import clean_pdf_text, clean_text, extract_html, session
 except ImportError:
-    from regional_regs_download import session, extract_html, clean_text, clean_pdf_text
+    from regional_regs_download import clean_pdf_text, clean_text, extract_html, session
 
 AGENCIES = Path(__file__).parent / "state_agencies.csv"
 
@@ -39,8 +40,12 @@ MENU_TAGS = {"nav", "header", "footer"}
 MENU_ROLES = {"navigation", "banner", "contentinfo"}
 # Bot-protection services answer some sites with a small challenge page (often with status 200)
 # instead of the real one; report those as blocked rather than as a page with no links
-BOT_CHALLENGE_MARKERS = (b"_Incapsula_Resource", b"cf-chl-", b"<title>Just a moment...</title>",
-                         b"Attention Required! | Cloudflare")
+BOT_CHALLENGE_MARKERS = (
+    b"_Incapsula_Resource",
+    b"cf-chl-",
+    b"<title>Just a moment...</title>",
+    b"Attention Required! | Cloudflare",
+)
 BOT_CHALLENGE_MAX_BYTES = 20_000
 
 # Responses are kept for the run, so inspecting a page found with list_links doesn't download it twice
@@ -74,7 +79,8 @@ def is_allowed(url, allowed_domains):
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     return parsed.scheme in ("http", "https") and any(
-        host == domain or host.endswith("." + domain) for domain in allowed_domains)
+        host == domain or host.endswith("." + domain) for domain in allowed_domains
+    )
 
 
 def fetch(url, allowed_domains):
@@ -96,7 +102,8 @@ def fetch(url, allowed_domains):
         raise BlockedByBotProtection(f"{url} refused the request (403); the site may block automated clients")
     response.raise_for_status()
     if len(response.content) < BOT_CHALLENGE_MAX_BYTES and any(
-            marker in response.content for marker in BOT_CHALLENGE_MARKERS):
+        marker in response.content for marker in BOT_CHALLENGE_MARKERS
+    ):
         raise BlockedByBotProtection(f"{url} returned a bot-protection challenge instead of the page")
     if not is_allowed(response.url, allowed_domains):
         raise DisallowedURL(f"{url} redirected to {response.url}, which is not on an allowed domain")
@@ -108,14 +115,15 @@ def fetch(url, allowed_domains):
 def is_pdf_response(response):
     # Same checks as process_url() in regional_regs_download.py
     content_type = response.headers.get("Content-Type", "").lower()
-    return ("application/pdf" in content_type
-            or urlparse(response.url).path.lower().endswith(".pdf")
-            or response.content.startswith(b"%PDF-"))
+    return (
+        "application/pdf" in content_type
+        or urlparse(response.url).path.lower().endswith(".pdf")
+        or response.content.startswith(b"%PDF-")
+    )
 
 
 def in_menu(element):
-    return any(ancestor.tag in MENU_TAGS or ancestor.get("role") in MENU_ROLES
-               for ancestor in element.iterancestors())
+    return any(ancestor.tag in MENU_TAGS or ancestor.get("role") in MENU_ROLES for ancestor in element.iterancestors())
 
 
 def list_links(url, allowed_domains, contains="", max_links=MAX_LINKS):
@@ -148,12 +156,14 @@ def list_links(url, allowed_domains, contains="", max_links=MAX_LINKS):
         text = " ".join(element.text_content().split()) or element.get("title", "")
         if contains and contains.lower() not in f"{text} {href}".lower():
             continue
-        links.append({
-            "text": text[:200],
-            "url": href,
-            "looks_like_pdf": urlparse(href).path.lower().endswith(".pdf"),
-            "in_menu": in_menu(element),
-        })
+        links.append(
+            {
+                "text": text[:200],
+                "url": href,
+                "looks_like_pdf": urlparse(href).path.lower().endswith(".pdf"),
+                "in_menu": in_menu(element),
+            }
+        )
 
     links.sort(key=lambda link: link["in_menu"])  # stable: page order within body and menus
     return {
@@ -248,8 +258,10 @@ if __name__ == "__main__":
     import json
 
     if len(sys.argv) < 3 or sys.argv[1] not in ("links", "inspect"):
-        sys.exit("usage: python discover_tools.py links <state> [url] [contains]\n"
-                 "       python discover_tools.py inspect <state> <url>")
+        sys.exit(
+            "usage: python discover_tools.py links <state> [url] [contains]\n"
+            "       python discover_tools.py inspect <state> <url>"
+        )
     command, state = sys.argv[1], sys.argv[2]
     agency = load_agencies()[state]
     url = sys.argv[3] if len(sys.argv) > 3 else agency["entry_url"]

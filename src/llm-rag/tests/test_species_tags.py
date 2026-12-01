@@ -1,11 +1,11 @@
 """Species tags are built from --extract-species's mentions only when the chunks are exactly the ones
 the mentions were made from: a fingerprint of the chunk texts, not file dates (which `dvc pull` and
 copies between machines reset)."""
+
 import json
 import os
 
 import pandas as pd
-
 import species_tags
 from species_extract import already_extracted, chunks_fingerprint, file_fingerprint
 
@@ -16,14 +16,20 @@ CONFIG = "test-model|prompt-v1"
 def write_chunks(folder, doc, chunks):
     path = os.path.join(folder, f"chunks-{doc}.jsonl")
     pd.DataFrame({"chunk": chunks, "doc": doc, "state": "Georgia", "title": "Regs"}).to_json(
-        path, orient="records", lines=True)
+        path, orient="records", lines=True
+    )
     return path
 
 
 def write_mentions(folder, doc, fingerprint=None, config=CONFIG):
     os.makedirs(folder, exist_ok=True)
-    result = {"doc": doc, "state": "Georgia", "title": "Regs", "extract_config": config,
-              "mentions": [{"chunk_index": 1, "name_as_written": "Largemouth Bass", "group_members": []}]}
+    result = {
+        "doc": doc,
+        "state": "Georgia",
+        "title": "Regs",
+        "extract_config": config,
+        "mentions": [{"chunk_index": 1, "name_as_written": "Largemouth Bass", "group_members": []}],
+    }
     if fingerprint is not None:
         result["chunks_fingerprint"] = fingerprint
     path = os.path.join(folder, f"mentions-{doc}.json")

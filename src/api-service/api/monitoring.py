@@ -15,6 +15,7 @@ the caller's IP address.
 Unexpected errors are logged with their stack trace as an Error Reporting event, so they're also
 grouped in Cloud Error Reporting.
 """
+
 import contextvars
 import json
 import logging
@@ -39,8 +40,12 @@ class JsonFormatter(logging.Formatter):
     """One JSON object per line, with Cloud Logging's field names; extra fields come from `fields`."""
 
     def format(self, record):
-        entry = {"severity": record.levelname, "message": record.getMessage(),
-                 "logger": record.name, **getattr(record, "fields", {})}
+        entry = {
+            "severity": record.levelname,
+            "message": record.getMessage(),
+            "logger": record.name,
+            **getattr(record, "fields", {}),
+        }
         if record.exc_info:
             # Error Reporting groups entries of this type by their stack trace
             entry["stack_trace"] = "".join(traceback.format_exception(*record.exc_info))
@@ -70,9 +75,13 @@ def call(service, status, started):
     """Record a call to another service: its status (None: not reachable) and how long it took."""
     current = _current.get()
     if current is not None:
-        current.setdefault("calls", []).append({
-            "service": service, "status": status if status is not None else "unreachable",
-            "latency_ms": round((time.perf_counter() - started) * 1000)})
+        current.setdefault("calls", []).append(
+            {
+                "service": service,
+                "status": status if status is not None else "unreachable",
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+            }
+        )
 
 
 def severity(status):
@@ -107,6 +116,13 @@ async def log_requests(request: Request, call_next):
         _current.reset(token)
     fields.update(status=response.status_code, latency_ms=round((time.perf_counter() - started) * 1000))
     response.headers["X-Request-ID"] = request_id
-    log.log(severity(response.status_code), "%s %s %s %d ms", request.method, request.url.path,
-            response.status_code, fields["latency_ms"], extra={"fields": fields})
+    log.log(
+        severity(response.status_code),
+        "%s %s %s %d ms",
+        request.method,
+        request.url.path,
+        response.status_code,
+        fields["latency_ms"],
+        extra={"fields": fields},
+    )
     return response

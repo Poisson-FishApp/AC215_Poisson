@@ -18,5 +18,12 @@ export default defineConfig({
         globals: true,
         setupFiles: './src/test/setup.js',
         css: false,
+        // npm run test:coverage → coverage/ (index.html, cobertura-coverage.xml, coverage-summary.json)
+        coverage: {
+            provider: 'v8',
+            include: ['src/**/*.{js,jsx}'],
+            exclude: ['src/**/*.test.{js,jsx}', 'src/test/**', 'src/main.jsx'],
+            reporter: ['text', 'html', 'cobertura', 'json-summary'],
+        },
     },
 });

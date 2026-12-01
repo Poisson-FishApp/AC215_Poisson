@@ -34,7 +34,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 import requests
-
 from regions import split
 
 # -- CONFIG -----------------------------------------------
@@ -48,8 +47,16 @@ ITIS_URL = "https://www.itis.gov/ITISWebService/jsonservice"
 ITIS_WORKERS = 8
 COLUMNS = ["class_key", "common_name", "scientific_name", "rank", "kind", "description", "rag_keys", "states"]
 # A photo with no fish still needs an answer
-NON_FISH = {"class_key": "non_fish", "common_name": "no fish", "scientific_name": "", "rank": "", "kind": "",
-            "description": "a scene with no fish", "rag_keys": "", "states": ""}
+NON_FISH = {
+    "class_key": "non_fish",
+    "common_name": "no fish",
+    "scientific_name": "",
+    "rank": "",
+    "kind": "",
+    "description": "a scene with no fish",
+    "rag_keys": "",
+    "states": "",
+}
 
 
 # -- HELPERS --------------------------------------------------
@@ -63,8 +70,8 @@ def lineage(tsn):
         except requests.RequestException as e:
             if attempt == 3:
                 raise
-            print(f"ITIS tsn {tsn}: {e}. Retrying in {2 ** attempt} seconds...")
-            time.sleep(2 ** attempt)
+            print(f"ITIS tsn {tsn}: {e}. Retrying in {2**attempt} seconds...")
+            time.sleep(2**attempt)
     tsns = []
     # The list goes from the kingdom down to the taxon, then lists the taxon's children
     for level in response.json().get("hierarchyList") or []:
@@ -109,36 +116,50 @@ def main():
     groups = species[species["rank"] != "Species"]
     group_key = dict(zip(groups["tsn"], groups["class_key"]))
     # The groups each row belongs to (not counting itself): scup -> porgies
-    member_of = {row["tsn"]: [group_key[t] for t in lineage_of[row["tsn"]] if t in group_key and t != row["tsn"]]
-                 for row in species.to_dict("records")}
-    has_species = {key for row in species[species["rank"] == "Species"].to_dict("records")
-                   for key in member_of[row["tsn"]]}
+    member_of = {
+        row["tsn"]: [group_key[t] for t in lineage_of[row["tsn"]] if t in group_key and t != row["tsn"]]
+        for row in species.to_dict("records")
+    }
+    has_species = {
+        key for row in species[species["rank"] == "Species"].to_dict("records") for key in member_of[row["tsn"]]
+    }
 
-    states_of = {row["class_key"]: set(split(row["states_regulated"])) | set(split(row["states_invasive"]))
-                 for row in species.to_dict("records")}
+    states_of = {
+        row["class_key"]: set(split(row["states_regulated"])) | set(split(row["states_invasive"]))
+        for row in species.to_dict("records")
+    }
 
     rows = []
     for row in species.to_dict("records"):
         if row["rank"] != "Species" and row["class_key"] in has_species:
             continue
         rag_keys = [row["class_key"]] + member_of[row["tsn"]]
-        rows.append({
-            "class_key": row["class_key"], "common_name": row["common_name"],
-            "scientific_name": row["scientific_name"], "rank": row["rank"], "kind": row["kind"],
-            # The scientific name alone scored best on iNaturalist photos (74.4% vs 70.1% with the
-            # common name): the regulations' names can mislead ("rockfish" for striped bass)
-            "description": row["scientific_name"],
-            "rag_keys": "|".join(rag_keys),
-            "states": "|".join(sorted(set().union(*(states_of[key] for key in rag_keys)))),
-        })
+        rows.append(
+            {
+                "class_key": row["class_key"],
+                "common_name": row["common_name"],
+                "scientific_name": row["scientific_name"],
+                "rank": row["rank"],
+                "kind": row["kind"],
+                # The scientific name alone scored best on iNaturalist photos (74.4% vs 70.1% with the
+                # common name): the regulations' names can mislead ("rockfish" for striped bass)
+                "description": row["scientific_name"],
+                "rag_keys": "|".join(rag_keys),
+                "states": "|".join(sorted(set().union(*(states_of[key] for key in rag_keys)))),
+            }
+        )
     rows.append(NON_FISH)
     classes = pd.DataFrame(rows, columns=COLUMNS)
     classes.to_csv(RAG_CLASSES_CSV, index=False)
-    group_rows = pd.DataFrame({
-        "class_key": groups["class_key"], "scientific_name": groups["scientific_name"], "rank": groups["rank"],
-        "states": ["|".join(sorted(states_of[key])) for key in groups["class_key"]],
-        "is_class": ["no" if key in has_species else "yes" for key in groups["class_key"]],
-    })
+    group_rows = pd.DataFrame(
+        {
+            "class_key": groups["class_key"],
+            "scientific_name": groups["scientific_name"],
+            "rank": groups["rank"],
+            "states": ["|".join(sorted(states_of[key])) for key in groups["class_key"]],
+            "is_class": ["no" if key in has_species else "yes" for key in groups["class_key"]],
+        }
+    )
     group_rows.to_csv(RAG_GROUPS_CSV, index=False)
 
     folded = sorted(set(groups["class_key"]) & has_species)

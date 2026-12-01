@@ -1,18 +1,17 @@
-import os
 import argparse
 import base64
 import hashlib
 import json
+import os
 import random
 import shutil
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
+from datasets import DATASETS
 from PIL import Image, ImageOps
 from tqdm import tqdm
-
-from datasets import DATASETS
 
 # Setup
 DATA_FOLDER = "data"
@@ -20,8 +19,8 @@ RAW_FOLDER = os.path.join(DATA_FOLDER, "raw")
 PROCESSED_FOLDER = os.path.join(DATA_FOLDER, "processed")
 COMBINED_FOLDER = os.path.join(PROCESSED_FOLDER, "combined")
 GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME", "")
-MAX_SIZE = 512          # longest side after resizing; final crop/resize happens in training
-CROP_PADDING = 0.10     # padding around each box, as a fraction of box width/height
+MAX_SIZE = 512  # longest side after resizing; final crop/resize happens in training
+CROP_PADDING = 0.10  # padding around each box, as a fraction of box width/height
 JPEG_QUALITY = 95
 SPLITS = {"train": 0.70, "val": 0.15, "test": 0.15}
 SEED = 42
@@ -30,7 +29,7 @@ NEAR_DUPLICATE_SIMILARITY = 0.995  # color-signature cosine; different fish scor
 # What goes into the combined training set, and the smallest class worth keeping
 COMBINE_SOURCES = {"large-scale-fish": "augmented", "fishnet": "v100", "inaturalist": "beta"}
 MIN_TRAIN_PER_CLASS = 100
-MIN_EVAL_GROUPS = 5     # warn when a class's val/test comes from fewer photos/catch events
+MIN_EVAL_GROUPS = 5  # warn when a class's val/test comes from fewer photos/catch events
 
 
 def output_dir(dataset, source):
@@ -82,9 +81,23 @@ def inspect_image(path):
         with Image.open(path) as im:
             fmt = im.format
             im = ImageOps.exif_transpose(im)
-            return {"source_path": path, "width": im.width, "height": im.height, "format": fmt, "md5": md5, "error": None}
+            return {
+                "source_path": path,
+                "width": im.width,
+                "height": im.height,
+                "format": fmt,
+                "md5": md5,
+                "error": None,
+            }
     except Exception as e:
-        return {"source_path": path, "width": None, "height": None, "format": None, "md5": None, "error": f"{type(e).__name__}: {e}"}
+        return {
+            "source_path": path,
+            "width": None,
+            "height": None,
+            "format": None,
+            "md5": None,
+            "error": f"{type(e).__name__}: {e}",
+        }
 
 
 def color_signature(args):
@@ -94,7 +107,7 @@ def color_signature(args):
     if mask_path:
         keep = np.asarray(Image.open(mask_path).convert("L").resize((160, 120))) > 127
     else:
-        keep = im.max(axis=2) > 16   # ignore black rotation padding
+        keep = im.max(axis=2) > 16  # ignore black rotation padding
     px = im[keep] // 32
     h = np.bincount(px[:, 0] * 64 + px[:, 1] * 8 + px[:, 2], minlength=512).astype(float)
     return np.sqrt(h / max(h.sum(), 1))
@@ -136,8 +149,9 @@ def merge_near_duplicate_groups(df):
     ships some photos twice (e.g. two gilt-head bream blocks are augmentations
     of one image), which exact-hash dedup can't catch.
     """
-    jobs = [(r.source_path, r.source_mask_path if isinstance(r.source_mask_path, str) else None)
-            for r in df.itertuples()]
+    jobs = [
+        (r.source_path, r.source_mask_path if isinstance(r.source_mask_path, str) else None) for r in df.itertuples()
+    ]
     H = compute_signatures(jobs, "Fingerprinting")
 
     groups = df["group_id"].values
@@ -148,10 +162,12 @@ def merge_near_duplicate_groups(df):
     ).value_counts()
 
     parent = {}
+
     def find(g):
         while parent.get(g, g) != g:
             g = parent[g]
         return g
+
     merged = []
     for (a, b), n in links.items():
         # Require several matches so one coincidental lookalike doesn't merge groups
@@ -199,7 +215,7 @@ def manifest(dataset, source):
         print(f"WARNING: {spanning} groups span more than one split")
 
     labels = sorted(df["label"].unique())
-    df["label_id"] = df["label"].map({l: i for i, l in enumerate(labels)})
+    df["label_id"] = df["label"].map({label: i for i, label in enumerate(labels)})
     df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + df["crop_id"] + ".jpg"
     # Two crops with one name would overwrite each other in --process
     clashes = df.loc[df["image_path"].duplicated(), "image_path"]
@@ -213,9 +229,25 @@ def manifest(dataset, source):
 
     out = output_dir(dataset, source)
     os.makedirs(out, exist_ok=True)
-    columns = ["image_path", "mask_path", "label", "label_id", "split", "group_id", "raw_label",
-               "bbox_x_min", "bbox_y_min", "bbox_x_max", "bbox_y_max",
-               "width", "height", "format", "md5", "source_path", "source_mask_path"]
+    columns = [
+        "image_path",
+        "mask_path",
+        "label",
+        "label_id",
+        "split",
+        "group_id",
+        "raw_label",
+        "bbox_x_min",
+        "bbox_y_min",
+        "bbox_x_max",
+        "bbox_y_max",
+        "width",
+        "height",
+        "format",
+        "md5",
+        "source_path",
+        "source_mask_path",
+    ]
     df[columns].to_csv(os.path.join(out, "manifest.csv"), index=False)
     with open(os.path.join(out, "labels.json"), "w") as f:
         json.dump({"labels": labels, "raw_labels": sorted(df["raw_label"].unique())}, f, indent=2)
@@ -231,14 +263,22 @@ def manifest(dataset, source):
         "groups_spanning_splits": int(spanning),
         "split_fractions": SPLITS,
         "seed": SEED,
-        "counts": df.pivot_table(index="label", columns="split", values="image_path", aggfunc="count", fill_value=0).to_dict("index"),
-        "groups": df.pivot_table(index="label", columns="split", values="group_id", aggfunc="nunique", fill_value=0).to_dict("index"),
+        "counts": df.pivot_table(
+            index="label", columns="split", values="image_path", aggfunc="count", fill_value=0
+        ).to_dict("index"),
+        "groups": df.pivot_table(
+            index="label", columns="split", values="group_id", aggfunc="nunique", fill_value=0
+        ).to_dict("index"),
     }
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump(report, f, indent=2)
 
     print(f"Dropped {len(bad)} unreadable and {len(dupes)} duplicate files")
-    print(pd.DataFrame(report["counts"]).T.assign(groups=lambda d: [sum(report["groups"][l].values()) for l in d.index]))
+    print(
+        pd.DataFrame(report["counts"]).T.assign(
+            groups=lambda d: [sum(report["groups"][label].values()) for label in d.index]
+        )
+    )
     print("Manifest written to", os.path.join(out, "manifest.csv"))
 
 
@@ -252,8 +292,12 @@ def _resize(im, resample):
 def _padded_box(box, width, height):
     x0, y0, x1, y1 = box
     pad_x, pad_y = (x1 - x0) * CROP_PADDING, (y1 - y0) * CROP_PADDING
-    return (max(0, int(x0 - pad_x)), max(0, int(y0 - pad_y)),
-            min(width, int(np.ceil(x1 + pad_x))), min(height, int(np.ceil(y1 + pad_y))))
+    return (
+        max(0, int(x0 - pad_x)),
+        max(0, int(y0 - pad_y)),
+        min(width, int(np.ceil(x1 + pad_x))),
+        min(height, int(np.ceil(y1 + pad_y))),
+    )
 
 
 def process_one(args):
@@ -286,11 +330,13 @@ def process(dataset, source):
         shutil.rmtree(os.path.join(out, sub), ignore_errors=True)
     box_cols = ["bbox_x_min", "bbox_y_min", "bbox_x_max", "bbox_y_max"]
     jobs = [
-        (r.source_path,
-         r.source_mask_path if isinstance(r.mask_path, str) else None,
-         None if pd.isna(r.bbox_x_min) else tuple(float(getattr(r, c)) for c in box_cols),
-         os.path.join(out, r.image_path),
-         os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
+        (
+            r.source_path,
+            r.source_mask_path if isinstance(r.mask_path, str) else None,
+            None if pd.isna(r.bbox_x_min) else tuple(float(getattr(r, c)) for c in box_cols),
+            os.path.join(out, r.image_path),
+            os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None,
+        )
         for r in df.itertuples()
     ]
     with ProcessPoolExecutor() as ex:
@@ -310,8 +356,10 @@ def audit(dataset, source):
 
     # Fingerprint check, where crops have masks to isolate the fish
     if DATASETS[dataset]["fingerprint"]:
-        jobs = [(os.path.join(out, r.image_path), os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
-                for r in df.itertuples()]
+        jobs = [
+            (os.path.join(out, r.image_path), os.path.join(out, r.mask_path) if isinstance(r.mask_path, str) else None)
+            for r in df.itertuples()
+        ]
         H = compute_signatures(jobs, "Auditing")
         df["cross_split_near_duplicates"] = 0
         for a, b in near_duplicate_pairs(df, H):
@@ -358,7 +406,7 @@ def combine():
 
     # Same order torchvision's ImageFolder uses (sorted folder names)
     labels = sorted(df["label"].unique())
-    df["label_id"] = df["label"].map({l: i for i, l in enumerate(labels)})
+    df["label_id"] = df["label"].map({label: i for i, label in enumerate(labels)})
     name = df["dataset"] + "__" + df["image_path"].map(os.path.basename)
     df["image_path"] = "images/" + df["split"] + "/" + df["label"] + "/" + name
 
@@ -367,7 +415,7 @@ def combine():
         dst = os.path.join(COMBINED_FOLDER, dst)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         try:
-            os.link(src, dst)   # no extra disk space
+            os.link(src, dst)  # no extra disk space
         except OSError:
             shutil.copy2(src, dst)
 
@@ -381,14 +429,23 @@ def combine():
     # Many crops from one catch event are close to one test example
     thin = counts[(counts[["val_groups", "test_groups"]] < MIN_EVAL_GROUPS).any(axis=1)].index.tolist()
     with open(os.path.join(COMBINED_FOLDER, "labels.json"), "w") as f:
-        json.dump({"class_to_idx": {l: i for i, l in enumerate(labels)},
-                   "counts": counts.to_dict("index"),
-                   "dropped_small_classes": small,
-                   "thin_eval_classes": thin}, f, indent=2, default=int)
+        json.dump(
+            {
+                "class_to_idx": {label: i for i, label in enumerate(labels)},
+                "counts": counts.to_dict("index"),
+                "dropped_small_classes": small,
+                "thin_eval_classes": thin,
+            },
+            f,
+            indent=2,
+            default=int,
+        )
     print(counts.to_string())
     if thin:
-        print(f"WARNING: val or test for {thin} comes from fewer than {MIN_EVAL_GROUPS} photos/catch events; "
-              "treat their per-class scores as rough")
+        print(
+            f"WARNING: val or test for {thin} comes from fewer than {MIN_EVAL_GROUPS} photos/catch events; "
+            "treat their per-class scores as rough"
+        )
     print(f"{len(df)} crops, {len(labels)} classes written to {COMBINED_FOLDER}")
 
 
@@ -409,7 +466,7 @@ def upload(rel_path):
     prefix = f"{rel_path}/"
 
     # Skip files the bucket already has with identical content
-    remote = {b.name[len(prefix):]: b.md5_hash for b in bucket.list_blobs(prefix=prefix)}
+    remote = {b.name[len(prefix) :]: b.md5_hash for b in bucket.list_blobs(prefix=prefix)}
 
     def local_md5(rel):
         with open(os.path.join(out, rel), "rb") as f:
@@ -438,7 +495,7 @@ def upload(rel_path):
             # Single deletes retry transient GCS errors (503s) on their own
             bucket.blob(prefix + name).delete(retry=DEFAULT_RETRY)
         except NotFound:
-            pass   # already gone, e.g. from an earlier interrupted run
+            pass  # already gone, e.g. from an earlier interrupted run
 
     with ThreadPoolExecutor(16) as ex:
         list(tqdm(ex.map(delete, stale), total=len(stale), desc="Removing stale files"))

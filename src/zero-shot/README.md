@@ -129,7 +129,8 @@ uv run python jurisdictions.py      # ~40 s; checks 26 known points at the end
 ```
 
 ```python
-from locate import Locator       # src/location-service/locate.py
+from locate import Locator  # src/location-service/locate.py
+
 Locator("geo/jurisdictions.geojson").locate(27.98, -83.60)
 # {"jurisdiction": "Federal - Gulf", "kind": "federal", "nearest_state": "Florida"}
 ```

@@ -11,6 +11,7 @@ the local one (default, in docker compose) or the deployed one on Cloud Run.
 
 Standard library only, so it runs in a plain python image.
 """
+
 import datetime
 import json
 import os
@@ -42,7 +43,7 @@ class CheckFailed(Exception):
 
 
 def log(message):
-    line = f"[{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M:%S UTC}] {message}"
+    line = f"[{datetime.datetime.now(datetime.UTC):%Y-%m-%d %H:%M:%S UTC}] {message}"
     print(line, flush=True)
     with LOG.open("a", encoding="utf-8") as f:
         f.write(line + "\n")
@@ -56,10 +57,16 @@ def request(method, path, *, json_body=None, fields=None, photo=None, timeout=12
         data = json.dumps(json_body).encode()
     elif photo is not None:
         boundary = uuid.uuid4().hex
-        parts = [f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
-                 for name, value in (fields or {}).items()]
-        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{photo.name}"\r\n'
-                     f"Content-Type: image/jpeg\r\n\r\n".encode() + photo.read_bytes() + b"\r\n")
+        parts = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+            for name, value in (fields or {}).items()
+        ]
+        parts.append(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{photo.name}"\r\n'
+            f"Content-Type: image/jpeg\r\n\r\n".encode()
+            + photo.read_bytes()
+            + b"\r\n"
+        )
         data = b"".join(parts) + f"--{boundary}--\r\n".encode()
         headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
     req = urllib.request.Request(API + path, data=data, headers=headers, method=method)
@@ -77,8 +84,11 @@ def step(name, method, path, **kwargs):
     started = time.monotonic()
     _, body, request_id = request(method, path, **kwargs)
     (OUT / f"{name}.json").write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    log(f"{method} {path}: {time.monotonic() - started:.1f} s"
-        + (f", request {request_id}" if request_id else "") + f" -> output/{name}.json")
+    log(
+        f"{method} {path}: {time.monotonic() - started:.1f} s"
+        + (f", request {request_id}" if request_id else "")
+        + f" -> output/{name}.json"
+    )
     return body
 
 
@@ -95,7 +105,7 @@ def wait_until_ready():
             return
         except CheckFailed as error:
             if time.monotonic() > deadline:
-                raise CheckFailed(f"the API isn't up after {READY_TIMEOUT} s: {error}")
+                raise CheckFailed(f"the API isn't up after {READY_TIMEOUT} s: {error}") from error
             time.sleep(5)
 
 
@@ -111,41 +121,59 @@ def check_answer(chat, label):
     require("placeholder" not in answer.lower(), f"{label}: the API returned a placeholder answer")
     require(sources, f"{label}: the answer cites no sources")
     require(re.search(r"\[\d+\]", answer), f"{label}: the answer has no [n] citations")
-    log(f"{label}: {len(answer)} characters, sources: "
-        + "; ".join(f"{s['state']}: {s['title']}" + (f", {s['section']}" if s.get("section") else "")
-                    for s in sources))
+    log(
+        f"{label}: {len(answer)} characters, sources: "
+        + "; ".join(f"{s['state']}: {s['title']}" + (f", {s['section']}" if s.get("section") else "") for s in sources)
+    )
 
 
 def main():
     OUT.mkdir(exist_ok=True)
     LOG.parent.mkdir(exist_ok=True)
     LOG.write_text("", encoding="utf-8")
-    log(f"Pipeline check against {API} with {PHOTO.name} ({PHOTO.stat().st_size // 1024} KB), "
-        f"caught in {JURISDICTION['jurisdiction']} (true species: black crappie, {EXPECTED})")
+    log(
+        f"Pipeline check against {API} with {PHOTO.name} ({PHOTO.stat().st_size // 1024} KB), "
+        f"caught in {JURISDICTION['jurisdiction']} (true species: black crappie, {EXPECTED})"
+    )
     wait_until_ready()
 
     # 1. Where it was caught: the angler's choice from the list
-    location = step("locate", "POST", "/locate", json_body={**JURISDICTION,
-                                                           "client_date": datetime.date.today().isoformat()})
-    require(location.get("jurisdiction") == JURISDICTION["jurisdiction"] and location.get("kind") == KIND,
-            f"/locate: expected {JURISDICTION['jurisdiction']} ({KIND}), got {location}")
+    location = step(
+        "locate", "POST", "/locate", json_body={**JURISDICTION, "client_date": datetime.date.today().isoformat()}
+    )
+    require(
+        location.get("jurisdiction") == JURISDICTION["jurisdiction"] and location.get("kind") == KIND,
+        f"/locate: expected {JURISDICTION['jurisdiction']} ({KIND}), got {location}",
+    )
 
     # 2. The auto-crop preview (optional in the app: it carries on when the detector is off)
     detection = step("detect", "POST", "/detect", photo=PHOTO)
     require("enabled" in detection and "found" in detection, f"/detect: unexpected response {detection}")
-    log(f"/detect: enabled={detection['enabled']}, found={detection['found']}, box={detection.get('box')}, "
-        f"confidence={detection.get('confidence')}")
+    log(
+        f"/detect: enabled={detection['enabled']}, found={detection['found']}, box={detection.get('box')}, "
+        f"confidence={detection.get('confidence')}"
+    )
 
     # 3. Identify the fish, favouring the species found there
-    prediction = step("predict", "POST", "/predict", photo=PHOTO,
-                      fields={"jurisdiction": location["jurisdiction"]}, timeout=PREDICT_TIMEOUT)
+    prediction = step(
+        "predict",
+        "POST",
+        "/predict",
+        photo=PHOTO,
+        fields={"jurisdiction": location["jurisdiction"]},
+        timeout=PREDICT_TIMEOUT,
+    )
     for field in ("species", "confidence", "confirmed", "rag_keys", "top_k"):
         require(field in prediction, f"/predict: no {field!r} in {prediction}")
-    log(f"/predict: {prediction.get('scientific_name')} ({prediction['species']}), confidence "
-        f"{prediction['confidence']:.2f}, confirmed={prediction['confirmed']}, model {prediction.get('model')}")
+    log(
+        f"/predict: {prediction.get('scientific_name')} ({prediction['species']}), confidence "
+        f"{prediction['confidence']:.2f}, confirmed={prediction['confirmed']}, model {prediction.get('model')}"
+    )
     if prediction["confirmed"]:
-        require(prediction.get("scientific_name") == EXPECTED,
-                f"/predict: confidently identified as {prediction.get('scientific_name')}, not {EXPECTED}")
+        require(
+            prediction.get("scientific_name") == EXPECTED,
+            f"/predict: confidently identified as {prediction.get('scientific_name')}, not {EXPECTED}",
+        )
     else:
         # The app shows the guesses and the angler picks one; pick the right one if it's there
         guess = next((g for g in prediction["top_k"] if g.get("scientific_name") == EXPECTED), None)
@@ -156,17 +184,35 @@ def main():
 
     # 4. The first answer after the photo: no question, the species and where it was caught
     where = {key: location.get(key) for key in ("jurisdiction", "kind", "nearest_state", "catch_date")}
-    first = step("chat_first", "POST", "/chat", json_body={
-        "message": None, "species": species, "rag_keys": prediction.get("rag_keys", []),
-        "history": [], "location": where})
+    first = step(
+        "chat_first",
+        "POST",
+        "/chat",
+        json_body={
+            "message": None,
+            "species": species,
+            "rag_keys": prediction.get("rag_keys", []),
+            "history": [],
+            "location": where,
+        },
+    )
     check_answer(first, "first answer")
 
     # 5. A follow-up question, with the conversation so far
     question = QUESTION.format(species=species)
     log(f"Question: {question}")
-    followup = step("chat_question", "POST", "/chat", json_body={
-        "message": question, "species": species, "rag_keys": prediction.get("rag_keys", []),
-        "history": [{"role": "bot", "text": first["answer"]}], "location": where})
+    followup = step(
+        "chat_question",
+        "POST",
+        "/chat",
+        json_body={
+            "message": question,
+            "species": species,
+            "rag_keys": prediction.get("rag_keys", []),
+            "history": [{"role": "bot", "text": first["answer"]}],
+            "location": where,
+        },
+    )
     check_answer(followup, "follow-up answer")
 
     log("PASSED: outputs written to pipeline/output/")

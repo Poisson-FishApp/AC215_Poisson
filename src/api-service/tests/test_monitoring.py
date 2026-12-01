@@ -1,12 +1,11 @@
 """One structured log entry per request (api/monitoring.py), as Cloud Logging reads it."""
+
 import json
 import logging
 
 import httpx
-import pytest
-from fastapi.testclient import TestClient
-
 from api import main, monitoring
+from fastapi.testclient import TestClient
 
 client = TestClient(main.app)
 
@@ -19,15 +18,25 @@ def entries(caplog):
 def fake_post(status=200, body=None):
     async def post(self, url, **kwargs):
         return httpx.Response(status, json=body if body is not None else {})
+
     return post
 
 
 def test_chat_entry_has_the_call_and_no_question_text(caplog, monkeypatch):
-    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post(body={"answer": "Yes [1].", "sources": [
-        {"state": "Virginia", "title": "Regs"}]}))
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "post",
+        fake_post(body={"answer": "Yes [1].", "sources": [{"state": "Virginia", "title": "Regs"}]}),
+    )
     caplog.set_level(logging.INFO)
-    client.post("/chat", json={"message": "Can I keep a striped bass?", "species": "striped bass",
-                               "location": {"jurisdiction": "Virginia", "kind": "state"}})
+    client.post(
+        "/chat",
+        json={
+            "message": "Can I keep a striped bass?",
+            "species": "striped bass",
+            "location": {"jurisdiction": "Virginia", "kind": "state"},
+        },
+    )
     [(level, fields)] = entries(caplog)
     assert level == "INFO"
     assert fields["method"] == "POST" and fields["path"] == "/chat" and fields["status"] == 200
@@ -48,18 +57,32 @@ def test_unreachable_service_is_an_error_entry(caplog, monkeypatch):
     client.post("/chat", json={"message": "Bag limit?"})
     [(level, fields)] = entries(caplog)
     assert level == "ERROR" and fields["status"] == 503
-    assert fields["calls"][0] == {"service": "rag-service", "status": "unreachable",
-                                  "latency_ms": fields["calls"][0]["latency_ms"]}
+    assert fields["calls"][0] == {
+        "service": "rag-service",
+        "status": "unreachable",
+        "latency_ms": fields["calls"][0]["latency_ms"],
+    }
 
 
 def test_predict_entry_has_the_answer(caplog, monkeypatch):
     monkeypatch.setattr(main, "CLASSIFIER", "zero-shot")
-    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post(body={
-        "species": "black_crappie", "confidence": 0.84, "confirmed": True, "tier": "home",
-        "model": "release_1794439034/bioclip-2@2957b32"}))
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "post",
+        fake_post(
+            body={
+                "species": "black_crappie",
+                "confidence": 0.84,
+                "confirmed": True,
+                "tier": "home",
+                "model": "release_1794439034/bioclip-2@2957b32",
+            }
+        ),
+    )
     caplog.set_level(logging.INFO)
-    client.post("/predict", files={"file": ("fish.jpg", b"\xff\xd8 fake", "image/jpeg")},
-                data={"jurisdiction": "Georgia"})
+    client.post(
+        "/predict", files={"file": ("fish.jpg", b"\xff\xd8 fake", "image/jpeg")}, data={"jurisdiction": "Georgia"}
+    )
     [(_, fields)] = entries(caplog)
     assert fields["calls"][0]["service"] == "zero-shot-deploy"
     assert (fields["species"], fields["confidence"], fields["confirmed"]) == ("black_crappie", 0.84, True)
@@ -115,16 +138,21 @@ def test_trace_links_the_entry_to_cloud_runs_request_log(caplog, monkeypatch):
 
 
 def test_formatter_writes_cloud_logging_json():
-    record = logging.LogRecord("api-service.requests", logging.WARNING, __file__, 1, "POST /chat 429 3 ms",
-                               None, None)
+    record = logging.LogRecord("api-service.requests", logging.WARNING, __file__, 1, "POST /chat 429 3 ms", None, None)
     record.fields = {"path": "/chat", "status": 429}
     entry = json.loads(monitoring.JsonFormatter().format(record))
-    assert entry == {"severity": "WARNING", "message": "POST /chat 429 3 ms", "logger": "api-service.requests",
-                     "path": "/chat", "status": 429}
+    assert entry == {
+        "severity": "WARNING",
+        "message": "POST /chat 429 3 ms",
+        "logger": "api-service.requests",
+        "path": "/chat",
+        "status": 429,
+    }
     try:
         raise ValueError("boom")
     except ValueError:
         import sys
+
         record.exc_info = sys.exc_info()
     entry = json.loads(monitoring.JsonFormatter().format(record))
     assert "ValueError: boom" in entry["stack_trace"]

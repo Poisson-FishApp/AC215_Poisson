@@ -1,15 +1,23 @@
 """Offline tests for the discovery agent's tools and seed file; HTTP is faked, so no network is needed."""
+
 import ast
 from pathlib import Path
 
 import pandas as pd
 import pytest
 import requests
-
 from helpers import make_pdf, make_response
 from regs_data_input import discover_tools
 from regs_data_input.discover_tools import (
-    BlockedByBotProtection, DisallowedURL, fetch, inspect, is_allowed, list_links, load_agencies, tools_for)
+    BlockedByBotProtection,
+    DisallowedURL,
+    fetch,
+    inspect,
+    is_allowed,
+    list_links,
+    load_agencies,
+    tools_for,
+)
 
 LLM_RAG = Path(__file__).parent.parent
 REGIONAL_CSV = LLM_RAG / "regs_data_input" / "regional_regulations.csv"
@@ -18,27 +26,35 @@ NY = ["ny.gov"]
 
 # --- is_allowed ---
 
-@pytest.mark.parametrize("url", [
-    "https://ny.gov/page",
-    "https://dec.ny.gov/things-to-do/fishing",
-    "http://DEC.NY.GOV/upper-case-host",
-])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://ny.gov/page",
+        "https://dec.ny.gov/things-to-do/fishing",
+        "http://DEC.NY.GOV/upper-case-host",
+    ],
+)
 def test_is_allowed_accepts_domain_and_subdomains(url):
     assert is_allowed(url, NY)
 
 
-@pytest.mark.parametrize("url", [
-    "https://evilny.gov/",            # ends with the domain but is not a subdomain
-    "https://ny.gov.example.com/",    # domain as a prefix of another host
-    "https://ny.gov@example.com/",    # userinfo trick; the real host is example.com
-    "ftp://dec.ny.gov/file.pdf",      # only http(s)
-    "/relative/path",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://evilny.gov/",  # ends with the domain but is not a subdomain
+        "https://ny.gov.example.com/",  # domain as a prefix of another host
+        "https://ny.gov@example.com/",  # userinfo trick; the real host is example.com
+        "ftp://dec.ny.gov/file.pdf",  # only http(s)
+        "/relative/path",
+    ],
+)
 def test_is_allowed_rejects_other_hosts_and_schemes(url):
     assert not is_allowed(url, NY)
 
 
 # --- seed file ---
+
 
 def test_seed_rows_are_complete():
     agencies = pd.read_csv(discover_tools.AGENCIES, keep_default_na=False, encoding="utf-8-sig")
@@ -53,8 +69,11 @@ def test_seed_rows_are_complete():
 def test_seed_covers_every_state_cli_knows():
     # Read US_STATES from chat.py without importing it (importing needs GCP credentials)
     tree = ast.parse((LLM_RAG / "chat.py").read_text(encoding="utf-8"))
-    us_states = next(ast.literal_eval(node.value) for node in tree.body
-                     if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "US_STATES")
+    us_states = next(
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "US_STATES"
+    )
     assert set(us_states) <= set(load_agencies())
 
 
@@ -68,6 +87,7 @@ def test_seed_allows_every_hand_curated_link():
 
 
 # --- fetch ---
+
 
 def test_fetch_refuses_disallowed_url_without_requesting_it(fake_web):
     with pytest.raises(DisallowedURL):
@@ -91,8 +111,7 @@ def test_fetch_reports_403_as_blocked(fake_web):
 
 def test_fetch_reports_challenge_page_as_blocked(fake_web):
     url = "https://dec.ny.gov/challenge"
-    fake_web.pages[url] = make_response(
-        url, b'<html><script src="/_Incapsula_Resource?x=1"></script></html>')
+    fake_web.pages[url] = make_response(url, b'<html><script src="/_Incapsula_Resource?x=1"></script></html>')
     with pytest.raises(BlockedByBotProtection):
         fetch(url, NY)
 
@@ -144,10 +163,18 @@ def test_list_links_resolves_dedupes_and_filters(links_page):
     result = list_links(links_page, NY)
     assert result["page"] == links_page
     assert result["links"] == [
-        {"text": "2026 Fishing Regulations Booklet", "url": "https://dec.ny.gov/regs/booklet.pdf",
-         "looks_like_pdf": True, "in_menu": False},
-        {"text": "Region 1 Special Regulations", "url": "https://dec.ny.gov/region-1", "looks_like_pdf": False,
-         "in_menu": False},
+        {
+            "text": "2026 Fishing Regulations Booklet",
+            "url": "https://dec.ny.gov/regs/booklet.pdf",
+            "looks_like_pdf": True,
+            "in_menu": False,
+        },
+        {
+            "text": "Region 1 Special Regulations",
+            "url": "https://dec.ny.gov/region-1",
+            "looks_like_pdf": False,
+            "in_menu": False,
+        },
         {"text": "Licenses", "url": "https://dec.ny.gov/licenses", "looks_like_pdf": False, "in_menu": False},
     ]
     assert result["off_domain_links_skipped"] == 1
@@ -155,10 +182,12 @@ def test_list_links_resolves_dedupes_and_filters(links_page):
 
 
 def test_list_links_contains_matches_text_or_url(links_page):
-    assert [l["url"] for l in list_links(links_page, NY, contains="REGION")["links"]] == [
-        "https://dec.ny.gov/region-1"]
-    assert [l["url"] for l in list_links(links_page, NY, contains=".pdf")["links"]] == [
-        "https://dec.ny.gov/regs/booklet.pdf"]
+    assert [link["url"] for link in list_links(links_page, NY, contains="REGION")["links"]] == [
+        "https://dec.ny.gov/region-1"
+    ]
+    assert [link["url"] for link in list_links(links_page, NY, contains=".pdf")["links"]] == [
+        "https://dec.ny.gov/regs/booklet.pdf"
+    ]
 
 
 def test_list_links_truncates(links_page):
@@ -170,17 +199,23 @@ def test_list_links_truncates(links_page):
 def test_list_links_puts_menu_links_last(fake_web):
     url = "https://www.adfg.alaska.gov/regs"
     menu = "".join(f'<li><a href="/menu-{i}">Menu {i}</a></li>' for i in range(5))
-    fake_web.pages[url] = make_response(url, f"""<html><body>
+    fake_web.pages[url] = make_response(
+        url,
+        f"""<html><body>
         <header><a href="/home">Home</a></header>
         <nav><ul>{menu}</ul></nav>
         <div role="navigation"><a href="/sitemap">Site map</a></div>
         <main><a href="/sport">Sport Fishing Regulations</a><a href="/northern.pdf">Northern Booklet</a></main>
         <footer><a href="/contact">Contact</a></footer>
-    </body></html>""".encode())
+    </body></html>""".encode(),
+    )
 
     result = list_links(url, ["alaska.gov"], max_links=3)
-    assert [(l["text"], l["in_menu"]) for l in result["links"]] == [
-        ("Sport Fishing Regulations", False), ("Northern Booklet", False), ("Home", True)]
+    assert [(link["text"], link["in_menu"]) for link in result["links"]] == [
+        ("Sport Fishing Regulations", False),
+        ("Northern Booklet", False),
+        ("Home", True),
+    ]
     assert result["truncated"] is True
 
 
@@ -193,12 +228,15 @@ def test_list_links_rejects_pdf(fake_web):
 
 # --- inspect ---
 
+
 def test_inspect_pdf(fake_web):
     url = "https://dec.ny.gov/regs/booklet.pdf"
     # Served as octet-stream: the PDF should be recognized by its URL and signature
     fake_web.pages[url] = make_response(
-        url, make_pdf("2026 Fishing Regulations, effective April 1, 2026 to March 31, 2027"),
-        content_type="application/octet-stream")
+        url,
+        make_pdf("2026 Fishing Regulations, effective April 1, 2026 to March 31, 2027"),
+        content_type="application/octet-stream",
+    )
     fake_web.pages[url].headers["Last-Modified"] = "Tue, 16 Jun 2026 16:08:14 GMT"
 
     result = inspect(url, NY)
@@ -212,10 +250,12 @@ def test_inspect_pdf(fake_web):
 
 def test_inspect_html_truncates_preview(fake_web):
     url = "https://dec.ny.gov/regs/general"
-    paragraphs = "".join(f"<p>Rule {i}: the 2026 daily limit for trout is five fish in all waters.</p>"
-                         for i in range(100))
+    paragraphs = "".join(
+        f"<p>Rule {i}: the 2026 daily limit for trout is five fish in all waters.</p>" for i in range(100)
+    )
     fake_web.pages[url] = make_response(
-        url, f"<html><body><article><h1>General Regulations</h1>{paragraphs}</article></body></html>".encode())
+        url, f"<html><body><article><h1>General Regulations</h1>{paragraphs}</article></body></html>".encode()
+    )
 
     result = inspect(url, NY, preview_chars=200)
     assert result["source_type"] == "HTML"
@@ -225,6 +265,7 @@ def test_inspect_html_truncates_preview(fake_web):
 
 
 # --- tools_for ---
+
 
 def test_tools_for_returns_errors_instead_of_raising(fake_web):
     list_page_links, inspect_document = tools_for("New York")

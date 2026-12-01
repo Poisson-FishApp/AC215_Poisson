@@ -35,13 +35,16 @@ def have_model(model_dir=MODEL_DIR):
 def model_name(model_dir=MODEL_DIR):
     """The open_clip name of the local copy (stops with what to run if it isn't there)."""
     if not have_model(model_dir):
-        raise SystemExit(f"No BioCLIP 2 weights in {model_dir}. Get them from the bucket with "
-                         f"`python cli.py --fetch-model` (or copy them there with --upload-model).")
+        raise SystemExit(
+            f"No BioCLIP 2 weights in {model_dir}. Get them from the bucket with "
+            f"`python cli.py --fetch-model` (or copy them there with --upload-model)."
+        )
     return f"local-dir:{model_dir}"
 
 
 def bucket():
     from google.cloud import storage
+
     return storage.Client(project=os.environ.get("GCP_PROJECT")).bucket(GCS_BUCKET)
 
 
@@ -50,7 +53,7 @@ def file_md5(path):
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 24), b""):
             md5.update(chunk)
-    return base64.b64encode(md5.digest()).decode()          # the form GCS reports
+    return base64.b64encode(md5.digest()).decode()  # the form GCS reports
 
 
 def fetch_model(model_dir=MODEL_DIR):

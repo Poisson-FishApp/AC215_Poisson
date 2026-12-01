@@ -11,6 +11,7 @@ section's number, heading and the Part it belongs to.
 Run from cli.py (`python cli.py --download`), which writes into the GCS-mounted
 docs/title50/ folder. Can also be run on its own: `python title50download.py <out_dir>`.
 """
+
 import csv
 import re
 import sys
@@ -61,8 +62,11 @@ def table_to_markdown(table):
         lines.append(normalize(" ".join(caption.itertext())))
 
     header_rows = [[cell_text(c) for c in tr.findall("TH")] for tr in table.findall("./THEAD/TR")]
-    body_rows = [[cell_text(c) for c in tr.findall("TD")] for tr in table.iter("TR")
-                 if tr.getparent().tag != "THEAD" and tr.findall("TD")]
+    body_rows = [
+        [cell_text(c) for c in tr.findall("TD")]
+        for tr in table.iter("TR")
+        if tr.getparent().tag != "THEAD" and tr.findall("TD")
+    ]
     if not body_rows and not header_rows:
         return "\n".join(lines)
 
@@ -160,13 +164,11 @@ def download(out_dir):
         body = "\n\n".join([f"# {heading}"] + blocks) if heading else "\n\n".join(blocks)
 
         filename = re.sub(r"[^A-Za-z0-9._-]", "_", number)
-        (out / f"section-{filename}.txt").write_text(
-            body,
-            encoding="utf-8"
-        )
+        (out / f"section-{filename}.txt").write_text(body, encoding="utf-8")
 
-        metadata.append({"filename": f"section-{filename}.txt", "number": number,
-                         "heading": heading, "part": part_heading})
+        metadata.append(
+            {"filename": f"section-{filename}.txt", "number": number, "heading": heading, "part": part_heading}
+        )
 
     # Remove sections that are no longer in the eCFR or no longer in a selected Part
     current = {m["filename"] for m in metadata}

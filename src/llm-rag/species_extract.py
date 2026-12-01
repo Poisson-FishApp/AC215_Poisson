@@ -18,6 +18,7 @@ species.csv and with it the classifier's classes.
 
 Run from cli.py: `python cli.py --extract-species --states Georgia Texas`.
 """
+
 import enum
 import glob
 import hashlib
@@ -28,7 +29,6 @@ import re
 import pandas as pd
 from google.genai import types
 from pydantic import BaseModel, Field
-
 from regs_data_input.discover_agent import generate_with_retry
 
 # Chunks per Gemini call. Bag-limit tables name dozens of species per chunk, so larger batches
@@ -66,8 +66,20 @@ Excerpts:
 # Saved with every document's answers; a document is redone when the model or prompt changes
 EXTRACT_CONFIG_VERSION = hashlib.sha256(EXTRACT_PROMPT.encode("utf-8")).hexdigest()[:8]
 
-MENTIONS_COLUMNS = ["name", "names_as_written", "states", "states_regulated", "states_invasive", "n_states",
-                    "n_docs", "n_chunks", "scientific_names_given", "is_group", "group_members", "docs"]
+MENTIONS_COLUMNS = [
+    "name",
+    "names_as_written",
+    "states",
+    "states_regulated",
+    "states_invasive",
+    "n_states",
+    "n_docs",
+    "n_chunks",
+    "scientific_names_given",
+    "is_group",
+    "group_members",
+    "docs",
+]
 
 
 class Context(enum.Enum):
@@ -116,7 +128,8 @@ def extract_batch(client, model, state, title, batch):
     excerpts = "\n\n".join(f"[{number}]\n{text}" for number, (_, text) in enumerate(batch, start=1))
     prompt = EXTRACT_PROMPT.format(state=state, title=title, excerpts=excerpts)
     config = types.GenerateContentConfig(
-        temperature=0, response_mime_type="application/json", response_schema=ChunkSpecies)
+        temperature=0, response_mime_type="application/json", response_schema=ChunkSpecies
+    )
     try:
         parsed = generate_with_retry(client, model, prompt, config).parsed
     except ValueError:
@@ -128,22 +141,25 @@ def extract_batch(client, model, state, title, batch):
             return []
         half = len(batch) // 2
         print(f"  Answer for {len(batch)} chunks was unusable; retrying as two batches")
-        return (extract_batch(client, model, state, title, batch[:half])
-                + extract_batch(client, model, state, title, batch[half:]))
+        return extract_batch(client, model, state, title, batch[:half]) + extract_batch(
+            client, model, state, title, batch[half:]
+        )
 
     mentions = []
     for mention in parsed.mentions:
         # Gemini numbers excerpts from 1; map back to the chunk's row in chunks-<doc>.jsonl
         if not 1 <= mention.chunk <= len(batch) or not mention.name_as_written.strip():
             continue
-        mentions.append({
-            "chunk_index": batch[mention.chunk - 1][0],
-            "name_as_written": mention.name_as_written.strip(),
-            "scientific_name": (mention.scientific_name or "").strip(),
-            "is_group": mention.is_group,
-            "group_members": [m.strip() for m in mention.group_members if m.strip()],
-            "context": mention.context.value,
-        })
+        mentions.append(
+            {
+                "chunk_index": batch[mention.chunk - 1][0],
+                "name_as_written": mention.name_as_written.strip(),
+                "scientific_name": (mention.scientific_name or "").strip(),
+                "is_group": mention.is_group,
+                "group_members": [m.strip() for m in mention.group_members if m.strip()],
+                "context": mention.context.value,
+            }
+        )
     return mentions
 
 
@@ -195,13 +211,23 @@ def extract_document(client, model, chunks_path, mentions_path, extract_config):
 
     mentions = []
     for i in range(0, len(chunks), BATCH_CHUNKS):
-        mentions += extract_batch(client, model, state, title, chunks[i:i + BATCH_CHUNKS])
+        mentions += extract_batch(client, model, state, title, chunks[i : i + BATCH_CHUNKS])
     print(f"{doc}: {len(chunks)} chunks, {len(mentions)} mentions")
 
     with open(mentions_path, "w", encoding="utf-8") as f:
-        json.dump({"doc": doc, "state": state, "title": title, "extract_config": extract_config,
-                   "chunks_fingerprint": chunks_fingerprint(data_df["chunk"].tolist()),
-                   "mentions": mentions}, f, indent=1, ensure_ascii=False)
+        json.dump(
+            {
+                "doc": doc,
+                "state": state,
+                "title": title,
+                "extract_config": extract_config,
+                "chunks_fingerprint": chunks_fingerprint(data_df["chunk"].tolist()),
+                "mentions": mentions,
+            },
+            f,
+            indent=1,
+            ensure_ascii=False,
+        )
 
 
 def combine(mentions_folder):
@@ -211,14 +237,29 @@ def combine(mentions_folder):
         with open(path, encoding="utf-8") as f:
             result = json.load(f)
         for mention in result["mentions"]:
-            rows.append({**mention, "doc": result["doc"], "state": result["state"],
-                         "name": normalize_name(mention["name_as_written"])})
+            rows.append(
+                {
+                    **mention,
+                    "doc": result["doc"],
+                    "state": result["state"],
+                    "name": normalize_name(mention["name_as_written"]),
+                }
+            )
             # Members share the group's rule: "Pickerel | Chain, Grass and/or Redfin | 15" regulates
             # chain pickerel too. Gemini doesn't reliably list them on their own, so add them here
             for member in mention["group_members"]:
-                rows.append({**mention, "name_as_written": member, "scientific_name": "", "is_group": False,
-                             "group_members": [], "doc": result["doc"], "state": result["state"],
-                             "name": normalize_name(member)})
+                rows.append(
+                    {
+                        **mention,
+                        "name_as_written": member,
+                        "scientific_name": "",
+                        "is_group": False,
+                        "group_members": [],
+                        "doc": result["doc"],
+                        "state": result["state"],
+                        "name": normalize_name(member),
+                    }
+                )
     if not rows:
         return pd.DataFrame(columns=MENTIONS_COLUMNS)
 
@@ -234,19 +275,23 @@ def combine(mentions_folder):
         """States whose documents name the species in this context, e.g. only as a banned invasive."""
         return lambda s: joined(s[df.loc[s.index, "context"] == context])
 
-    combined = df.groupby("name").agg(
-        names_as_written=("name_as_written", joined),
-        states=("state", joined),
-        states_regulated=("state", states_where("regulated")),
-        states_invasive=("state", states_where("invasive")),
-        n_states=("state", "nunique"),
-        n_docs=("doc", "nunique"),
-        n_chunks=("chunk_index", lambda s: len(set(zip(df.loc[s.index, "doc"], s)))),
-        scientific_names_given=("scientific_name", joined),
-        is_group=("is_group", "any"),
-        group_members=("group_members", lambda s: joined(normalize_name(m) for members in s for m in members)),
-        docs=("doc", joined),
-    ).reset_index()
+    combined = (
+        df.groupby("name")
+        .agg(
+            names_as_written=("name_as_written", joined),
+            states=("state", joined),
+            states_regulated=("state", states_where("regulated")),
+            states_invasive=("state", states_where("invasive")),
+            n_states=("state", "nunique"),
+            n_docs=("doc", "nunique"),
+            n_chunks=("chunk_index", lambda s: len(set(zip(df.loc[s.index, "doc"], s)))),
+            scientific_names_given=("scientific_name", joined),
+            is_group=("is_group", "any"),
+            group_members=("group_members", lambda s: joined(normalize_name(m) for members in s for m in members)),
+            docs=("doc", joined),
+        )
+        .reset_index()
+    )
     return combined.sort_values(["n_states", "n_chunks", "name"], ascending=[False, False, True])[MENTIONS_COLUMNS]
 
 
@@ -257,7 +302,7 @@ def extract(client, model, output_folder, mentions_folder, mentions_csv, states=
 
     chunk_files = {}
     for path in glob.glob(os.path.join(output_folder, "chunks-*.jsonl")):
-        doc_name = os.path.basename(path)[len("chunks-"):-len(".jsonl")]
+        doc_name = os.path.basename(path)[len("chunks-") : -len(".jsonl")]
         if not is_title50(doc_name):  # Title 50 is skipped for now (see the module docstring)
             chunk_files[doc_name] = path
     if not chunk_files:
@@ -265,7 +310,7 @@ def extract(client, model, output_folder, mentions_folder, mentions_csv, states=
 
     # Answers for documents that are gone (renamed, deleted or now empty), as in chunk()
     for path in glob.glob(os.path.join(mentions_folder, "mentions-*.json")):
-        if os.path.basename(path)[len("mentions-"):-len(".json")] not in chunk_files:
+        if os.path.basename(path)[len("mentions-") : -len(".json")] not in chunk_files:
             os.remove(path)
 
     selected = sorted(chunk_files.items())
@@ -273,8 +318,10 @@ def extract(client, model, output_folder, mentions_folder, mentions_csv, states=
         doc_states = {doc: pd.read_json(path, lines=True, nrows=1)["state"].iloc[0] for doc, path in selected}
         unknown = sorted(set(states) - set(doc_states.values()))
         if unknown:
-            raise SystemExit(f"No chunked documents for: {', '.join(unknown)}. "
-                             f"Options: {', '.join(sorted(set(doc_states.values())))}")
+            raise SystemExit(
+                f"No chunked documents for: {', '.join(unknown)}. "
+                f"Options: {', '.join(sorted(set(doc_states.values())))}"
+            )
         selected = [(doc, path) for doc, path in selected if doc_states[doc] in states]
     print(f"Documents to check: {len(selected)}")
 
@@ -288,5 +335,7 @@ def extract(client, model, output_folder, mentions_folder, mentions_csv, states=
     # Every document extracted so far, not only this run's states
     combined = combine(mentions_folder)
     combined.to_csv(mentions_csv, index=False)
-    print(f"Wrote {mentions_csv}: {len(combined)} names from "
-          f"{len(glob.glob(os.path.join(mentions_folder, 'mentions-*.json')))} documents")
+    print(
+        f"Wrote {mentions_csv}: {len(combined)} names from "
+        f"{len(glob.glob(os.path.join(mentions_folder, 'mentions-*.json')))} documents"
+    )

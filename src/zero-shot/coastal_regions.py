@@ -35,10 +35,10 @@ OUT_JSON = os.path.join(GEO_DIR, "state_waters.json")
 WATER_KM = 150
 STEP_KM = 10
 FOREIGN_KM = 20
-SIMPLIFY_M = 1500          # GBIF needs simple polygons; 1.5 km is far below the 150 km reach
-WORK_M = 1000              # detail kept while growing the waters (Alaska's fjords are slow at full detail)
-MAX_VERTICES = 2000        # simplified further (Alaska's fjords) until under this, at most 8 times
-ISLAND_FILL_KM2 = 200      # islands this small inside the waters are filled in (their records are in GADM anyway)
+SIMPLIFY_M = 1500  # GBIF needs simple polygons; 1.5 km is far below the 150 km reach
+WORK_M = 1000  # detail kept while growing the waters (Alaska's fjords are slow at full detail)
+MAX_VERTICES = 2000  # simplified further (Alaska's fjords) until under this, at most 8 times
+ISLAND_FILL_KM2 = 200  # islands this small inside the waters are filled in (their records are in GADM anyway)
 TERRITORIES = {"AS", "GU", "MP", "PR", "VI"}
 # Bits of foreign land left over where Natural Earth's coast doesn't match the Census one are
 # dropped below this size (degrees², about 1,000 km²). Separate islands count as foreign only
@@ -69,8 +69,11 @@ def polygons(geom):
 def fill_small_holes(geom, min_area):
     """The geometry with holes (islands) smaller than min_area filled in: each hole keeps a few
     corners however much it's simplified, and Alaska's waters have hundreds."""
-    filled = [Polygon(p.exterior, [h for h in p.interiors if Polygon(h).area >= min_area])
-              for p in polygons(geom) if isinstance(p, Polygon)]
+    filled = [
+        Polygon(p.exterior, [h for h in p.interiors if Polygon(h).area >= min_area])
+        for p in polygons(geom)
+        if isinstance(p, Polygon)
+    ]
     return shapely.union_all(filled)
 
 
@@ -89,7 +92,7 @@ def foreign_land(us_land):
     for part in polygons(land):
         if not part.intersects(near_us):
             if not part.intersects(island_reach):
-                kept.append(part)                               # islands: Bahamas, Cuba
+                kept.append(part)  # islands: Bahamas, Cuba
         else:
             kept += [p for p in polygons(part.difference(near_us)) if p.area > SLIVER_DEG2]  # Canada, Mexico
     return shapely.union_all(kept)
@@ -156,16 +159,24 @@ def svg(path, state, waters, us_land, foreign):
             if not isinstance(p, Polygon):
                 continue
             for ring in [p.exterior, *p.interiors]:
-                pts = " ".join(f"{(x - minx + pad) * k * scale:.1f},{(maxy + pad - y) * scale:.1f}" for x, y in ring.coords)
+                pts = " ".join(
+                    f"{(x - minx + pad) * k * scale:.1f},{(maxy + pad - y) * scale:.1f}" for x, y in ring.coords
+                )
                 out.append(f"M{pts}Z")
         return " ".join(out)
 
     layers = [(foreign, "#e6dfcf"), (us_land, "#c8c8c8"), (shape, "#7a7a7a"), (waters, "#3b82c4")]
-    body = "".join(f'<path d="{d(g)}" fill="{color}" fill-opacity="{0.55 if color == "#3b82c4" else 1}" '
-                   f'stroke="#555" stroke-width="0.3"/>' for g, color in layers if g is not None)
+    body = "".join(
+        f'<path d="{d(g)}" fill="{color}" fill-opacity="{0.55 if color == "#3b82c4" else 1}" '
+        f'stroke="#555" stroke-width="0.3"/>'
+        for g, color in layers
+        if g is not None
+    )
     with open(path, "w", encoding="utf-8") as f:
-        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{900 * 1:.0f}" height="{height:.0f}" '
-                f'style="background:#f4f8fb"><title>{state.NAME} waters</title>{body}</svg>')
+        f.write(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{900 * 1:.0f}" height="{height:.0f}" '
+            f'style="background:#f4f8fb"><title>{state.NAME} waters</title>{body}</svg>'
+        )
 
 
 # -- MAIN --------------------------------------------------
@@ -185,10 +196,16 @@ def main():
         waters = state_waters(state, us_land, foreign)
         wkt = shapely.wkt.dumps(waters, rounding_precision=3) if waters else None
         # GBIF numbers GADM's states alphabetically, DC included: Alabama USA.1_1 ... Louisiana USA.19_1
-        result[state.STUSPS] = {"name": state.NAME, "gadm": f"USA.{i + 1}_1", "waters": wkt,
-                                "vertices": len(shapely.get_coordinates(waters)) if waters else 0}
-        print(f"  {state.STUSPS} {state.NAME:22s} {result[state.STUSPS]['gadm']:9s} "
-              f"{'no waters' if not waters else str(result[state.STUSPS]['vertices']) + ' vertices'}")
+        result[state.STUSPS] = {
+            "name": state.NAME,
+            "gadm": f"USA.{i + 1}_1",
+            "waters": wkt,
+            "vertices": len(shapely.get_coordinates(waters)) if waters else 0,
+        }
+        print(
+            f"  {state.STUSPS} {state.NAME:22s} {result[state.STUSPS]['gadm']:9s} "
+            f"{'no waters' if not waters else str(result[state.STUSPS]['vertices']) + ' vertices'}"
+        )
         if state.STUSPS in args.preview or args.preview == ["all"]:
             svg(os.path.join(GEO_DIR, f"preview_{state.STUSPS}.svg"), state, waters, us_land, foreign)
     with open(OUT_JSON, "w", encoding="utf-8") as f:

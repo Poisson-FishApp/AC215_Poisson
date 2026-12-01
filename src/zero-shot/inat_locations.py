@@ -39,14 +39,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DATA = os.path.join(HERE, "data", "combined_latest_test")
 API = "https://api.inaturalist.org/v1/observations"
 HEADERS = {"User-Agent": "Poisson fish-ID class project (test photo locations)"}
-PER_REQUEST = 200                 # the API's page size limit
-REQUEST_INTERVAL = 1.0            # seconds: iNaturalist asks for about one request a second
-BUSY_RETRIES = 3                  # only 429 (too many requests) and 5xx are retried
+PER_REQUEST = 200  # the API's page size limit
+REQUEST_INTERVAL = 1.0  # seconds: iNaturalist asks for about one request a second
+BUSY_RETRIES = 3  # only 429 (too many requests) and 5xx are retried
 BUSY_WAIT = 60
-US_PLACE_ID = 1                   # iNaturalist's place for the United States
+US_PLACE_ID = 1  # iNaturalist's place for the United States
 JURISDICTIONS = os.path.join(HERE, "geo", "jurisdictions.geojson")
-KEEP = ["id", "latitude", "longitude", "obscured", "geoprivacy", "taxon_geoprivacy", "positional_accuracy",
-        "observed_on", "us_place"]
+KEEP = [
+    "id",
+    "latitude",
+    "longitude",
+    "obscured",
+    "geoprivacy",
+    "taxon_geoprivacy",
+    "positional_accuracy",
+    "observed_on",
+    "us_place",
+]
 
 
 # -- HELPERS --------------------------------------------------
@@ -54,8 +63,9 @@ def observation_ids(data, split):
     """The split's iNaturalist observations. manifest.csv lists every split of the combined dataset,
     though only one split's images are downloaded."""
     manifest = pd.read_csv(os.path.join(data, "manifest.csv"), dtype=str)
-    inat = manifest[(manifest.dataset == "inaturalist") & (manifest.split == split)
-                    & manifest.group_id.str.match(r"^obs\d+$")]
+    inat = manifest[
+        (manifest.dataset == "inaturalist") & (manifest.split == split) & manifest.group_id.str.match(r"^obs\d+$")
+    ]
     return sorted({int(g[3:]) for g in inat.group_id})
 
 
@@ -64,19 +74,27 @@ def keep(obs):
     lat = lon = None
     if obs.get("location"):
         lat, lon = (float(v) for v in obs["location"].split(","))
-    return {"id": obs["id"], "latitude": lat, "longitude": lon, "obscured": obs.get("obscured"),
-            "geoprivacy": obs.get("geoprivacy"), "taxon_geoprivacy": obs.get("taxon_geoprivacy"),
-            "positional_accuracy": obs.get("positional_accuracy"), "observed_on": obs.get("observed_on"),
-            "us_place": US_PLACE_ID in (obs.get("place_ids") or [])}
+    return {
+        "id": obs["id"],
+        "latitude": lat,
+        "longitude": lon,
+        "obscured": obs.get("obscured"),
+        "geoprivacy": obs.get("geoprivacy"),
+        "taxon_geoprivacy": obs.get("taxon_geoprivacy"),
+        "positional_accuracy": obs.get("positional_accuracy"),
+        "observed_on": obs.get("observed_on"),
+        "us_place": US_PLACE_ID in (obs.get("place_ids") or []),
+    }
 
 
 def get(session, ids):
     for attempt in range(BUSY_RETRIES + 1):
-        response = session.get(API, params={"id": ",".join(map(str, ids)), "per_page": PER_REQUEST},
-                               headers=HEADERS, timeout=120)
+        response = session.get(
+            API, params={"id": ",".join(map(str, ids)), "per_page": PER_REQUEST}, headers=HEADERS, timeout=120
+        )
         busy = response.status_code == 429 or response.status_code >= 500
         if not busy or attempt == BUSY_RETRIES:
-            response.raise_for_status()               # any other error stops the run
+            response.raise_for_status()  # any other error stops the run
             return response.json()["results"]
         wait = int(response.headers.get("Retry-After", BUSY_WAIT))
         print(f"  iNaturalist answered {response.status_code}; waiting {wait} s")
@@ -93,12 +111,14 @@ def fetch(data, split):
     ids = observation_ids(data, split)
     done &= set(ids)
     todo = [i for i in ids if i not in done]
-    print(f"{len(ids)} observations; {len(done)} already fetched; {len(todo)} to fetch "
-          f"({-(-len(todo) // PER_REQUEST)} requests)")
+    print(
+        f"{len(ids)} observations; {len(done)} already fetched; {len(todo)} to fetch "
+        f"({-(-len(todo) // PER_REQUEST)} requests)"
+    )
     session = requests.Session()
     with open(out, "a", encoding="utf-8") as f:
         for start in range(0, len(todo), PER_REQUEST):
-            batch = todo[start:start + PER_REQUEST]
+            batch = todo[start : start + PER_REQUEST]
             results = get(session, batch)
             found = {obs["id"] for obs in results}
             for obs in results:
@@ -123,25 +143,35 @@ def assign(data, split):
     if missing:
         print(f"Warning: {missing} {split} observations not fetched yet (run fetch again)")
     obs = obs[obs.id.isin(wanted)]
-    obs = obs[obs.get("deleted", pd.Series(False, index=obs.index)).fillna(False) != True]
+    obs = obs[obs.get("deleted", pd.Series(False, index=obs.index)).fillna(False).ne(True)]
 
     if not os.path.exists(JURISDICTIONS):
         raise SystemExit(f"No {JURISDICTIONS}: run jurisdictions.py first")
     locator = Locator(JURISDICTIONS)
-    found = {i: locator.locate(lat, lon) for i, lat, lon in zip(obs.id, obs.latitude, obs.longitude)
-             if pd.notna(lat) and pd.notna(lon)}
+    found = {
+        i: locator.locate(lat, lon)
+        for i, lat, lon in zip(obs.id, obs.latitude, obs.longitude)
+        if pd.notna(lat) and pd.notna(lon)
+    }
     # "state" is the jurisdiction the photo is weighed by: a state, a federal region, or none
     obs["state"] = [found[i]["jurisdiction"] if i in found and found[i]["kind"] != "none" else "" for i in obs.id]
     obs["matched_by"] = [found[i]["kind"] if i in found else "no coordinates" for i in obs.id]
     obs["nearest_state"] = [(found[i]["nearest_state"] or "") if i in found else "" for i in obs.id]
     out = os.path.join(data, "observation_locations.csv")
     obs.rename(columns={"id": "obs_id"}).reindex(
-        columns=["obs_id", *KEEP[1:], "state", "matched_by", "nearest_state"]).to_csv(out, index=False)
+        columns=["obs_id", *KEEP[1:], "state", "matched_by", "nearest_state"]
+    ).to_csv(out, index=False)
 
     print(f"{len(obs)} observations: " + ", ".join(f"{k} {v}" for k, v in obs.matched_by.value_counts().items()))
     print(f"obscured coordinates: {int(obs.obscured.fillna(False).astype(bool).sum())}")
-    print("Most photographed: " + ", ".join(f"{k} {v}" for k, v in obs[obs.state != ""].state.value_counts().head(12).items()))
-    print("Federal waters: " + ", ".join(f"{k} {v}" for k, v in obs[obs.matched_by == "federal"].state.value_counts().items()))
+    print(
+        "Most photographed: "
+        + ", ".join(f"{k} {v}" for k, v in obs[obs.state != ""].state.value_counts().head(12).items())
+    )
+    print(
+        "Federal waters: "
+        + ", ".join(f"{k} {v}" for k, v in obs[obs.matched_by == "federal"].state.value_counts().items())
+    )
     print(f"Wrote {out}")
 
 

@@ -7,6 +7,7 @@ discover_review.py then validates the submissions and compares them with regiona
 
 Run from cli.py: `python cli.py --discover --states Georgia`.
 """
+
 import datetime
 import functools
 import re
@@ -56,7 +57,7 @@ def generate_with_retry(client, model, contents, config, max_retries=5, retry_de
         except (errors.APIError, httpx.TransportError) as e:
             if attempt == max_retries:
                 raise
-            wait_time = retry_delay * (2 ** attempt)
+            wait_time = retry_delay * (2**attempt)
             print(f"{type(e).__name__}: {e}. Retrying in {wait_time} seconds...")
             time.sleep(wait_time)
 
@@ -82,15 +83,21 @@ def make_web_search(client, model, allowed_domains):
         sites = " OR ".join(f"site:{domain}" for domain in allowed_domains)
         try:
             response = generate_with_retry(
-                client, model, f"Find web pages for: {query} ({sites}). List the URL of every relevant page.",
-                types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0))
+                client,
+                model,
+                f"Find web pages for: {query} ({sites}). List the URL of every relevant page.",
+                types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0),
+            )
         except Exception as e:
             return {"error": f"{type(e).__name__}: {e}"}
 
         content = response.candidates[0].content if response.candidates else None
         metadata = response.candidates[0].grounding_metadata if response.candidates else None
-        found = [(chunk.web.title or "", chunk.web.uri) for chunk in (metadata.grounding_chunks or [] if metadata else [])
-                 if chunk.web and chunk.web.uri]
+        found = [
+            (chunk.web.title or "", chunk.web.uri)
+            for chunk in (metadata.grounding_chunks or [] if metadata else [])
+            if chunk.web and chunk.web.uri
+        ]
         # URLs named in the answer text; any that don't exist fail when the agent inspects them
         text = "".join(part.text for part in (content.parts or [] if content else []) if part.text and not part.thought)
         found += [("", url.rstrip(".,;:")) for url in URL_RE.findall(text)]
@@ -152,9 +159,17 @@ def discover_state(state, client, model, agencies=None, max_steps=MAX_STEPS):
             return {"error": f"water_type must be one of {', '.join(WATER_TYPES)}."}
         if any(s["url"] == url for s in submissions):
             return {"error": "Already submitted."}
-        submissions.append({"url": url, "title": title.strip(), "doc_type": doc_type, "water_type": water_type,
-                            "season": season.strip(), "rationale": rationale.strip(),
-                            "inspection": inspected[url]})
+        submissions.append(
+            {
+                "url": url,
+                "title": title.strip(),
+                "doc_type": doc_type,
+                "water_type": water_type,
+                "season": season.strip(),
+                "rationale": rationale.strip(),
+                "inspection": inspected[url],
+            }
+        )
         return {"submitted": len(submissions)}
 
     tools = [web_search, list_page_links, inspect_and_remember, submit_document]
@@ -166,12 +181,14 @@ def discover_state(state, client, model, agencies=None, max_steps=MAX_STEPS):
         # We run the tools ourselves, to log every call and stop at the step budget
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
-    prompt = (f"State: {state}\n"
-              f"Agency: {agency['agency']}\n"
-              f"Official domains: {', '.join(agency['allowed_domains'])}\n"
-              f"Starting page: {agency['entry_url'] or 'none; use web_search'}\n"
-              f"Today: {datetime.date.today().isoformat()}\n"
-              f"You have {max_steps} turns.")
+    prompt = (
+        f"State: {state}\n"
+        f"Agency: {agency['agency']}\n"
+        f"Official domains: {', '.join(agency['allowed_domains'])}\n"
+        f"Starting page: {agency['entry_url'] or 'none; use web_search'}\n"
+        f"Today: {datetime.date.today().isoformat()}\n"
+        f"You have {max_steps} turns."
+    )
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
 
     trace, summary, step = [], "", 0
@@ -199,8 +216,9 @@ def discover_state(state, client, model, agencies=None, max_steps=MAX_STEPS):
             trace.append({"step": step, "tool": call.name, "args": args, "result": result})
             parts.append(types.Part.from_function_response(name=call.name, response=result))
         if step == max_steps - 1:
-            parts.append(types.Part.from_text(
-                text="One turn left: submit any remaining documents now, then summarize."))
+            parts.append(
+                types.Part.from_text(text="One turn left: submit any remaining documents now, then summarize.")
+            )
         contents.append(types.Content(role="user", parts=parts))
     else:
         summary = f"(stopped after {max_steps} turns)"

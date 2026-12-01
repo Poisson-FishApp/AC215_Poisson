@@ -1,9 +1,9 @@
 """ID tokens on calls to private Cloud Run services (https://), none in docker compose (http://)."""
+
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
 from api import main, service_auth
+from fastapi.testclient import TestClient
 
 client = TestClient(main.app)
 

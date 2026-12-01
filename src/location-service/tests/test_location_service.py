@@ -3,6 +3,7 @@ geo/jurisdictions.geojson (built by src/zero-shot/jurisdictions.py); without one
 
     uv run pytest
 """
+
 import io
 import os
 import sys
@@ -17,8 +18,9 @@ SERVICE_DIR = os.path.dirname(HERE)
 sys.path.insert(0, SERVICE_DIR)
 import location_service as ls  # noqa: E402
 
-GEOJSON = os.environ.get("JURISDICTIONS_FILE") or os.path.join(SERVICE_DIR, "..", "zero-shot", "geo",
-                                                                 "jurisdictions.geojson")
+GEOJSON = os.environ.get("JURISDICTIONS_FILE") or os.path.join(
+    SERVICE_DIR, "..", "zero-shot", "geo", "jurisdictions.geojson"
+)
 pytestmark = pytest.mark.skipif(not os.path.exists(GEOJSON), reason=f"no {GEOJSON}")
 
 
@@ -31,6 +33,7 @@ def service():
 @pytest.fixture(scope="module")
 def client(service):
     from fastapi.testclient import TestClient
+
     return TestClient(ls.create_app(service))
 
 
@@ -39,15 +42,23 @@ def photo(lat=None, lon=None, taken=None, offset=None, error=None, fmt="JPEG"):
     image = Image.new("RGB", (32, 32), "steelblue")
     exif = Image.Exif()
     if lat is not None:
+
         def dms(x):
             x = abs(x)
             d = int(x)
             m = int((x - d) * 60)
             s = (x - d - m / 60) * 3600
             return tuple(IFDRational(Fraction(v).limit_denominator(10000)) for v in (d, m, s))
+
         gps = exif.get_ifd(ls.GPS_IFD)
-        gps.update({ls.GPS_LAT_REF: "N" if lat >= 0 else "S", ls.GPS_LAT: dms(lat),
-                    ls.GPS_LON_REF: "E" if lon >= 0 else "W", ls.GPS_LON: dms(lon)})
+        gps.update(
+            {
+                ls.GPS_LAT_REF: "N" if lat >= 0 else "S",
+                ls.GPS_LAT: dms(lat),
+                ls.GPS_LON_REF: "E" if lon >= 0 else "W",
+                ls.GPS_LON: dms(lon),
+            }
+        )
         if error is not None:
             gps[ls.GPS_ERROR] = IFDRational(Fraction(error))
     if taken:
@@ -99,7 +110,7 @@ def test_photo_gps_needs_no_confirmation(service):
     assert ctx.found and ctx.source == "photo" and not ctx.needs_confirmation
     assert (ctx.jurisdiction, ctx.kind, ctx.nearest_state) == ("Federal - Gulf", "federal", "Florida")
     assert ctx.label == "Federal waters (Gulf), off Florida"
-    assert (ctx.latitude, ctx.longitude) == (27.98, -83.6)            # rounded to ~1 km
+    assert (ctx.latitude, ctx.longitude) == (27.98, -83.6)  # rounded to ~1 km
     assert ctx.photo_taken_at == "2026-11-08T07:15:00-05:00"
     assert (ctx.catch_date, ctx.date_source) == ("2026-11-08", "photo")
 
@@ -111,12 +122,12 @@ def test_photo_heic(service):
 
 
 def test_photo_eastern_longitude_aleutians(service):
-    ctx = service.from_photo(photo(52.93, 173.20))                    # Attu Island, east of 180
+    ctx = service.from_photo(photo(52.93, 173.20))  # Attu Island, east of 180
     assert ctx.jurisdiction == "Alaska"
 
 
 def test_photo_southern_hemisphere_is_outside(service):
-    ctx = service.from_photo(photo(-33.86, 151.21))                   # Sydney
+    ctx = service.from_photo(photo(-33.86, 151.21))  # Sydney
     assert ctx.found and ctx.kind == "none" and ctx.label == ls.OUTSIDE
 
 
@@ -156,29 +167,48 @@ def test_not_an_image(service):
 
 # -- device GPS and manual choices --------------------------------------------------
 def test_device_gps_needs_confirmation(service):
-    ctx = service.from_request(ls.LocateRequest(latitude=29.22, longitude=-94.72, accuracy_m=20,
-                                                client_date="2026-11-09"))
+    ctx = service.from_request(
+        ls.LocateRequest(latitude=29.22, longitude=-94.72, accuracy_m=20, client_date="2026-11-09")
+    )
     assert ctx.jurisdiction == "Texas" and ctx.source == "device" and ctx.needs_confirmation
     assert (ctx.catch_date, ctx.date_source) == ("2026-11-09", "client")
 
 
 def test_device_gps_with_photo_date(service):
-    ctx = service.from_request(ls.LocateRequest(latitude=29.22, longitude=-94.72, client_date="2026-11-09",
-                                                photo_taken_at="2026-11-07T18:00:00"))
+    ctx = service.from_request(
+        ls.LocateRequest(
+            latitude=29.22, longitude=-94.72, client_date="2026-11-09", photo_taken_at="2026-11-07T18:00:00"
+        )
+    )
     assert (ctx.catch_date, ctx.date_source, ctx.photo_age_days) == ("2026-11-07", "photo", 2)
 
 
 def test_manual_date_overrides(service):
-    ctx = service.from_request(ls.LocateRequest(jurisdiction="Maine", catch_date="2026-05-01",
-                                                photo_taken_at="2026-11-07T18:00:00", client_date="2026-11-09"))
+    ctx = service.from_request(
+        ls.LocateRequest(
+            jurisdiction="Maine",
+            catch_date="2026-05-01",
+            photo_taken_at="2026-11-07T18:00:00",
+            client_date="2026-11-09",
+        )
+    )
     assert (ctx.catch_date, ctx.date_source) == ("2026-05-01", "manual")
 
 
 def test_manual_choices(service):
     state = service.from_request(ls.LocateRequest(jurisdiction="Florida"))
-    assert (state.kind, state.nearest_state, state.source, state.needs_confirmation) == ("state", "Florida", "manual", False)
+    assert (state.kind, state.nearest_state, state.source, state.needs_confirmation) == (
+        "state",
+        "Florida",
+        "manual",
+        False,
+    )
     federal = service.from_request(ls.LocateRequest(jurisdiction="Federal - Gulf", nearest_state="Texas"))
-    assert (federal.kind, federal.nearest_state, federal.label) == ("federal", "Texas", "Federal waters (Gulf), off Texas")
+    assert (federal.kind, federal.nearest_state, federal.label) == (
+        "federal",
+        "Texas",
+        "Federal waters (Gulf), off Texas",
+    )
     outside = service.from_request(ls.LocateRequest(jurisdiction=ls.OUTSIDE))
     assert (outside.jurisdiction, outside.kind) == ("none", "none")
 
@@ -190,13 +220,16 @@ def test_manual_unknown(service):
         service.from_request(ls.LocateRequest(jurisdiction="Federal - Gulf", nearest_state="Atlantis"))
 
 
-@pytest.mark.parametrize("body", [
-    {"latitude": 95, "longitude": -80},                             # impossible latitude
-    {"latitude": 27, "longitude": 200},                             # impossible longitude
-    {"latitude": 27},                                               # half a position
-    {},                                                             # nothing
-    {"latitude": 27, "longitude": -80, "jurisdiction": "Florida"},  # both
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"latitude": 95, "longitude": -80},  # impossible latitude
+        {"latitude": 27, "longitude": 200},  # impossible longitude
+        {"latitude": 27},  # half a position
+        {},  # nothing
+        {"latitude": 27, "longitude": -80, "jurisdiction": "Florida"},  # both
+    ],
+)
 def test_bad_requests(body):
     with pytest.raises(ValueError):
         ls.LocateRequest(**body)
@@ -208,8 +241,11 @@ def test_http(client):
     choices = client.get("/jurisdictions").json()
     assert len(choices["states"]) == 51 and len(choices["federal"]) == 7 and choices["outside"] == ls.OUTSIDE
 
-    r = client.post("/locate/photo", files={"file": ("fish.jpg", photo(27.95, -82.46), "image/jpeg")},
-                    data={"client_date": "2026-11-09"})
+    r = client.post(
+        "/locate/photo",
+        files={"file": ("fish.jpg", photo(27.95, -82.46), "image/jpeg")},
+        data={"client_date": "2026-11-09"},
+    )
     assert r.status_code == 200 and r.json()["jurisdiction"] == "Florida" and r.json()["needs_confirmation"] is False
 
     assert client.post("/locate/photo", files={"file": ("empty.jpg", b"", "image/jpeg")}).status_code == 400

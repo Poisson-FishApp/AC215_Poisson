@@ -43,9 +43,9 @@ SEED = 42
 
 # Different names for the same species across datasets -> one canonical name
 LABEL_ALIASES = {
-    "hourse_mackerel": "horse_mackerel",   # folder typo in the Kaggle dataset
-    "trout": "rainbow_trout",              # the Kaggle 'Trout' photos are rainbow trout
-    "indo_pacific_sailfish": "sailfish",   # one species (Istiophorus platypterus) with the Atlantic sailfish
+    "hourse_mackerel": "horse_mackerel",  # folder typo in the Kaggle dataset
+    "trout": "rainbow_trout",  # the Kaggle 'Trout' photos are rainbow trout
+    "indo_pacific_sailfish": "sailfish",  # one species (Istiophorus platypterus) with the Atlantic sailfish
 }
 
 
@@ -55,10 +55,7 @@ def normalize_label(name):
 
 
 def _list_images(folder):
-    return sorted(
-        f for f in os.listdir(folder)
-        if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS
-    )
+    return sorted(f for f in os.listdir(folder) if os.path.splitext(f)[1].lower() in IMAGE_EXTENSIONS)
 
 
 def _numeric_stem(filename):
@@ -85,6 +82,7 @@ def download_large_scale_fish(raw_folder):
     # kagglehub reads this at import time
     os.environ["KAGGLEHUB_CACHE"] = os.path.abspath(raw_folder)
     import kagglehub
+
     return kagglehub.dataset_download("crowww/a-large-scale-fish-dataset")
 
 
@@ -104,17 +102,19 @@ def discover_large_scale_fish(raw_root, source):
         for label, folder in sorted(originals.items()):
             for f in _list_images(folder):
                 stem = os.path.splitext(f)[0]
-                records.append({
-                    "crop_id": stem,
-                    "source_path": os.path.join(folder, f),
-                    "source_mask_path": None,
-                    "raw_label": os.path.basename(folder),
-                    "label": label,
-                    # Every original is its own photo
-                    "group_id": f"{label}/{stem}",
-                    "split": None,
-                    "bbox": None,
-                })
+                records.append(
+                    {
+                        "crop_id": stem,
+                        "source_path": os.path.join(folder, f),
+                        "source_mask_path": None,
+                        "raw_label": os.path.basename(folder),
+                        "label": label,
+                        # Every original is its own photo
+                        "group_id": f"{label}/{stem}",
+                        "split": None,
+                        "bbox": None,
+                    }
+                )
         return records
 
     for cls in sorted(os.listdir(aug_root)):
@@ -131,16 +131,18 @@ def discover_large_scale_fish(raw_root, source):
 
         for f in files:
             mask_path = os.path.join(mask_dir, f)
-            records.append({
-                "crop_id": os.path.splitext(f)[0],
-                "source_path": os.path.join(image_dir, f),
-                "source_mask_path": mask_path if os.path.exists(mask_path) else None,
-                "raw_label": cls,
-                "label": label,
-                "group_id": f"{label}/{(_numeric_stem(f) - 1) // block_size:03d}",
-                "split": None,
-                "bbox": None,   # cropped to the mask
-            })
+            records.append(
+                {
+                    "crop_id": os.path.splitext(f)[0],
+                    "source_path": os.path.join(image_dir, f),
+                    "source_mask_path": mask_path if os.path.exists(mask_path) else None,
+                    "raw_label": cls,
+                    "label": label,
+                    "group_id": f"{label}/{(_numeric_stem(f) - 1) // block_size:03d}",
+                    "split": None,
+                    "bbox": None,  # cropped to the mask
+                }
+            )
     return records
 
 
@@ -164,15 +166,15 @@ FISHNET_LABELS_URL = "https://fishnet-data.s3-us-west-1.amazonaws.com/foid_label
 FISHNET_LABELS = {
     # Not fish
     "Human": NON_FISH,
-    "No fish": NON_FISH,     # whole-frame boxes of empty deck
+    "No fish": NON_FISH,  # whole-frame boxes of empty deck
     "Water": NON_FISH,
     # Not a species: drop
     "Unknown": None,
     "Tuna": None,
     "Marlin": None,
 }
-FISHNET_MIN_BOX = 32                                    # px, either side
-FISHNET_DUPLICATE_IOU = 0.7                             # same id + label + this overlap = one fish labelled twice
+FISHNET_MIN_BOX = 32  # px, either side
+FISHNET_DUPLICATE_IOU = 0.7  # same id + label + this overlap = one fish labelled twice
 FISHNET_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
 # Each class should have about this share of its crops in each split (capped at
 # FISHNET_MAX_PER_CLASS). A class is rebalanced when any split has less than
@@ -192,7 +194,7 @@ def _rebalance_splits(df):
     val/test (and train). Rarest classes go first, and a sequence moved for one
     class is locked so a later class can't undo it.
     """
-    seq_split = df.groupby("seq_id")["split"].first()   # sequences are already whole
+    seq_split = df.groupby("seq_id")["split"].first()  # sequences are already whole
     splits = list(FISHNET_SPLIT_TARGETS)
     locked, moved = set(), []
     for label in df["label"].value_counts().sort_values().index:
@@ -200,16 +202,24 @@ def _rebalance_splits(df):
         n = per_seq.sum()
         target = {s: min(FISHNET_SPLIT_TARGETS[s] * n, FISHNET_MAX_PER_CLASS[s]) for s in splits}
 
-        def counts():
-            return per_seq.groupby(seq_split[per_seq.index]).sum().reindex(splits, fill_value=0)
+        def counts():  # called only within this iteration
+            return per_seq.groupby(seq_split[per_seq.index]).sum().reindex(splits, fill_value=0)  # noqa: B023
 
         for short in [s for s in splits if counts()[s] < FISHNET_REBALANCE_BELOW * target[s]]:
             while counts()[short] < target[short]:
                 c = counts()
                 # Smallest sequences first: more distinct catch events, and less overshoot
-                candidates = per_seq[~per_seq.index.isin(locked)].sample(frac=1, random_state=SEED).sort_values(kind="stable")
-                pick = next((q for q, k in candidates.items()
-                             if seq_split[q] != short and c[seq_split[q]] - k >= target[seq_split[q]]), None)
+                candidates = (
+                    per_seq[~per_seq.index.isin(locked)].sample(frac=1, random_state=SEED).sort_values(kind="stable")
+                )
+                pick = next(
+                    (
+                        q
+                        for q, k in candidates.items()
+                        if seq_split[q] != short and c[seq_split[q]] - k >= target[seq_split[q]]
+                    ),
+                    None,
+                )
                 if pick is None:
                     break
                 moved.append({"seq_id": int(pick), "for": label, "from": seq_split[pick], "to": short})
@@ -249,8 +259,9 @@ def select_fishnet_boxes(labels_df):
     df = df.sort_values(["img_id", "bbox_id"], kind="stable")
     key = ["img_id", "bbox_id", "label_l1"]
     first = df.groupby(key)[["x_min", "y_min", "x_max", "y_max"]].transform("first")
-    inter = ((np.minimum(df["x_max"], first["x_max"]) - np.maximum(df["x_min"], first["x_min"])).clip(lower=0)
-             * (np.minimum(df["y_max"], first["y_max"]) - np.maximum(df["y_min"], first["y_min"])).clip(lower=0))
+    inter = (np.minimum(df["x_max"], first["x_max"]) - np.maximum(df["x_min"], first["x_min"])).clip(lower=0) * (
+        np.minimum(df["y_max"], first["y_max"]) - np.maximum(df["y_min"], first["y_min"])
+    ).clip(lower=0)
     area = (df["x_max"] - df["x_min"]) * (df["y_max"] - df["y_min"])
     first_area = (first["x_max"] - first["x_min"]) * (first["y_max"] - first["y_min"])
     repeat = (df.groupby(key).cumcount() > 0) & (inter / (area + first_area - inter) >= FISHNET_DUPLICATE_IOU)
@@ -261,7 +272,7 @@ def select_fishnet_boxes(labels_df):
     n = df.groupby(["img_id", "bbox_id"]).cumcount()
     df["crop_id"] = df["img_id"] + "_" + df["bbox_id"].astype(str) + np.where(n > 0, "_" + n.astype(str), "")
 
-    df["label"] = df["label_l1"].map(lambda l: FISHNET_LABELS.get(l, normalize_label(l)))
+    df["label"] = df["label_l1"].map(lambda name: FISHNET_LABELS.get(name, normalize_label(name)))
     stats["boxes_dropped_by_label"] = df[df["label"].isna()]["label_l1"].value_counts().to_dict()
     df = df[df["label"].notna()]
 
@@ -271,7 +282,11 @@ def select_fishnet_boxes(labels_df):
 
     df, moved = _rebalance_splits(df)
     stats["sequences_moved_to_rebalance"] = len(moved)
-    stats["rebalance_moves"] = pd.DataFrame(moved).groupby(["for", "from", "to"]).size().reset_index(name="sequences").to_dict("records") if moved else []
+    stats["rebalance_moves"] = (
+        pd.DataFrame(moved).groupby(["for", "from", "to"]).size().reset_index(name="sequences").to_dict("records")
+        if moved
+        else []
+    )
 
     # Round-robin over sequences: the 1st box of every sequence, then the 2nd, ...
     # so the cap keeps many catch events instead of many frames of a few
@@ -310,15 +325,15 @@ def _fetch_zip_members(url, members, out_dir):
                 if attempt == FISHNET_FETCH_RETRIES - 1:
                     raise
                 local.s = requests.Session()
-                time.sleep(2 ** attempt)
+                time.sleep(2**attempt)
         name_len = int.from_bytes(buf[26:28], "little")
         extra_len = int.from_bytes(buf[28:30], "little")
         data_start = 30 + name_len + extra_len
-        data = buf[data_start:data_start + info.compress_size]
+        data = buf[data_start : data_start + info.compress_size]
         if info.compress_type == zipfile.ZIP_DEFLATED:
             data = zlib.decompress(data, -15)
         if zlib.crc32(data) != info.CRC:
-            raise IOError(f"CRC mismatch for {info.filename}")
+            raise OSError(f"CRC mismatch for {info.filename}")
         tmp = dst + ".part"
         with open(tmp, "wb") as f:
             f.write(data)
@@ -443,7 +458,7 @@ INAT_PER_PAGE = 200
 INAT_REQUEST_INTERVAL = 1.0
 INAT_MAX_PER_CLASS = {"train": 5000, "val": 1000, "test": 1000}
 INAT_SPLIT_TARGETS = {"train": 0.70, "val": 0.15, "test": 0.15}
-INAT_FEW_OBS = 1500            # below this many API results, keep extra photos per observation
+INAT_FEW_OBS = 1500  # below this many API results, keep extra photos per observation
 INAT_MAX_PHOTOS_SCARCE = 3
 INAT_FETCH_WORKERS = 16
 INAT_FETCH_RETRIES = 5
@@ -463,7 +478,7 @@ def _inat_species_rows():
     # Classes that merge several species (sharks) share the class budget evenly
     cap_total = sum(INAT_MAX_PER_CLASS.values())
     per_label = df["label"].value_counts()
-    df["target"] = df["label"].map(lambda l: math.ceil(cap_total / per_label[l]))
+    df["target"] = df["label"].map(lambda label: math.ceil(cap_total / per_label[label]))
     return df.to_dict("records")
 
 
@@ -480,8 +495,10 @@ def _inat_fetch_metadata(species_rows):
                 "quality_grade": "research",
                 "photos": "true",
                 "photo_license": INAT_LICENSES,
-                "order_by": "id", "order": "asc",
-                "id_above": last_id, "per_page": INAT_PER_PAGE,
+                "order_by": "id",
+                "order": "asc",
+                "id_above": last_id,
+                "per_page": INAT_PER_PAGE,
             }
             for attempt in range(INAT_FETCH_RETRIES):
                 try:
@@ -492,7 +509,7 @@ def _inat_fetch_metadata(species_rows):
                 except requests.RequestException:
                     if attempt == INAT_FETCH_RETRIES - 1:
                         raise
-                    time.sleep(5 * 2 ** attempt)
+                    time.sleep(5 * 2**attempt)
             if total is None:
                 total = data["total_results"]
                 photos_per_obs = 1 if total >= INAT_FEW_OBS else INAT_MAX_PHOTOS_SCARCE
@@ -505,24 +522,25 @@ def _inat_fetch_metadata(species_rows):
                     # Photos not mirrored to the open-data bucket are not openly licensed
                     if "inaturalist-open-data" not in url:
                         continue
-                    records.append({
-                        "photo_id": p["id"],
-                        "file": f"{p['id']}.{os.path.splitext(url.split('?')[0])[1].lstrip('.') or 'jpg'}",
-                        "url": url.replace("/square.", "/medium."),
-                        "obs_id": obs["id"],
-                        "license": p.get("license_code"),
-                        "observer": (obs.get("user") or {}).get("login"),
-                        "scientific_name": row["scientific_name"],
-                        "label": row["label"],
-                    })
+                    records.append(
+                        {
+                            "photo_id": p["id"],
+                            "file": f"{p['id']}.{os.path.splitext(url.split('?')[0])[1].lstrip('.') or 'jpg'}",
+                            "url": url.replace("/square.", "/medium."),
+                            "obs_id": obs["id"],
+                            "license": p.get("license_code"),
+                            "observer": (obs.get("user") or {}).get("login"),
+                            "scientific_name": row["scientific_name"],
+                            "label": row["label"],
+                        }
+                    )
                     kept += 1
                     if kept >= row["target"]:
                         break
                 if kept >= row["target"]:
                     break
             time.sleep(INAT_REQUEST_INTERVAL)
-        stats[row["scientific_name"]] = {"api_results": total, "photos_kept": kept,
-                                         "photos_per_obs": photos_per_obs}
+        stats[row["scientific_name"]] = {"api_results": total, "photos_kept": kept, "photos_per_obs": photos_per_obs}
         print(f"  {row['scientific_name']}: kept {kept} photos of {total} research-grade results")
     return records, stats
 
@@ -534,7 +552,7 @@ def _inat_select(records):
     # keep its first occurrence so crop ids stay unique
     seen = set()
     records = [r for r in records if not (r["photo_id"] in seen or seen.add(r["photo_id"]))]
-    by_label = defaultdict(lambda: defaultdict(dict))    # label -> species -> obs_id -> [photos]
+    by_label = defaultdict(lambda: defaultdict(dict))  # label -> species -> obs_id -> [photos]
     for r in records:
         by_label[r["label"]][r["scientific_name"]].setdefault(r["obs_id"], []).append(r)
 
@@ -551,10 +569,9 @@ def _inat_select(records):
             interleaved += [q[i] for q in queues if i < len(q)]
 
         n_photos = sum(len(o) for o in interleaved)
-        targets = {s: min(INAT_MAX_PER_CLASS[s], round(INAT_SPLIT_TARGETS[s] * n_photos))
-                   for s in ("test", "val")}
+        targets = {s: min(INAT_MAX_PER_CLASS[s], round(INAT_SPLIT_TARGETS[s] * n_photos)) for s in ("test", "val")}
         targets["train"] = INAT_MAX_PER_CLASS["train"]
-        if len(interleaved) < 7:    # too few observations to split
+        if len(interleaved) < 7:  # too few observations to split
             targets = {"test": 0, "val": 0, "train": INAT_MAX_PER_CLASS["train"]}
 
         counts = {"test": 0, "val": 0, "train": 0}
@@ -571,8 +588,11 @@ def _inat_select(records):
 
 def _inat_download_photos(df, image_dir):
     os.makedirs(image_dir, exist_ok=True)
-    jobs = [(r.url, os.path.join(image_dir, r.file)) for r in df.itertuples()
-            if not os.path.exists(os.path.join(image_dir, r.file))]
+    jobs = [
+        (r.url, os.path.join(image_dir, r.file))
+        for r in df.itertuples()
+        if not os.path.exists(os.path.join(image_dir, r.file))
+    ]
     local = threading.local()
 
     def fetch(job):
@@ -588,10 +608,10 @@ def _inat_download_photos(df, image_dir):
                     f.write(r.content)
                 os.replace(tmp, dst)
                 return
-            except requests.RequestException as e:
+            except requests.RequestException:
                 if attempt == INAT_FETCH_RETRIES - 1:
                     raise
-                time.sleep(2 ** attempt)
+                time.sleep(2**attempt)
 
     errors = []
     with ThreadPoolExecutor(INAT_FETCH_WORKERS) as ex:
@@ -619,8 +639,10 @@ def download_inaturalist(raw_folder):
             json.dump({"species": fetch_stats, "class_splits": split_stats}, f, indent=2)
 
     df = pd.read_csv(selected_csv)
-    print(f"Selected {len(df)} photos from {df['obs_id'].nunique()} observations, "
-          f"{df['scientific_name'].nunique()} species, {df['label'].nunique()} classes")
+    print(
+        f"Selected {len(df)} photos from {df['obs_id'].nunique()} observations, "
+        f"{df['scientific_name'].nunique()} species, {df['label'].nunique()} classes"
+    )
     errors = _inat_download_photos(df, os.path.join(root, "images"))
     if errors:
         with open(os.path.join(root, "fetch_errors.json"), "w") as f:
@@ -642,7 +664,7 @@ def discover_inaturalist(raw_root, source):
             "label": r.label,
             "group_id": f"obs{r.obs_id}",
             "split": r.split,
-            "bbox": None,   # angler/in-situ photos; whole image is the example
+            "bbox": None,  # angler/in-situ photos; whole image is the example
         }
         for r in df.itertuples()
         if os.path.exists(os.path.join(image_dir, r.file))

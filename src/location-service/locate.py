@@ -57,15 +57,19 @@ class Locator:
         point = Point(lon, lat)
         hits = [self.properties[i] for i in self.tree.query(point, predicate="intersects")]
         states = [p["name"] for p in hits if p["kind"] == "state"]
-        if states:                      # on a shared border: the one the point is deepest inside
-            name = states[0] if len(states) == 1 else max(
-                states, key=lambda s: self.by_name[s].boundary.distance(point))
+        if states:  # on a shared border: the one the point is deepest inside
+            name = (
+                states[0] if len(states) == 1 else max(states, key=lambda s: self.by_name[s].boundary.distance(point))
+            )
             return {"jurisdiction": name, "kind": "state", "nearest_state": name}
         federal = [p for p in hits if p["kind"] == "federal"]
         if federal:
             region = federal[0]
-            return {"jurisdiction": region["name"], "kind": "federal",
-                    "nearest_state": self.nearest(point, region["states"])}
+            return {
+                "jurisdiction": region["name"],
+                "kind": "federal",
+                "nearest_state": self.nearest(point, region["states"]),
+            }
         lake = [p for p in hits if p["kind"] == "lake"]
         if lake:
             state = self.nearest(point, lake[0]["states"])

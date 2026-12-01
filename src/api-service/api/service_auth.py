@@ -8,6 +8,7 @@ in docker compose they're plain http:// names on the Docker network and need no 
 On Cloud Run the token comes from the metadata server, as api-service's service account. Tokens last
 an hour; each one is reused for 50 minutes.
 """
+
 import logging
 import threading
 import time
@@ -32,6 +33,7 @@ def _fetch_id_token(audience):
     # Imported here so docker compose (http:// only) never needs Google credentials
     import google.auth.transport.requests
     import google.oauth2.id_token
+
     return google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), audience)
 
 

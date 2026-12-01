@@ -67,15 +67,18 @@ class FishDatabase:
                 time.sleep(wait)
                 continue
             if response.status_code >= 500 and attempt < 3:
-                time.sleep(2 ** attempt)
+                time.sleep(2**attempt)
                 continue
             # Other 4xx count against the limits: never retry them
             if not response.ok:
                 raise SystemExit(f"{response.status_code} on {path} {params}: {response.text[:300]}")
             data = response.json()
             with open(cache_path, "w", encoding="utf-8") as f:
-                json.dump({"path": path, "params": params, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"),
-                           "response": data}, f, indent=1)
+                json.dump(
+                    {"path": path, "params": params, "fetched": time.strftime("%Y-%m-%d %H:%M:%S"), "response": data},
+                    f,
+                    indent=1,
+                )
             return data
         raise SystemExit(f"Gave up on {path} {params}")
 

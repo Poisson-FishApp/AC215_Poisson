@@ -30,8 +30,8 @@ import pandas as pd
 from PIL import Image
 
 NON_FISH = {"Human", "No fish", "Water"}
-VAL_SHARE = 10          # 1 sequence in 10 goes to val
-MIN_BOX = 2             # px, either side, after clamping to the frame
+VAL_SHARE = 10  # 1 sequence in 10 goes to val
+MIN_BOX = 2  # px, either side, after clamping to the frame
 
 
 def split_for(seq_id):
@@ -94,12 +94,7 @@ def main(raw, out):
         s[2] += not lines
 
     with open(os.path.join(out, "fish.yaml"), "w") as f:
-        f.write(
-            f"path: {os.path.abspath(out)}\n"
-            "train: images/train\n"
-            "val: images/val\n"
-            "names:\n  0: fish\n"
-        )
+        f.write(f"path: {os.path.abspath(out)}\ntrain: images/train\nval: images/val\nnames:\n  0: fish\n")
 
     for split, (n_img, n_box, n_neg) in stats.items():
         print(f"{split}: {n_img} images, {n_box} fish boxes, {n_neg} negatives (no fish)")
@@ -108,8 +103,11 @@ def main(raw, out):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--raw", default="../../image-preprocessing/data/raw/fishnet",
-                   help="fishnet raw folder from the image-preprocessing pipeline")
+    p.add_argument(
+        "--raw",
+        default="../../image-preprocessing/data/raw/fishnet",
+        help="fishnet raw folder from the image-preprocessing pipeline",
+    )
     p.add_argument("--out", default="data/yolo")
     args = p.parse_args()
     main(args.raw, args.out)

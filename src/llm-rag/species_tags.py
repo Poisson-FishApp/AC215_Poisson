@@ -7,6 +7,7 @@ metadata values can't be lists; the keys are species.csv's class_key, the classi
 
 Run from cli.py: `python cli.py --load`.
 """
+
 import glob
 import json
 import os
@@ -14,7 +15,6 @@ import re
 from functools import lru_cache
 
 import pandas as pd
-
 from species_extract import file_fingerprint, normalize_name
 from species_resolve import match_key
 
@@ -72,11 +72,15 @@ def chunk_species(mentions_folder, names_csv, output_folder):
                     by_chunk.setdefault(mention["chunk_index"], set()).update(keys)
 
     if changed:
-        print(f"No species tags for {len(changed)} documents whose chunks changed since --extract-species "
-              f"(rerun it): {', '.join(sorted(changed)[:5])}{' ...' if len(changed) > 5 else ''}")
+        print(
+            f"No species tags for {len(changed)} documents whose chunks changed since --extract-species "
+            f"(rerun it): {', '.join(sorted(changed)[:5])}{' ...' if len(changed) > 5 else ''}"
+        )
     if unverified:
-        print(f"No species tags for {len(unverified)} documents whose mentions predate chunk fingerprints; "
-              f"run --extract-species to record them (no Gemini calls for documents that are up to date)")
+        print(
+            f"No species tags for {len(unverified)} documents whose mentions predate chunk fingerprints; "
+            f"run --extract-species to record them (no Gemini calls for documents that are up to date)"
+        )
     print(f"Species tags for {sum(len(c) for c in tags.values())} chunks in {len(tags)} documents")
     return {doc: {i: sorted(keys) for i, keys in by_chunk.items()} for doc, by_chunk in tags.items()}
 

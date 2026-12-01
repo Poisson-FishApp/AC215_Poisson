@@ -69,7 +69,6 @@ import re
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-
 from regions import load_regions, split
 
 # -- CONFIG -----------------------------------------------
@@ -93,8 +92,7 @@ DROPPED_ZONES = {"bathypelagic"}
 FRESHWATER_ONLY_SHELLFISH = {"Cambaridae"}
 COMMON_RECORDS = 50
 COMMON_PERCENTILE = 90
-FISH = {"Teleostei", "Elasmobranchii", "Holocephali", "Petromyzonti", "Myxini", "Holostei", "Chondrostei",
-        "Cladistii"}
+FISH = {"Teleostei", "Elasmobranchii", "Holocephali", "Petromyzonti", "Myxini", "Holostei", "Chondrostei", "Cladistii"}
 SHELLFISH = {"Malacostraca", "Cephalopoda"}
 # Our groups GBIF's taxonomy has no rank for (octopuses have families but no order): their class,
 # and the families their members are in
@@ -157,10 +155,12 @@ def bordering(codes):
     if not paths:
         raise SystemExit("No Census outlines in geo/: see coastal_regions.py")
     states = gpd.read_file(f"zip://{paths[-1]}").set_index("STUSPS")
-    states = states[states.index.isin(codes)].to_crs(5070)       # US equal-area, in metres
+    states = states[states.index.isin(codes)].to_crs(5070)  # US equal-area, in metres
     grown = states.geometry.buffer(BORDER_SLACK_M)
-    return {code: {other for other in states.index if other != code and grown[code].intersects(states.geometry[other])}
-            for code in states.index}
+    return {
+        code: {other for other in states.index if other != code and grown[code].intersects(states.geometry[other])}
+        for code in states.index
+    }
 
 
 def out_of_scope(classes, rows):
@@ -215,19 +215,35 @@ def class_table(rag, groups, dropped, new, tiers, regions, lineage, common_names
     rows = []
     for r in rag[~rag.class_key.isin(dropped | folded | {"non_fish"})].to_dict("records"):
         mine = home.get(r["class_key"], set())
-        rows.append({**r, "source": "rag", "home_states": joined(mine),
-                     "nearby_states": joined(nearby.get(r["class_key"], set()) - mine)})
+        rows.append(
+            {
+                **r,
+                "source": "rag",
+                "home_states": joined(mine),
+                "nearby_states": joined(nearby.get(r["class_key"], set()) - mine),
+            }
+        )
     for name in sorted(new):
         mine = member_of.get(name, [])
         inherited = [g.class_key for g in mine if g.class_key in folded]
         here = home.get(name, set()).union(*(home.get(k, set()) for k in inherited))
         near = nearby.get(name, set()).union(*(nearby.get(k, set()) for k in inherited)) - here
         common = common_names.get(name) or ""
-        rows.append({"class_key": new_key(name, common), "common_name": common.lower(), "scientific_name": name,
-                     "rank": "Species", "kind": new[name]["kind"], "description": name,
-                     "rag_keys": "|".join(g.class_key for g in mine),
-                     "states": joined(set().union(*(split(g.states) for g in mine))),
-                     "source": "gbif", "home_states": joined(here), "nearby_states": joined(near)})
+        rows.append(
+            {
+                "class_key": new_key(name, common),
+                "common_name": common.lower(),
+                "scientific_name": name,
+                "rank": "Species",
+                "kind": new[name]["kind"],
+                "description": name,
+                "rag_keys": "|".join(g.class_key for g in mine),
+                "states": joined(set().union(*(split(g.states) for g in mine))),
+                "source": "gbif",
+                "home_states": joined(here),
+                "nearby_states": joined(near),
+            }
+        )
     non_fish = rag[rag.class_key == "non_fish"].iloc[0].to_dict()
     rows.append({**non_fish, "source": "", "home_states": joined(state_name.values()), "nearby_states": ""})
     table = pd.DataFrame(rows, columns=list(rag.columns) + ["source", "home_states", "nearby_states"])
@@ -254,8 +270,10 @@ def main():
     genera_only = {f: set(g.split("|")) for f, g in shellfish.genera.items() if g}
     inland_shellfish = set(shellfish.index[shellfish.inland == "yes"])
 
-    fb = pd.read_parquet(FISHBASE, columns=["Genus", "Species", "FBname", "Length", "UsedasBait", "Fresh",
-                                            "Brack", "Saltwater", "DemersPelag"])
+    fb = pd.read_parquet(
+        FISHBASE,
+        columns=["Genus", "Species", "FBname", "Length", "UsedasBait", "Fresh", "Brack", "Saltwater", "DemersPelag"],
+    )
     fb["name"] = fb.Genus + " " + fb.Species
     deep_sea = set(fb.name[fb.DemersPelag.isin(DROPPED_ZONES)])
     common_names = {name: common for name, common in zip(fb.name, fb.FBname) if isinstance(common, str)}
@@ -271,10 +289,14 @@ def main():
     dropped = out_of_scope(classes, rows)
     our_families = set(rows.family[rows.species.map(names).notna() & (rows.family != "")])
     print(f"{len(classes)} classes; {len(dropped)} out of scope (bivalves, snails): {', '.join(sorted(dropped))}")
-    print(f"{len(renamed)} GBIF renames merged into our classes: "
-          + "; ".join(f"{new} -> {key}" for new, key in sorted(renamed.items())))
-    print(f"{len(manual)} merges from {os.path.basename(SYNONYMS_CSV)}: "
-          + "; ".join(f"{n} -> {k}" for n, k in zip(manual.gbif_name, manual.class_key)))
+    print(
+        f"{len(renamed)} GBIF renames merged into our classes: "
+        + "; ".join(f"{new} -> {key}" for new, key in sorted(renamed.items()))
+    )
+    print(
+        f"{len(manual)} merges from {os.path.basename(SYNONYMS_CSV)}: "
+        + "; ".join(f"{n} -> {k}" for n, k in zip(manual.gbif_name, manual.class_key))
+    )
     print(f"{len(our_families)} families with a class of ours\n")
 
     aliases = {}
@@ -312,8 +334,11 @@ def main():
     pools, seas, summary = {}, {}, []
     for code, region in regions.items():
         df = lists[code]
-        sp = df[df.species != ""].groupby("species").agg(n=("n", "sum"), family=("family", "first"),
-                                                         cls=("class", "first"), genus=("genus", "first"))
+        sp = (
+            df[df.species != ""]
+            .groupby("species")
+            .agg(n=("n", "sum"), family=("family", "first"), cls=("class", "first"), genus=("genus", "first"))
+        )
         cutoff = min(COMMON_RECORDS, int(np.percentile(sp.n, COMMON_PERCENTILE)))
         common = sp.n >= cutoff
         fish = sp.cls.isin(FISH)
@@ -332,8 +357,11 @@ def main():
         rules = {rule: passed & ~hybrid & ~deep for rule, passed in rules.items()}
         sea = seas[code] = bool(region["waters"]) and code not in NO_SEA
         if not sea or code in federal_regions:
-            habitat = pd.Series([habitat_ok(s, "fish" if fish[s] else "shellfish", sp.family[s], code)
-                                 for s in sp.index], index=sp.index, dtype=bool)
+            habitat = pd.Series(
+                [habitat_ok(s, "fish" if fish[s] else "shellfish", sp.family[s], code) for s in sp.index],
+                index=sp.index,
+                dtype=bool,
+            )
             passed = np.logical_or.reduce([v.to_numpy() for v in rules.values()])
             strays = sorted(sp.index[passed & ~habitat.to_numpy()], key=lambda s: -sp.n[s])
             rules = {k: v & habitat for k, v in rules.items()}
@@ -343,29 +371,55 @@ def main():
         pool = {}
         for r in classes.itertuples():
             if r.class_key not in dropped and region["name"] in r.states.split("|"):
-                family = (family_of_species.get(r.scientific_name)
-                          or family_of_genus.get(r.scientific_name.split()[0], ""))
-                pool[r.class_key] = {"name": r.scientific_name, "class_key": r.class_key, "kind": r.kind,
-                                     "family": family, "rules": ["A"], "records": 0}
+                family = family_of_species.get(r.scientific_name) or family_of_genus.get(
+                    r.scientific_name.split()[0], ""
+                )
+                pool[r.class_key] = {
+                    "name": r.scientific_name,
+                    "class_key": r.class_key,
+                    "kind": r.kind,
+                    "family": family,
+                    "rules": ["A"],
+                    "records": 0,
+                }
         for rule, passed in rules.items():
             for s in sp.index[passed]:
                 key = names.get(s)
                 if key in dropped:
                     continue
-                entry = pool.setdefault(key or s, {"name": s, "class_key": key or "",
-                                                   "kind": "fish" if fish[s] else "shellfish",
-                                                   "family": sp.family[s], "rules": [], "records": 0})
+                entry = pool.setdefault(
+                    key or s,
+                    {
+                        "name": s,
+                        "class_key": key or "",
+                        "kind": "fish" if fish[s] else "shellfish",
+                        "family": sp.family[s],
+                        "rules": [],
+                        "records": 0,
+                    },
+                )
                 entry["rules"].append(rule)
         for entry in pool.values():
             gbif_names = [s for s in sp.index if s == entry["name"] or names.get(s) == entry["class_key"] != ""]
             entry["records"] = int(sp.n[gbif_names].sum())
         pools[code] = sorted(pool.values(), key=lambda e: -e["records"])
         counts = {rule: sum(rule in e["rules"] for e in pool.values()) for rule in ["A", "B", "C", "C2", "D"]}
-        summary.append({"state": code, "sea": "yes" if sea else "no", "common at": cutoff, **counts,
-                        "pool": len(pool), "ours": sum(bool(e["class_key"]) for e in pool.values()),
-                        "new": sum(not e["class_key"] for e in pool.values()), "strays dropped": len(strays)})
+        summary.append(
+            {
+                "state": code,
+                "sea": "yes" if sea else "no",
+                "common at": cutoff,
+                **counts,
+                "pool": len(pool),
+                "ours": sum(bool(e["class_key"]) for e in pool.values()),
+                "new": sum(not e["class_key"] for e in pool.values()),
+                "strays dropped": len(strays),
+            }
+        )
         if strays:
-            print(f"{code} strays dropped ({len(strays)}): {', '.join(strays[:12])}{' ...' if len(strays) > 12 else ''}")
+            print(
+                f"{code} strays dropped ({len(strays)}): {', '.join(strays[:12])}{' ...' if len(strays) > 12 else ''}"
+            )
 
     # Tiers. A class is known by its class_key, a new species by its GBIF name
     def key(entry):
@@ -390,7 +444,9 @@ def main():
             neighbours = set().union(*(borders[other] for other in HOME_WITH[code])) - {code, *HOME_WITH[code]}
         neighbours = sorted(neighbours)
         home = {key(e) for e in pools[code]}
-        home |= {r.class_key for r in classes.itertuples() if r.class_key not in dropped and set(split(r.states)) & federal}
+        home |= {
+            r.class_key for r in classes.itertuples() if r.class_key not in dropped and set(split(r.states)) & federal
+        }
         for other in HOME_WITH.get(code, []):
             home |= {key(e) for e in pools[other] if fits(e, code)}
         nearby = {key(e) for other in neighbours for e in pools[other] if fits(e, code)} - home
@@ -401,19 +457,23 @@ def main():
     new = {e["name"]: e["kind"] for pool in pools.values() for e in pool if not e["class_key"]}
     our_genera = {sci_name[k].split()[0] for k in classes.class_key if k not in dropped}
     # Shellfish aren't in FishBase at all, so only fish can be flagged this way
-    review = sorted(s for s, kind in new.items() if kind == "fish" and s.split()[0] in our_genera
-                    and not lookup(in_fishbase, s))
+    review = sorted(
+        s for s, kind in new.items() if kind == "fish" and s.split()[0] in our_genera and not lookup(in_fishbase, s)
+    )
     print(f"\n{len(new)} new species across all states, plus {len(classes) - len(dropped)} classes of ours")
-    print(f"New fish in one of our genera with no FishBase entry ({len(review)}); a rename belongs in "
-          f"{os.path.basename(SYNONYMS_CSV)}:\n  " + ", ".join(review))
+    print(
+        f"New fish in one of our genera with no FishBase entry ({len(review)}); a rename belongs in "
+        f"{os.path.basename(SYNONYMS_CSV)}:\n  " + ", ".join(review)
+    )
 
     with open(POOLS_JSON, "w", encoding="utf-8") as f:
         json.dump({"out_of_scope": sorted(dropped), "pools": pools, "tiers": tiers}, f, indent=1)
     print(f"\nWrote {POOLS_JSON}")
 
     first = rows[rows.species != ""].groupby("species")[["genus", "family", "order"]].first()
-    lineage = {s: {"genus": g, "family": f or family_of_genus.get(g, ""), "order": o}
-               for s, g, f, o in first.itertuples()}
+    lineage = {
+        s: {"genus": g, "family": f or family_of_genus.get(g, ""), "order": o} for s, g, f, o in first.itertuples()
+    }
     new_entries = {}
     for pool in pools.values():
         for e in pool:
@@ -422,15 +482,21 @@ def main():
     table, folded = class_table(rag, groups, dropped, new_entries, tiers, regions, lineage, common_names)
     table.to_csv(CLASSES_CSV, index=False)
     gbif = table[table.source == "gbif"]
-    print(f"Wrote {CLASSES_CSV}: {len(table)} classes ({(table.source == 'rag').sum()} from the RAG, "
-          f"{len(gbif)} from GBIF, non_fish)")
+    print(
+        f"Wrote {CLASSES_CSV}: {len(table)} classes ({(table.source == 'rag').sum()} from the RAG, "
+        f"{len(gbif)} from GBIF, non_fish)"
+    )
     print(f"  group classes folded into their new species: {', '.join(sorted(folded)) or 'none'}")
-    print(f"  new species with a FishBase common name: {(gbif.common_name != '').sum()}; "
-          f"with RAG keys (in a regulated group): {(gbif.rag_keys != '').sum()}")
+    print(
+        f"  new species with a FishBase common name: {(gbif.common_name != '').sum()}; "
+        f"with RAG keys (in a regulated group): {(gbif.rag_keys != '').sum()}"
+    )
     no_home = table[(table.home_states == "") & (table.class_key != "non_fish")]
     if not no_home.empty:
-        print(f"  classes home nowhere ({len(no_home)}, always nearby or elsewhere): "
-              f"{', '.join(no_home.class_key[:30])}{' ...' if len(no_home) > 30 else ''}")
+        print(
+            f"  classes home nowhere ({len(no_home)}, always nearby or elsewhere): "
+            f"{', '.join(no_home.class_key[:30])}{' ...' if len(no_home) > 30 else ''}"
+        )
 
 
 if __name__ == "__main__":

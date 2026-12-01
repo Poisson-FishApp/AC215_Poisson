@@ -21,6 +21,7 @@ On Cloud Run the services are private, so every forwarded request carries an ID 
 
 Every request is logged as one structured entry for Cloud Logging (monitoring.py).
 """
+
 import os
 import time
 from typing import Annotated, Any, Literal
@@ -36,9 +37,7 @@ from api.service_auth import auth_headers
 monitoring.configure()
 
 # Browser origins allowed to call the API (the frontend's address), comma-separated
-ALLOWED_ORIGINS = os.environ.get(
-    "ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080"
-).split(",")
+ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080").split(",")
 
 # Which fish identifier /predict uses: "zero-shot" (src/zero-shot-deploy: BioCLIP 2, ~1,970 species,
 # weighed by the location) or "cnn" (src/cnn-deploy: the trained CNN, 26 classes), set in the root
@@ -69,7 +68,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID"],   # monitoring.py's ID for the request, readable by the app
+    expose_headers=["X-Request-ID"],  # monitoring.py's ID for the request, readable by the app
 )
 # Added last, so it's the outermost: it logs every response, CORS errors included
 app.middleware("http")(monitoring.log_requests)
@@ -87,24 +86,25 @@ class Guess(BaseModel):
 class Prediction(BaseModel):
     """species and confidence come from either classifier; the rest only from zero-shot-deploy
     (left out of the response for the CNN)."""
-    species: str                          # a class key, e.g. "dolphin" (zero-shot) or "mahi_mahi" (CNN)
+
+    species: str  # a class key, e.g. "dolphin" (zero-shot) or "mahi_mahi" (CNN)
     confidence: float
-    common_name: str | None = None        # "dolphin" is mahi-mahi's regulation name; see scientific_name
+    common_name: str | None = None  # "dolphin" is mahi-mahi's regulation name; see scientific_name
     scientific_name: str | None = None
     # False below the confidence cutoff (0.7) or for non_fish: don't name the species, show top_k
     confirmed: bool | None = None
-    rag_keys: list[str] | None = None     # what llm-rag searches for ("scup", "porgies"); [] if no rules
-    tier: str | None = None               # home / nearby / elsewhere in the given jurisdiction
+    rag_keys: list[str] | None = None  # what llm-rag searches for ("scup", "porgies"); [] if no rules
+    tier: str | None = None  # home / nearby / elsewhere in the given jurisdiction
     top_k: list[Guess] | None = None
     model: str | None = None
 
 
 class Detection(BaseModel):
-    enabled: bool                   # detector-service running with DETECTOR_ENABLED (not false)
+    enabled: bool  # detector-service running with DETECTOR_ENABLED (not false)
     found: bool
-    width: int                      # original image size the box coordinates refer to
+    width: int  # original image size the box coordinates refer to
     height: int
-    box: list[int] | None = None    # [x1, y1, x2, y2], margin-expanded, in image pixels
+    box: list[int] | None = None  # [x1, y1, x2, y2], margin-expanded, in image pixels
     confidence: float | None = None
 
 
@@ -117,23 +117,24 @@ class Location(BaseModel):
     """Where and when the fish was caught: the fields of location-service's LocationContext the
     regulations depend on: rag-service searches that state's (or the federal) rules and tells the
     LLM the catch date, for seasons."""
-    jurisdiction: str = Field(max_length=100)    # a state, "Federal - <region>", or "none"
+
+    jurisdiction: str = Field(max_length=100)  # a state, "Federal - <region>", or "none"
     kind: Literal["state", "federal", "none"]
     nearest_state: str | None = Field(None, max_length=100)  # federal waters: the state the angler lands in
-    catch_date: str | None = Field(None, max_length=10)      # YYYY-MM-DD
+    catch_date: str | None = Field(None, max_length=10)  # YYYY-MM-DD
 
 
 class ChatRequest(BaseModel):
     """The size limits (api/limits.py) refuse anything bigger than a real chat, with a 422."""
+
     # None: first answer after a photo (no question typed)
     message: str | None = Field(None, max_length=limits.MAX_QUESTION_CHARS)
     # species identified from the photo, if any (its display name)
     species: str | None = Field(None, max_length=limits.MAX_SPECIES_CHARS)
     history: list[ChatTurn] = Field([], max_length=limits.MAX_HISTORY_TURNS)
-    location: Location | None = None   # confirmed location of the catch, if any
+    location: Location | None = None  # confirmed location of the catch, if any
     # the species' keys for llm-rag (from /predict), if any
-    rag_keys: list[Annotated[str, Field(max_length=limits.MAX_KEY_CHARS)]] = Field(
-        [], max_length=limits.MAX_RAG_KEYS)
+    rag_keys: list[Annotated[str, Field(max_length=limits.MAX_KEY_CHARS)]] = Field([], max_length=limits.MAX_RAG_KEYS)
 
 
 class Source(BaseModel):
@@ -144,7 +145,7 @@ class Source(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    answer: str                  # cites sources as [1], [2], ... in the order of `sources`
+    answer: str  # cites sources as [1], [2], ... in the order of `sources`
     sources: list[Source] = []
 
 
@@ -165,11 +166,12 @@ async def _forward_photo(service, url, file, params=None, timeout=PREDICT_TIMEOU
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.post(url, params=params, headers=auth_headers(url),
-                                         files={"file": (file.filename, image, file.content_type)})
+            response = await client.post(
+                url, params=params, headers=auth_headers(url), files={"file": (file.filename, image, file.content_type)}
+            )
     except httpx.HTTPError:
         monitoring.call(service, None, started)
-        raise HTTPException(status_code=503, detail="The fish identifier is not available right now")
+        raise HTTPException(status_code=503, detail="The fish identifier is not available right now") from None
     monitoring.call(service, response.status_code, started)
     if response.status_code == 400:
         # The image couldn't be decoded, or zero-shot-deploy doesn't know the jurisdiction
@@ -195,9 +197,13 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
     result = await _forward_photo(service, url, file, params=params)
     # What the model answered, to follow its confidence and how often it can't confirm a species,
     # and which model answered (zero-shot-deploy's release and BioCLIP 2 version), to compare releases
-    monitoring.note(species=result.get("species"), confidence=result.get("confidence"),
-                    confirmed=result.get("confirmed"), tier=result.get("tier"),
-                    model=result.get("model") or CLASSIFIER)
+    monitoring.note(
+        species=result.get("species"),
+        confidence=result.get("confidence"),
+        confirmed=result.get("confirmed"),
+        tier=result.get("tier"),
+        model=result.get("model") or CLASSIFIER,
+    )
 
     # The response model keeps the fields above (the CNN's top_k entries have no names; dropped)
     if CLASSIFIER == "cnn":
@@ -228,9 +234,12 @@ async def chat(request: ChatRequest, http_request: Request):
     if request.message is None and not request.species:
         raise HTTPException(status_code=400, detail="Send a message or a species")
     # The question's length, never its text
-    monitoring.note(question_chars=len(request.message) if request.message else 0, species=request.species,
-                    jurisdiction=request.location.jurisdiction if request.location else None,
-                    history_turns=len(request.history))
+    monitoring.note(
+        question_chars=len(request.message) if request.message else 0,
+        species=request.species,
+        jurisdiction=request.location.jurisdiction if request.location else None,
+        history_turns=len(request.history),
+    )
     limits.check_chat_rate(http_request)
     payload = {
         "question": request.message,
@@ -242,11 +251,10 @@ async def chat(request: ChatRequest, http_request: Request):
     started = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=RAG_TIMEOUT) as client:
-            response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload,
-                                         headers=auth_headers(RAG_SERVICE_URL))
+            response = await client.post(f"{RAG_SERVICE_URL}/chat", json=payload, headers=auth_headers(RAG_SERVICE_URL))
     except httpx.HTTPError:
         monitoring.call("rag-service", None, started)
-        raise HTTPException(status_code=503, detail="The regulations assistant is not available right now")
+        raise HTTPException(status_code=503, detail="The regulations assistant is not available right now") from None
     monitoring.call("rag-service", response.status_code, started)
     if response.status_code in (400, 422):
         raise HTTPException(status_code=400, detail=response.json().get("detail", "Bad request"))
@@ -271,7 +279,7 @@ async def location_service(method: str, path: str, **kwargs) -> Any:
                 response = await client.post(f"{LOCATION_SERVICE_URL}{path}", headers=headers, **kwargs)
     except httpx.HTTPError:
         monitoring.call("location-service", None, started)
-        raise HTTPException(status_code=503, detail="The location service is not available right now")
+        raise HTTPException(status_code=503, detail="The location service is not available right now") from None
     monitoring.call("location-service", response.status_code, started)
     if response.status_code in (400, 422):
         # A bad request (unknown jurisdiction, impossible coordinates, unreadable photo): pass it on
@@ -290,8 +298,9 @@ async def locate_photo(file: UploadFile = File(...), client_date: str | None = F
     if not image:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
     data = {"client_date": client_date} if client_date else {}
-    return await location_service("POST", "/locate/photo",
-                                  files={"file": (file.filename, image, file.content_type)}, data=data)
+    return await location_service(
+        "POST", "/locate/photo", files={"file": (file.filename, image, file.content_type)}, data=data
+    )
 
 
 @app.post("/locate")
@@ -304,4 +313,3 @@ async def locate(request: dict[str, Any] = Body(...)):
 @app.get("/jurisdictions")
 async def jurisdictions():
     return await location_service("GET", "/jurisdictions")
-

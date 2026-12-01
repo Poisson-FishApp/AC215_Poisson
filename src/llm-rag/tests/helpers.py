@@ -1,4 +1,5 @@
 """Builders shared by the tests: fake HTTP responses, PDFs, web pages and Gemini responses."""
+
 import random
 
 import pymupdf
@@ -32,9 +33,11 @@ def article_page(heading, sentence, repeat=20):
     return f"<html><body><article><h1>{heading}</h1>{paragraphs}</article></body></html>".encode()
 
 
-WORDS = ("trout bass walleye salmon limit daily possession inches minimum season open closed lake river "
-         "stream tributary hook bait artificial lure gear net license angler county region special water "
-         "catch release harvest creel length slot spawning hatchery shoreline boat ice winter").split()
+WORDS = (
+    "trout bass walleye salmon limit daily possession inches minimum season open closed lake river "
+    "stream tributary hook bait artificial lure gear net license angler county region special water "
+    "catch release harvest creel length slot spawning hatchery shoreline boat ice winter"
+).split()
 
 
 def regulation_text(seed, words=400):
@@ -45,7 +48,9 @@ def regulation_text(seed, words=400):
 
 def regulation_page(seed, heading="Fishing Regulations", edit=""):
     """An HTML page of regulation_text; edit appends text, for a lightly changed later edition."""
-    return f"<html><body><article><h1>{heading}</h1><p>{regulation_text(seed)}{edit}</p></article></body></html>".encode()
+    return (
+        f"<html><body><article><h1>{heading}</h1><p>{regulation_text(seed)}{edit}</p></article></body></html>".encode()
+    )
 
 
 def function_call_turn(*calls):
@@ -55,13 +60,19 @@ def function_call_turn(*calls):
 
 
 def text_turn(text):
-    return types.GenerateContentResponse(candidates=[types.Candidate(
-        content=types.Content(role="model", parts=[types.Part.from_text(text=text)]))])
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=[types.Part.from_text(text=text)]))]
+    )
 
 
 def search_response(*results):
     """A Google Search grounded response: each result is (title, uri)."""
     chunks = [types.GroundingChunk(web=types.GroundingChunkWeb(title=title, uri=uri)) for title, uri in results]
-    return types.GenerateContentResponse(candidates=[types.Candidate(
-        content=types.Content(role="model", parts=[types.Part.from_text(text="Found pages.")]),
-        grounding_metadata=types.GroundingMetadata(grounding_chunks=chunks))])
+    return types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(role="model", parts=[types.Part.from_text(text="Found pages.")]),
+                grounding_metadata=types.GroundingMetadata(grounding_chunks=chunks),
+            )
+        ]
+    )

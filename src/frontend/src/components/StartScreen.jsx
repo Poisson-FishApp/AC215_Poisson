@@ -38,17 +38,17 @@ export default function StartScreen({ onPhoto, onChat }) {
                     reasonable efforts to provide accurate and up-to-date information, we make no representations
                     or warranties regarding the accuracy, completeness, reliability, validity, or timeliness of any
                     information provided. Laws, regulations, and legal interpretations may change without notice.
-                    Information may be incomplete, outdated, or contain errors. Users should independently verify all 
-                    legal information through official government sources or other authoritative legal resources 
-                    before relying on it. The information provided through this application should not be used as 
-                    a substitute for consultation with a qualified attorney or other appropriate legal professional. 
-                    Users should not take, refrain from taking, or make decisions about any legal action solely in 
-                    reliance on information provided by this application. To the fullest extent permitted by applicable 
-                    law, the developers, owners, operators, and affiliates of this App disclaim liability for any loss, 
-                    injury, damage, or adverse consequence arising from or related to the use of, reliance upon, or 
-                    inability to use information provided through this App, including consequences resulting from 
-                    inaccurate, incomplete, or outdated information. Use of this App does not establish an attorney-client 
-                    relationship or any other professional relationship between the user and the developers, owners, 
+                    Information may be incomplete, outdated, or contain errors. Users should independently verify all
+                    legal information through official government sources or other authoritative legal resources
+                    before relying on it. The information provided through this application should not be used as
+                    a substitute for consultation with a qualified attorney or other appropriate legal professional.
+                    Users should not take, refrain from taking, or make decisions about any legal action solely in
+                    reliance on information provided by this application. To the fullest extent permitted by applicable
+                    law, the developers, owners, operators, and affiliates of this App disclaim liability for any loss,
+                    injury, damage, or adverse consequence arising from or related to the use of, reliance upon, or
+                    inability to use information provided through this App, including consequences resulting from
+                    inaccurate, incomplete, or outdated information. Use of this App does not establish an attorney-client
+                    relationship or any other professional relationship between the user and the developers, owners,
                     or operators of the App.
                 </p>
             </div>

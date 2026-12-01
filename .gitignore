@@ -64,3 +64,12 @@ __pycache__
 # Line-ending rules are local-only (.git/info/attributes)
 .gitattributes
 /weights/
+
+# Test, coverage and lint output (local runs and CI)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+test-results/
+.pytest_cache/
+.ruff_cache/

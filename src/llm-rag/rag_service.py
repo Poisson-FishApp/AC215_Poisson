@@ -21,19 +21,25 @@ species/ (`dvc pull species` or --resolve-species puts them there). Questions re
 (species_tags.read_species_csv), never from the bucket. Without them, questions still work, but
 chunks tagged with the species can't be preferred.
 """
+
 import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-
 import chat
 import rag_index
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
 from rag_config import (
-    CHROMADB_PATH, RAG_INDEX, MAX_QUESTION_CHARS, MAX_SPECIES_CHARS, MAX_RAG_KEYS, MAX_KEY_CHARS,
-    MAX_HISTORY_TURNS, MAX_TURN_CHARS,
+    CHROMADB_PATH,
+    MAX_HISTORY_TURNS,
+    MAX_KEY_CHARS,
+    MAX_QUESTION_CHARS,
+    MAX_RAG_KEYS,
+    MAX_SPECIES_CHARS,
+    MAX_TURN_CHARS,
+    RAG_INDEX,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -50,11 +56,13 @@ def download_species_files():
         log.info("Using the species lists in %s/", chat.SPECIES_FOLDER)
         return
     if not GCS_BUCKET_NAME:
-        log.warning("No species lists in %s/ and GCS_BUCKET_NAME is not set; species tags won't be used",
-                    chat.SPECIES_FOLDER)
+        log.warning(
+            "No species lists in %s/ and GCS_BUCKET_NAME is not set; species tags won't be used", chat.SPECIES_FOLDER
+        )
         return
     try:
         from google.cloud import storage
+
         bucket = storage.Client(project=chat.GCP_PROJECT).bucket(GCS_BUCKET_NAME)
         os.makedirs(chat.SPECIES_FOLDER, exist_ok=True)
         for path in missing:
@@ -79,11 +87,17 @@ def prepare_index():
         rag_index.check(metadata)
     else:
         from google.cloud import storage
+
         bucket = storage.Client(project=chat.GCP_PROJECT).bucket(GCS_BUCKET_NAME)
         metadata = rag_index.fetch(bucket, RAG_INDEX, CHROMADB_PATH)
-    log.info("Using embedded index %s in %s: %s chunks, built %s from docs %s",
-             metadata["name"], CHROMADB_PATH, metadata["chunks"], metadata["created"],
-             metadata.get("docs_version") or "?")
+    log.info(
+        "Using embedded index %s in %s: %s chunks, built %s from docs %s",
+        metadata["name"],
+        CHROMADB_PATH,
+        metadata["chunks"],
+        metadata["created"],
+        metadata.get("docs_version") or "?",
+    )
     return metadata
 
 
@@ -109,14 +123,15 @@ class ChatTurn(BaseModel):
 
 
 class Location(BaseModel):
-    jurisdiction: str = Field(max_length=100)                # a state, "Federal - <region>", or "none"
+    jurisdiction: str = Field(max_length=100)  # a state, "Federal - <region>", or "none"
     kind: Literal["state", "federal", "none"]
     nearest_state: str | None = Field(None, max_length=100)  # federal waters: the state the angler lands in
-    catch_date: str | None = Field(None, max_length=10)      # YYYY-MM-DD
+    catch_date: str | None = Field(None, max_length=10)  # YYYY-MM-DD
 
 
 class ChatRequest(BaseModel):
     """Requests bigger than a real chat are refused (422) before any Gemini call (rag_config.py)."""
+
     # None: the first answer after a photo (then species or rag_keys is needed)
     question: str | None = Field(None, max_length=MAX_QUESTION_CHARS)
     species: str | None = Field(None, max_length=MAX_SPECIES_CHARS)  # the identified fish's display name
@@ -134,7 +149,7 @@ class Source(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    answer: str                   # cites sources as [1], [2], ... in the order of `sources`
+    answer: str  # cites sources as [1], [2], ... in the order of `sources`
     sources: list[Source] = []
 
 
@@ -157,21 +172,35 @@ def chat_endpoint(request: ChatRequest):
         db = collection()
     except Exception as error:
         log.error("ChromaDB not reachable: %s", error)
-        raise HTTPException(status_code=503, detail="The regulation documents are not available right now")
+        raise HTTPException(status_code=503, detail="The regulation documents are not available right now") from error
 
     try:
         result = chat.answer(
-            question=request.question, species=request.species, rag_keys=request.rag_keys,
+            question=request.question,
+            species=request.species,
+            rag_keys=request.rag_keys,
             location=request.location.model_dump() if request.location else None,
-            history=[turn.model_dump() for turn in request.history], collection=db,
+            history=[turn.model_dump() for turn in request.history],
+            collection=db,
         )
     except Exception:
         log.exception("Answering failed")
-        raise HTTPException(status_code=502, detail="Could not answer from the regulation documents")
+        raise HTTPException(status_code=502, detail="Could not answer from the regulation documents") from None
 
-    log.info("chat: states=%s species=%s retrieved=%d cited=%d",
-             result["states"], list(result["species"]), len(result["retrieved"]), len(result["sources"]))
-    sources = [Source(state=s.get("state", ""), title=s.get("title") or s.get("doc", ""),
-                      section=s.get("section", ""), link=s.get("link", ""))
-               for s in result["sources"]]
+    log.info(
+        "chat: states=%s species=%s retrieved=%d cited=%d",
+        result["states"],
+        list(result["species"]),
+        len(result["retrieved"]),
+        len(result["sources"]),
+    )
+    sources = [
+        Source(
+            state=s.get("state", ""),
+            title=s.get("title") or s.get("doc", ""),
+            section=s.get("section", ""),
+            link=s.get("link", ""),
+        )
+        for s in result["sources"]
+    ]
     return ChatResponse(answer=result["answer"], sources=sources)

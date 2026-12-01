@@ -49,4 +49,3 @@ COPY --chown=app:app . ./
 
 # Entry point
 ENTRYPOINT ["/bin/bash","docker-entrypoint.sh"]
-

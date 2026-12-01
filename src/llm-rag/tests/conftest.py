@@ -1,7 +1,6 @@
 import os
 
 import pytest
-
 from helpers import make_response
 from regs_data_input import discover_tools
 

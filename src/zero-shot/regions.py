@@ -37,8 +37,10 @@ def split(value):
 def load_regions(path=REGIONS_CSV):
     """state -> {"home": [the state and its federal lists], "nearby": [nearby states]}"""
     regions = pd.read_csv(path, dtype=str, keep_default_na=False)
-    return {row["state"]: {"home": [row["state"]] + split(row["federal"]), "nearby": split(row["nearby"])}
-            for row in regions.to_dict("records")}
+    return {
+        row["state"]: {"home": [row["state"]] + split(row["federal"]), "nearby": split(row["nearby"])}
+        for row in regions.to_dict("records")
+    }
 
 
 def states(classes):
@@ -51,8 +53,10 @@ def tiers(classes, state):
     an angler in state, or None if no class is home there."""
     if state not in states(classes):
         return None
-    return ["home" if state in split(home) else "nearby" if state in split(nearby) else "elsewhere"
-            for home, nearby in zip(classes["home_states"], classes["nearby_states"])]
+    return [
+        "home" if state in split(home) else "nearby" if state in split(nearby) else "elsewhere"
+        for home, nearby in zip(classes["home_states"], classes["nearby_states"])
+    ]
 
 
 def log_weights(class_tiers, weights=WEIGHTS):

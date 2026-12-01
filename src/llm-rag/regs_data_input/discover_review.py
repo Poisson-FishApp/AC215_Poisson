@@ -16,6 +16,7 @@ to candidates.csv, one row per change:
 Review candidates.csv, set approve to "yes" on each change to make (valid, confident
 changes come pre-approved, missing and dead rows never do), then run apply().
 """
+
 import datetime
 import hashlib
 import re
@@ -31,7 +32,13 @@ from pydantic import BaseModel, Field
 try:
     from regs_data_input.discover_agent import generate_with_retry
     from regs_data_input.discover_tools import (
-        YEAR_RE, BlockedByBotProtection, extract_html, fetch, is_pdf_response, load_agencies)
+        YEAR_RE,
+        BlockedByBotProtection,
+        extract_html,
+        fetch,
+        is_pdf_response,
+        load_agencies,
+    )
 except ImportError:
     from discover_agent import generate_with_retry
     from discover_tools import YEAR_RE, BlockedByBotProtection, extract_html, fetch, is_pdf_response, load_agencies
@@ -40,8 +47,11 @@ REGIONAL_CSV = Path(__file__).parent / "regional_regulations.csv"
 CANDIDATES_CSV = Path(__file__).parent / "candidates.csv"
 METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 REGIONAL_COLUMNS = ["state", "title", "link"] + METADATA_COLUMNS
-CANDIDATE_COLUMNS = ["state", "change", "approve", "match", "title", "link", "replaces"] + METADATA_COLUMNS + [
-    "validation", "confidence", "judge_reason", "rationale", "characters", "content_hash"]
+CANDIDATE_COLUMNS = (
+    ["state", "change", "approve", "match", "title", "link", "replaces"]
+    + METADATA_COLUMNS
+    + ["validation", "confidence", "judge_reason", "rationale", "characters", "content_hash"]
+)
 MIN_CHARACTERS = 500
 AUTO_APPROVE_CONFIDENCE = 0.8
 JUDGE_PREVIEW_CHARS = 6000
@@ -95,7 +105,7 @@ def content_hash(text):
 
 def shingles(text):
     words = text.lower().split()
-    return {hash(" ".join(words[i:i + SHINGLE_WORDS])) for i in range(len(words) - SHINGLE_WORDS + 1)}
+    return {hash(" ".join(words[i : i + SHINGLE_WORDS])) for i in range(len(words) - SHINGLE_WORDS + 1)}
 
 
 def similarity(a, b):
@@ -119,11 +129,20 @@ def validate(url, allowed_domains, today):
 
 def judge(client, model, state, submission, text, today):
     """(confidence, reason) from Gemini; confidence is 0 unless all three checks pass."""
-    prompt = JUDGE_PROMPT.format(state=state, today=today.isoformat(), title=submission["title"],
-                                 url=submission["url"], text=text[:JUDGE_PREVIEW_CHARS])
+    prompt = JUDGE_PROMPT.format(
+        state=state,
+        today=today.isoformat(),
+        title=submission["title"],
+        url=submission["url"],
+        text=text[:JUDGE_PREVIEW_CHARS],
+    )
     try:
-        response = generate_with_retry(client, model, prompt, types.GenerateContentConfig(
-            temperature=0, response_mime_type="application/json", response_schema=Verdict))
+        response = generate_with_retry(
+            client,
+            model,
+            prompt,
+            types.GenerateContentConfig(temperature=0, response_mime_type="application/json", response_schema=Verdict),
+        )
         verdict = response.parsed
     except Exception as e:
         return 0.0, f"judge failed: {type(e).__name__}: {e}"
@@ -184,12 +203,21 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
             status = "duplicate of another submission"
         hashes.add(digest)
         confidence, reason = judge(client, model, state, submission, text, today) if status == "ok" else (0.0, "")
-        candidates.append({
-            "state": state, "title": submission["title"], "link": submission["url"], "replaces": "",
-            **{column: submission.get(column, "") for column in METADATA_COLUMNS},
-            "validation": status, "confidence": confidence, "judge_reason": reason,
-            "rationale": submission.get("rationale", ""), "characters": len(text), "content_hash": digest,
-        })
+        candidates.append(
+            {
+                "state": state,
+                "title": submission["title"],
+                "link": submission["url"],
+                "replaces": "",
+                **{column: submission.get(column, "") for column in METADATA_COLUMNS},
+                "validation": status,
+                "confidence": confidence,
+                "judge_reason": reason,
+                "rationale": submission.get("rationale", ""),
+                "characters": len(text),
+                "content_hash": digest,
+            }
+        )
 
     # Download the curated documents too, to match moved documents by their text and find dead links
     curated_hashes, curated_shingles, curated_status = [], [], []
@@ -225,8 +253,15 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
         match_pass(*matcher)
 
     # Successive editions share most of their wording; pair the most similar documents first
-    pairs = sorted(((similarity(candidate_shingles[ci], curated_shingles[ri]), ci, ri)
-                    for ci in range(len(candidates)) if ci not in matches for ri in free), reverse=True)
+    pairs = sorted(
+        (
+            (similarity(candidate_shingles[ci], curated_shingles[ri]), ci, ri)
+            for ci in range(len(candidates))
+            if ci not in matches
+            for ri in free
+        ),
+        reverse=True,
+    )
     for score, ci, ri in pairs:
         if score < SIMILAR_TEXT_THRESHOLD:
             break
@@ -247,25 +282,52 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
         row = curated[ri]
         if change == "unchanged":
             # Keep the curated title and link; only the metadata is new
-            rows.append({**candidate, "change": change, "match": match, "title": row["title"], "link": row["link"],
-                         "approve": "yes" if valid else ""})
+            rows.append(
+                {
+                    **candidate,
+                    "change": change,
+                    "match": match,
+                    "title": row["title"],
+                    "link": row["link"],
+                    "approve": "yes" if valid else "",
+                }
+            )
         else:
             title = row["title"] if change == "moved" else candidate["title"]
             # A title match is a guess, so it is never pre-approved
             approve = "yes" if confident and match != "title" else ""
-            rows.append({**candidate, "change": change, "match": match, "title": title,
-                         "replaces": row["link"], "approve": approve})
+            rows.append(
+                {
+                    **candidate,
+                    "change": change,
+                    "match": match,
+                    "title": title,
+                    "replaces": row["link"],
+                    "approve": approve,
+                }
+            )
 
     for ri in free:
         row = curated[ri]
         status = curated_status[ri]
-        rows.append({
-            "state": state, "change": "dead" if status.startswith("dead") else "missing", "approve": "",
-            "match": "", "title": row["title"], "link": row["link"], "replaces": "",
-            **{column: row[column] for column in METADATA_COLUMNS},
-            "validation": status, "confidence": "", "judge_reason": "", "rationale": "",
-            "characters": "", "content_hash": curated_hashes[ri],
-        })
+        rows.append(
+            {
+                "state": state,
+                "change": "dead" if status.startswith("dead") else "missing",
+                "approve": "",
+                "match": "",
+                "title": row["title"],
+                "link": row["link"],
+                "replaces": "",
+                **{column: row[column] for column in METADATA_COLUMNS},
+                "validation": status,
+                "confidence": "",
+                "judge_reason": "",
+                "rationale": "",
+                "characters": "",
+                "content_hash": curated_hashes[ri],
+            }
+        )
     return rows
 
 
@@ -287,13 +349,16 @@ def print_summary(rows):
     for row in rows:
         by_state.setdefault(row["state"], []).append(row["change"])
     for state, changes in by_state.items():
-        count = {change: changes.count(change) for change in
-                 ("unchanged", "moved", "replaced", "new", "missing", "dead")}
+        count = {
+            change: changes.count(change) for change in ("unchanged", "moved", "replaced", "new", "missing", "dead")
+        }
         curated = count["unchanged"] + count["moved"] + count["replaced"] + count["missing"] + count["dead"]
         found = count["unchanged"] + count["moved"] + count["replaced"]
-        print(f"{state}: found {found} of {curated} curated documents "
-              f"({count['unchanged']} unchanged, {count['moved']} moved, {count['replaced']} replaced); "
-              f"{count['new']} new, {count['missing']} missing, {count['dead']} dead")
+        print(
+            f"{state}: found {found} of {curated} curated documents "
+            f"({count['unchanged']} unchanged, {count['moved']} moved, {count['replaced']} replaced); "
+            f"{count['new']} new, {count['missing']} missing, {count['dead']} dead"
+        )
 
 
 def apply(candidates_csv=None, regional_csv=None):
@@ -315,8 +380,7 @@ def apply(candidates_csv=None, regional_csv=None):
                 regional = pd.concat([regional, pd.DataFrame([new_row])], ignore_index=True)
         elif change in ("moved", "replaced"):
             target = regional["link"] == row["replaces"]
-            regional.loc[target, ["title", "link"] + METADATA_COLUMNS] = [
-                row["title"], row["link"], *metadata.values()]
+            regional.loc[target, ["title", "link"] + METADATA_COLUMNS] = [row["title"], row["link"], *metadata.values()]
         elif change == "unchanged":
             regional.loc[regional["link"] == row["link"], METADATA_COLUMNS] = list(metadata.values())
         elif change in ("missing", "dead"):
@@ -328,6 +392,8 @@ def apply(candidates_csv=None, regional_csv=None):
 
     regional[REGIONAL_COLUMNS].to_csv(regional_csv, index=False, encoding="utf-8-sig", lineterminator="\n")
     candidates[~approved].to_csv(candidates_csv, index=False, encoding="utf-8-sig", lineterminator="\n")
-    print(f"Applied {sum(applied.values())} changes to {regional_csv.name}: "
-          + (", ".join(f"{n} {change}" for change, n in applied.items()) or "none"))
+    print(
+        f"Applied {sum(applied.values())} changes to {regional_csv.name}: "
+        + (", ".join(f"{n} {change}" for change, n in applied.items()) or "none")
+    )
     return applied

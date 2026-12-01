@@ -6,6 +6,7 @@ Shared by cli.py (`--query`, `--chat`) and rag_service.py (the `/chat` server ap
 
 Tunable settings (models, number of chunks, prompt) are in rag_config.py.
 """
+
 import math
 import os
 import re
@@ -13,15 +14,25 @@ from functools import lru_cache
 
 import chromadb
 import pandas as pd
+import species_tags
 from google import genai
 from google.genai import types
-
-import species_tags
 from rag_config import (
-    GCP_LOCATION, EMBEDDING_MODEL, EMBEDDING_DIMENSION, QUERY_TASK_TYPE,
-    CHROMADB_HOST, CHROMADB_PORT, CHROMADB_PATH, COLLECTION_NAME,
-    CHAT_N_RESULTS, SPECIES_FRACTION, HISTORY_TURNS, HISTORY_TURN_CHARS,
-    GENERATIVE_MODEL, TEMPERATURE, SYSTEM_INSTRUCTION,
+    CHAT_N_RESULTS,
+    CHROMADB_HOST,
+    CHROMADB_PATH,
+    CHROMADB_PORT,
+    COLLECTION_NAME,
+    EMBEDDING_DIMENSION,
+    EMBEDDING_MODEL,
+    GCP_LOCATION,
+    GENERATIVE_MODEL,
+    HISTORY_TURN_CHARS,
+    HISTORY_TURNS,
+    QUERY_TASK_TYPE,
+    SPECIES_FRACTION,
+    SYSTEM_INSTRUCTION,
+    TEMPERATURE,
 )
 
 GCP_PROJECT = os.environ["GCP_PROJECT"]
@@ -33,23 +44,72 @@ SPECIES_CSV = os.path.join(SPECIES_FOLDER, "species.csv")
 SPECIES_NAMES_CSV = os.path.join(SPECIES_FOLDER, "species_names.csv")
 
 US_STATES = [
-    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware",
-    "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky",
-    "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi",
-    "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico",
-    "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania",
-    "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
-    "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming",
-    "Puerto Rico", "U.S. Virgin Islands", "Guam", "American Samoa", "Northern Mariana Islands",
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington",
+    "West Virginia",
+    "Wisconsin",
+    "Wyoming",
+    "Puerto Rico",
+    "U.S. Virgin Islands",
+    "Guam",
+    "American Samoa",
+    "Northern Mariana Islands",
 ]
 STATE_RE = re.compile(
-    r"\b(" + "|".join(re.escape(st) for st in sorted(US_STATES, key=len, reverse=True)) + r")\b",
-    re.IGNORECASE)
+    r"\b(" + "|".join(re.escape(st) for st in sorted(US_STATES, key=len, reverse=True)) + r")\b", re.IGNORECASE
+)
 # Citations in an answer: [2], [1][4] or [1, 4]
 CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 
-OUTSIDE_US_ANSWER = ("This catch is outside US waters, so US federal and state fishing regulations don't apply. "
-                     "Check the rules of the country whose waters you're fishing in.")
+OUTSIDE_US_ANSWER = (
+    "This catch is outside US waters, so US federal and state fishing regulations don't apply. "
+    "Check the rules of the country whose waters you're fishing in."
+)
 NO_ANSWER = "Sorry, I couldn't produce an answer from the regulation documents. Please try rephrasing the question."
 
 llm_client = genai.Client(vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
@@ -72,6 +132,7 @@ def embedded_client(path):
 
     Telemetry is off: it would only send anonymous usage pings from inside Cloud Run."""
     from chromadb.config import Settings
+
     return chromadb.PersistentClient(path=path, settings=Settings(anonymized_telemetry=False))
 
 
@@ -109,9 +170,12 @@ def federal_states():
 
 def search(collection, embedding, n_results, where):
     results = collection.query(query_embeddings=[embedding], n_results=n_results, where=where)
-    return [{"id": id_, "text": doc, "distance": dist, **(meta or {})}
-            for id_, doc, meta, dist in zip(results["ids"][0], results["documents"][0],
-                                            results["metadatas"][0], results["distances"][0])]
+    return [
+        {"id": id_, "text": doc, "distance": dist, **(meta or {})}
+        for id_, doc, meta, dist in zip(
+            results["ids"][0], results["documents"][0], results["metadatas"][0], results["distances"][0]
+        )
+    ]
 
 
 def retrieve(collection, question, n_results, species=None, states=None):
@@ -132,8 +196,10 @@ def retrieve(collection, question, n_results, species=None, states=None):
         missing = [st for st in states if st not in available]
         if missing:
             searched = f"{', '.join(available)} and federal" if available else "federal"
-            note = (f"The documents contain no regulations for {', '.join(missing)}, "
-                    f"so only {searched} regulations were searched.")
+            note = (
+                f"The documents contain no regulations for {', '.join(missing)}, "
+                f"so only {searched} regulations were searched."
+            )
         where = {"state": {"$in": available + federal_states()}}
 
     if species is None:
@@ -149,7 +215,7 @@ def retrieve(collection, question, n_results, species=None, states=None):
         sources = search(collection, embedding, math.ceil(n_results * SPECIES_FRACTION), species_where)
     seen = {source["id"] for source in sources}
     others = [source for source in search(collection, embedding, n_results, where) if source["id"] not in seen]
-    sources += others[:n_results - len(sources)]
+    sources += others[: n_results - len(sources)]
     return sources, states, species, note
 
 
@@ -216,20 +282,23 @@ def cited_numbers(text, n_sources):
 
 def renumber_citations(text, mapping):
     """Rewrite citations with new numbers (mapping {old: new}); numbers not in mapping are dropped."""
+
     def replace(match):
         new = [str(mapping[int(n)]) for n in re.split(r"\s*,\s*", match.group(1)) if int(n) in mapping]
         return "".join(f"[{n}]" for n in new)
+
     return CITATION_RE.sub(replace, text)
 
 
-def build_prompt(question, sources, species=None, identified=False, place=None, catch_date=None,
-                 note="", history=()):
+def build_prompt(question, sources, species=None, identified=False, place=None, catch_date=None, note="", history=()):
     """The user prompt: recent conversation, the question, what's known about the catch, the excerpts."""
     prompt = ""
     recent = [turn for turn in history if turn.get("text")][-HISTORY_TURNS:] if HISTORY_TURNS else []
     if recent:
-        lines = [f"{'Angler' if turn['role'] == 'user' else 'Assistant'}: {turn['text'][:HISTORY_TURN_CHARS]}"
-                 for turn in recent]
+        lines = [
+            f"{'Angler' if turn['role'] == 'user' else 'Assistant'}: {turn['text'][:HISTORY_TURN_CHARS]}"
+            for turn in recent
+        ]
         prompt += "Conversation so far (for context; answer only the new question):\n" + "\n".join(lines) + "\n\n"
     prompt += f"Question: {question}\n\n"
     if identified and species:
@@ -240,14 +309,16 @@ def build_prompt(question, sources, species=None, identified=False, place=None, 
         prompt += f"Catch date: {catch_date} (use it to decide which seasons and dated rules apply)\n\n"
     if note:
         prompt += f"Note: {note}\n\n"
-    excerpts = "\n\n".join(f"{source_label(number, source)}\n{chunk_body(source)}"
-                           for number, source in enumerate(sources, 1))
+    excerpts = "\n\n".join(
+        f"{source_label(number, source)}\n{chunk_body(source)}" for number, source in enumerate(sources, 1)
+    )
     return prompt + f"Retrieved regulation excerpts:\n\n{excerpts}"
 
 
 def generate(prompt):
     response = llm_client.models.generate_content(
-        model=GENERATIVE_MODEL, contents=prompt,
+        model=GENERATIVE_MODEL,
+        contents=prompt,
         config=types.GenerateContentConfig(system_instruction=SYSTEM_INSTRUCTION, temperature=TEMPERATURE),
     )
     # Join the answer's text parts ourselves: response.text warns about the model's
@@ -256,8 +327,9 @@ def generate(prompt):
     return "".join(part.text for part in parts or [] if part.text and not part.thought).strip()
 
 
-def answer(question=None, species=None, rag_keys=None, location=None, history=(), collection=None,
-           n_results=CHAT_N_RESULTS):
+def answer(
+    question=None, species=None, rag_keys=None, location=None, history=(), collection=None, n_results=CHAT_N_RESULTS
+):
     """Answer a regulations question with the excerpts it cites.
 
     question: the angler's question; None for the first answer after a photo (then species is needed).
@@ -271,8 +343,7 @@ def answer(question=None, species=None, rag_keys=None, location=None, history=()
     """
     location = location or {}
     if location.get("kind") == "none":
-        return {"answer": OUTSIDE_US_ANSWER, "sources": [], "retrieved": [], "states": [], "species": {},
-                "note": ""}
+        return {"answer": OUTSIDE_US_ANSWER, "sources": [], "retrieved": [], "states": [], "species": {}, "note": ""}
 
     # The classifier's keys select tagged chunks; a name without keys (e.g. from the CNN) is
     # matched like a name in a question
@@ -290,8 +361,7 @@ def answer(question=None, species=None, rag_keys=None, location=None, history=()
         if not fish:
             raise ValueError("Send a question or a species")
         where = f" in {place}" if place else ""
-        question = (f"I caught a {fish}{where}. Can I keep it? What are the size limits, bag limits "
-                    f"and seasons for it?")
+        question = f"I caught a {fish}{where}. Can I keep it? What are the size limits, bag limits and seasons for it?"
 
     # States named in the question win over the catch location ("what about in Georgia?")
     states = detect_states(question) or location_states
@@ -299,11 +369,19 @@ def answer(question=None, species=None, rag_keys=None, location=None, history=()
     search_text = question if not fish or fish.lower() in question.lower() else f"{question} ({fish})"
 
     collection = collection or get_collection()
-    sources, states, species_map, note = retrieve(collection, search_text, n_results,
-                                                  species=species_map, states=states)
-    prompt = build_prompt(question, sources, species=species_map or ({fish: fish} if fish else None),
-                          identified=identified, place=place, catch_date=location.get("catch_date"),
-                          note=note, history=history)
+    sources, states, species_map, note = retrieve(
+        collection, search_text, n_results, species=species_map, states=states
+    )
+    prompt = build_prompt(
+        question,
+        sources,
+        species=species_map or ({fish: fish} if fish else None),
+        identified=identified,
+        place=place,
+        catch_date=location.get("catch_date"),
+        note=note,
+        history=history,
+    )
     text = generate(prompt) or NO_ANSWER
 
     cited = cited_numbers(text, len(sources))

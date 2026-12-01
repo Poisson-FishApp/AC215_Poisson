@@ -1,43 +1,59 @@
+import argparse
+import base64
+import glob
+import hashlib
+import json
 import os
 import re
-import base64
-import argparse
-import pandas as pd
-import json
 import shutil
 import tempfile
 import time
-import glob
-import hashlib
+
 import chromadb
 import httpx
-
-# Vertex AI
-from google.genai import types
-from google.genai.types import Content, Part, GenerationConfig, ToolConfig
-from google.genai import errors
-
-from chunking import chunk_document
+import pandas as pd
 import species_tags
-# Tunable settings (models, embedding, retrieval, prompt): edit them in rag_config.py
-from rag_config import (
-    EMBEDDING_MODEL, EMBEDDING_DIMENSION, DOCUMENT_TASK_TYPE,
-    EMBEDDING_BATCH_SIZE, EMBEDDING_MAX_RETRIES, EMBEDDING_RETRY_DELAY,
-    CHROMADB_HOST, CHROMADB_PORT, COLLECTION_NAME,
-    QUERY_N_RESULTS, SPECIES_FRACTION,
-    GENERATIVE_MODEL, DISCOVERY_MODEL,
-)
+
 # Retrieval and answers, shared with rag_service.py (the app's /chat)
 from chat import (
-    llm_client, get_collection, retrieve, source_label, chunk_body, answer,
-    SPECIES_FOLDER, SPECIES_CSV, SPECIES_NAMES_CSV,
+    SPECIES_CSV,
+    SPECIES_FOLDER,
+    SPECIES_NAMES_CSV,
+    answer,
+    chunk_body,
+    get_collection,
+    llm_client,
+    retrieve,
+    source_label,
+)
+from chunking import chunk_document
+
+# Vertex AI
+from google.genai import errors, types
+
+# Tunable settings (models, embedding, retrieval, prompt): edit them in rag_config.py
+from rag_config import (
+    CHROMADB_HOST,
+    CHROMADB_PORT,
+    COLLECTION_NAME,
+    DISCOVERY_MODEL,
+    DOCUMENT_TASK_TYPE,
+    EMBEDDING_BATCH_SIZE,
+    EMBEDDING_DIMENSION,
+    EMBEDDING_MAX_RETRIES,
+    EMBEDDING_MODEL,
+    EMBEDDING_RETRY_DELAY,
+    GENERATIVE_MODEL,
+    QUERY_N_RESULTS,
+    SPECIES_FRACTION,
 )
 
 # Setup
 GCP_PROJECT = os.environ["GCP_PROJECT"]
 # Saved with every embeddings file (and published index); embed() redoes a file whose embeddings were
 # made with other settings
-from rag_index import EMBEDDING_CONFIG
+from rag_index import EMBEDDING_CONFIG  # noqa: E402
+
 # GCS bucket folder, mounted here with gcsfuse by docker-entrypoint.sh and versioned with DVC
 DOCS_FOLDER = "docs"
 TITLE50_TITLE = "50 CFR (Title 50: Wildlife and Fisheries)"
@@ -59,6 +75,7 @@ SPECIES_ALIASES_CSV = os.path.join("regs_data_input", "species_aliases.csv")
 ITIS_CACHE = os.path.join(OUTPUT_FOLDER, "species", "itis_cache.json")
 DEFAULT_QUESTION = "Do I need to release a largemouth bass that I caught from Lake Lanier in Georgia?"
 
+
 def load_doc_metadata():
     """Map each document name to its state, title, link and EXTRA_METADATA_COLUMNS.
 
@@ -73,9 +90,13 @@ def load_doc_metadata():
         manifest = manifest[manifest["file"] != ""].drop_duplicates("file", keep="last")
         for _, row in manifest.iterrows():
             key = os.path.splitext(os.path.basename(row["file"].replace("\\", "/")))[0]
-            doc_metadata[key] = {"state": row["state"], "title": row["title"], "link": row["url"],
-                                 # Older manifests have no metadata columns
-                                 **{column: row.get(column, "") for column in EXTRA_METADATA_COLUMNS}}
+            doc_metadata[key] = {
+                "state": row["state"],
+                "title": row["title"],
+                "link": row["url"],
+                # Older manifests have no metadata columns
+                **{column: row.get(column, "") for column in EXTRA_METADATA_COLUMNS},
+            }
     else:
         print(f"No manifest at {manifest_path}; regional documents will have no state metadata")
 
@@ -101,13 +122,18 @@ def default_doc_metadata(doc_name):
     return {"state": "", "title": doc_name, "link": ""}
 
 
-def generate_text_embeddings(chunks, dimensionality: int = EMBEDDING_DIMENSION, batch_size=EMBEDDING_BATCH_SIZE,
-                             max_retries=EMBEDDING_MAX_RETRIES, retry_delay=EMBEDDING_RETRY_DELAY):
+def generate_text_embeddings(
+    chunks,
+    dimensionality: int = EMBEDDING_DIMENSION,
+    batch_size=EMBEDDING_BATCH_SIZE,
+    max_retries=EMBEDDING_MAX_RETRIES,
+    retry_delay=EMBEDDING_RETRY_DELAY,
+):
     # Max batch size is 250 for Vertex AI
     all_embeddings = []
 
     for i in range(0, len(chunks), batch_size):
-        batch = chunks[i:i+batch_size]
+        batch = chunks[i : i + batch_size]
 
         # Retry logic with exponential backoff
         retry_count = 0
@@ -116,12 +142,9 @@ def generate_text_embeddings(chunks, dimensionality: int = EMBEDDING_DIMENSION, 
                 response = llm_client.models.embed_content(
                     model=EMBEDDING_MODEL,
                     contents=batch,
-                    config=types.EmbedContentConfig(
-                        task_type=DOCUMENT_TASK_TYPE,
-                        output_dimensionality=dimensionality),
+                    config=types.EmbedContentConfig(task_type=DOCUMENT_TASK_TYPE, output_dimensionality=dimensionality),
                 )
-                all_embeddings.extend(
-                    [embedding.values for embedding in response.embeddings])
+                all_embeddings.extend([embedding.values for embedding in response.embeddings])
                 break
 
             # APIError: the API returned an error (e.g. 429 rate limit).
@@ -129,14 +152,14 @@ def generate_text_embeddings(chunks, dimensionality: int = EMBEDDING_DIMENSION, 
             except (errors.APIError, httpx.TransportError) as e:
                 retry_count += 1
                 if retry_count > max_retries:
-                    print(
-                        f"Failed to generate embeddings after {max_retries} attempts. Last error: {str(e)}")
+                    print(f"Failed to generate embeddings after {max_retries} attempts. Last error: {str(e)}")
                     raise
 
                 # Calculate delay with exponential backoff
                 wait_time = retry_delay * (2 ** (retry_count - 1))
                 print(
-                    f"{type(e).__name__}: {e}. Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})...")
+                    f"{type(e).__name__}: {e}. Retrying in {wait_time} seconds (attempt {retry_count}/{max_retries})..."
+                )
                 time.sleep(wait_time)
 
     return all_embeddings
@@ -150,8 +173,7 @@ def load_text_embeddings(df, collection, chunk_species=None, batch_size=500):
 
     # Generate ids
     df["id"] = df.index.astype(str)
-    hashed_docs = df["doc"].apply(
-        lambda x: hashlib.sha256(x.encode()).hexdigest()[:16])
+    hashed_docs = df["doc"].apply(lambda x: hashlib.sha256(x.encode()).hexdigest()[:16])
     df["id"] = hashed_docs + "-" + df["id"]
 
     # Metadata is saved with each chunk by chunk(); ChromaDB only accepts str/int/float/bool values
@@ -165,25 +187,21 @@ def load_text_embeddings(df, collection, chunk_species=None, batch_size=500):
     total_inserted = 0
     for i in range(0, df.shape[0], batch_size):
         # Create a copy of the batch and reset the index
-        batch = df.iloc[i:i+batch_size].copy().reset_index(drop=True)
+        batch = df.iloc[i : i + batch_size].copy().reset_index(drop=True)
 
         ids = batch["id"].tolist()
         documents = batch["chunk"].tolist()
-        metadatas = [{**meta, **{species_tags.tag(key): True for key in keys}}
-                     for meta, keys in zip(batch[metadata_columns].to_dict("records"), batch["species"])]
+        metadatas = [
+            {**meta, **{species_tags.tag(key): True for key in keys}}
+            for meta, keys in zip(batch[metadata_columns].to_dict("records"), batch["species"])
+        ]
         embeddings = batch["embedding"].tolist()
 
-        collection.add(
-            ids=ids,
-            documents=documents,
-            metadatas=metadatas,
-            embeddings=embeddings
-        )
+        collection.add(ids=ids, documents=documents, metadatas=metadatas, embeddings=embeddings)
         total_inserted += len(batch)
         print(f"Inserted {total_inserted} items...")
 
-    print(
-        f"Finished inserting {total_inserted} items into collection '{collection.name}'")
+    print(f"Finished inserting {total_inserted} items into collection '{collection.name}'")
 
 
 def download():
@@ -228,26 +246,30 @@ def discover(states=None):
     path = discover_review.write_candidates(rows, states)
     print()
     discover_review.print_summary(rows)
-    print(f"\nWrote {path}; set approve to \"yes\" on the changes to make, then run --apply")
+    print(f'\nWrote {path}; set approve to "yes" on the changes to make, then run --apply')
 
 
 def extract_species(states=None):
     """List the species each regional chunk names and write species_mentions.csv for review."""
     print("extract_species()")
     import species_extract
-    species_extract.extract(llm_client, GENERATIVE_MODEL, OUTPUT_FOLDER,
-                            SPECIES_MENTIONS_FOLDER, SPECIES_MENTIONS_CSV, states)
+
+    species_extract.extract(
+        llm_client, GENERATIVE_MODEL, OUTPUT_FOLDER, SPECIES_MENTIONS_FOLDER, SPECIES_MENTIONS_CSV, states
+    )
 
 
 def resolve_species():
     """Resolve the extracted names to species with ITIS and the aliases; write species.csv and species_review.csv."""
     print("resolve_species()")
     import species_resolve
+
     if not os.path.exists(SPECIES_MENTIONS_CSV):
         raise SystemExit(f"No {SPECIES_MENTIONS_CSV}; run --extract-species first")
     os.makedirs(os.path.dirname(ITIS_CACHE), exist_ok=True)
-    species_resolve.resolve(SPECIES_MENTIONS_CSV, SPECIES_ALIASES_CSV, ITIS_CACHE, SPECIES_CSV,
-                            SPECIES_NAMES_CSV, SPECIES_REVIEW_CSV)
+    species_resolve.resolve(
+        SPECIES_MENTIONS_CSV, SPECIES_ALIASES_CSV, ITIS_CACHE, SPECIES_CSV, SPECIES_NAMES_CSV, SPECIES_REVIEW_CSV
+    )
 
 
 def upload_species():
@@ -282,6 +304,7 @@ def upload_species():
 def apply_candidates():
     print("apply_candidates()")
     from regs_data_input import discover_review
+
     discover_review.apply()
 
 
@@ -327,9 +350,8 @@ def chunk():
         for column in EXTRA_METADATA_COLUMNS:
             data_df[column] = meta.get(column, "")
 
-        jsonl_filename = os.path.join(
-            OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
-        new_content = data_df.to_json(orient='records', lines=True)
+        jsonl_filename = os.path.join(OUTPUT_FOLDER, f"chunks-{doc_name}.jsonl")
+        new_content = data_df.to_json(orient="records", lines=True)
         # Leave unchanged files alone so embed() can skip them
         if os.path.exists(jsonl_filename):
             with open(jsonl_filename, encoding="utf-8") as json_file:
@@ -343,7 +365,7 @@ def chunk():
     removed = 0
     for prefix in ("chunks-", "embeddings-"):
         for path in glob.glob(os.path.join(OUTPUT_FOLDER, f"{prefix}*.jsonl")):
-            doc_name = os.path.basename(path)[len(prefix):-len(".jsonl")]
+            doc_name = os.path.basename(path)[len(prefix) : -len(".jsonl")]
             if doc_name not in current_docs:
                 os.remove(path)
                 removed += 1
@@ -361,8 +383,7 @@ def embed():
     print("embed()")
 
     # Get the list of chunk files
-    jsonl_files = glob.glob(os.path.join(
-        OUTPUT_FOLDER, f"chunks-*.jsonl"))
+    jsonl_files = glob.glob(os.path.join(OUTPUT_FOLDER, "chunks-*.jsonl"))
     print("Number of files to process:", len(jsonl_files))
 
     # Process
@@ -370,8 +391,11 @@ def embed():
         jsonl_filename = jsonl_file.replace("chunks-", "embeddings-")
         # Skip files already embedded since their chunks last changed, so a rerun
         # after a crash picks up where it stopped
-        if os.path.exists(jsonl_filename) and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file) \
-                and embedded_with_current_config(jsonl_filename):
+        if (
+            os.path.exists(jsonl_filename)
+            and os.path.getmtime(jsonl_filename) >= os.path.getmtime(jsonl_file)
+            and embedded_with_current_config(jsonl_filename)
+        ):
             print("Already embedded, skipping:", jsonl_file)
             continue
 
@@ -389,7 +413,7 @@ def embed():
                 data_df["embedding"] = previous["embedding"]
                 data_df["embedding_config"] = EMBEDDING_CONFIG
                 with open(jsonl_filename, "w", encoding="utf-8") as json_file:
-                    json_file.write(data_df.to_json(orient='records', lines=True))
+                    json_file.write(data_df.to_json(orient="records", lines=True))
                 continue
 
         chunks = data_df["chunk"].values
@@ -403,7 +427,7 @@ def embed():
         print(data_df.head())
 
         with open(jsonl_filename, "w", encoding="utf-8") as json_file:
-            json_file.write(data_df.to_json(orient='records', lines=True))
+            json_file.write(data_df.to_json(orient="records", lines=True))
 
 
 def load(client=None):
@@ -429,14 +453,12 @@ def load(client=None):
     except Exception:
         print(f"Collection '{collection_name}' did not exist. Creating new.")
 
-    collection = client.create_collection(
-        name=collection_name, metadata={"hnsw:space": "cosine"})
+    collection = client.create_collection(name=collection_name, metadata={"hnsw:space": "cosine"})
     print(f"Created new empty collection '{collection_name}'")
     print("Collection:", collection)
 
     # Get the list of embedding files
-    jsonl_files = glob.glob(os.path.join(
-        OUTPUT_FOLDER, f"embeddings-*.jsonl"))
+    jsonl_files = glob.glob(os.path.join(OUTPUT_FOLDER, "embeddings-*.jsonl"))
     print("Number of files to process:", len(jsonl_files))
 
     # Which species each chunk names, from --extract-species and --resolve-species
@@ -451,7 +473,7 @@ def load(client=None):
         print(data_df.head())
 
         # Load data
-        doc_name = os.path.basename(jsonl_file)[len("embeddings-"):-len(".jsonl")]
+        doc_name = os.path.basename(jsonl_file)[len("embeddings-") : -len(".jsonl")]
         load_text_embeddings(data_df, collection, chunk_species.get(doc_name))
 
     tagged = sum(len(chunks) for chunks in chunk_species.values())
@@ -486,15 +508,18 @@ def publish_index():
         json.dump(metadata, f, indent=2)
     print(f"Built {metadata['name']} in {folder}: {chunks} chunks, {tagged} tagged with species")
     if not tagged:
-        print(f"WARNING: no species tags (no --extract-species answers in {SPECIES_MENTIONS_FOLDER}/ that match "
-              "the current chunks: `dvc pull species`, or run --extract-species); "
-              "questions about a species won't prefer its chunks")
+        print(
+            f"WARNING: no species tags (no --extract-species answers in {SPECIES_MENTIONS_FOLDER}/ that match "
+            "the current chunks: `dvc pull species`, or run --extract-species); "
+            "questions about a species won't prefer its chunks"
+        )
 
     bucket_name = os.environ.get("GCS_BUCKET_NAME")
     if not bucket_name:
         print("GCS_BUCKET_NAME not set, skipping upload")
         return
     from google.cloud import storage
+
     bucket = storage.Client(project=GCP_PROJECT).bucket(bucket_name)
     print("Published", rag_index.publish(bucket, folder, metadata), "and pointed chromadb/LATEST at it")
 
@@ -510,8 +535,11 @@ def print_search_scope(states, species, note):
     else:
         print("No state named in the question; searching all documents")
     if species:
-        print("Species:", ", ".join(species.values()),
-              f"(up to {SPECIES_FRACTION:.0%} of the results are chunks tagged with it)")
+        print(
+            "Species:",
+            ", ".join(species.values()),
+            f"(up to {SPECIES_FRACTION:.0%} of the results are chunks tagged with it)",
+        )
     if note:
         print("Note:", note)
 
@@ -526,7 +554,9 @@ def query(class_keys=None):
 
     collection = get_collection()
     question = read_question()
-    sources, states, species, note = retrieve(collection, question, n_results=QUERY_N_RESULTS, species=given_species(class_keys))
+    sources, states, species, note = retrieve(
+        collection, question, n_results=QUERY_N_RESULTS, species=given_species(class_keys)
+    )
 
     print("Question:", question)
     print_search_scope(states, species, note)
@@ -570,10 +600,9 @@ def get():
     collection = get_collection()
 
     # Get documents with filters
-    results = collection.get(
-        limit=10
-    )
+    results = collection.get(limit=10)
     print("\n\nResults:", results)
+
 
 def pipeline():
     print("Starting RAG pipeline...")
@@ -581,7 +610,6 @@ def pipeline():
     embed()
     load()
     print("RAG pipeline completed chunking, embedding, and loading.")
-
 
 
 def main(args=None):
@@ -629,7 +657,6 @@ def main(args=None):
     if args.pipeline:
         pipeline()
         return
-
 
 
 if __name__ == "__main__":
@@ -691,7 +718,7 @@ if __name__ == "__main__":
         "--publish-index",
         action="store_true",
         help="Build the index from outputs/ in-process and upload it to gs://<bucket>/chromadb/ for "
-             "rag-service's embedded mode (Cloud Run); run after --pipeline",
+        "rag-service's embedded mode (Cloud Run); run after --pipeline",
     )
     parser.add_argument(
         "--query",
@@ -707,7 +734,7 @@ if __name__ == "__main__":
         "--species",
         nargs="+",
         help="For --query or --chat: the fish's class_key in species/species.csv (e.g. largemouth_bass), "
-             "as the classifier will give it; default: the species named in the question",
+        "as the classifier will give it; default: the species named in the question",
     )
     parser.add_argument(
         "--get",

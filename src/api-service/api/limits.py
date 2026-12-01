@@ -9,6 +9,7 @@ Retry-After. Kept in memory, so the limit applies per instance (Cloud Run may ru
 when one restarts. It stops runaway scripts and casual abuse; the hard ceilings on cost are
 rag-service's max instances and the Vertex AI quota.
 """
+
 import math
 import os
 import time
@@ -16,12 +17,12 @@ from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request
 
-MAX_QUESTION_CHARS = 1000   # a real question is well under 300
+MAX_QUESTION_CHARS = 1000  # a real question is well under 300
 MAX_SPECIES_CHARS = 100
-MAX_RAG_KEYS = 20           # a class has a few (its own key and its groups')
+MAX_RAG_KEYS = 20  # a class has a few (its own key and its groups')
 MAX_KEY_CHARS = 100
-MAX_HISTORY_TURNS = 20      # rag-service only uses the last 6 (rag_config.HISTORY_TURNS)
-MAX_TURN_CHARS = 8000       # the bot's own answers come back in the history, and can be long
+MAX_HISTORY_TURNS = 20  # rag-service only uses the last 6 (rag_config.HISTORY_TURNS)
+MAX_TURN_CHARS = 8000  # the bot's own answers come back in the history, and can be long
 
 CHAT_RATE_LIMIT = int(os.environ.get("CHAT_RATE_LIMIT", "10"))  # questions per client per minute; 0: off
 WINDOW = 60.0  # seconds
@@ -51,6 +52,9 @@ def check_chat_rate(request: Request):
         times.popleft()
     if len(times) >= CHAT_RATE_LIMIT:
         retry_after = max(1, math.ceil(WINDOW - (now - times[0])))
-        raise HTTPException(status_code=429, detail="Too many questions; please wait a minute and try again",
-                            headers={"Retry-After": str(retry_after)})
+        raise HTTPException(
+            status_code=429,
+            detail="Too many questions; please wait a minute and try again",
+            headers={"Retry-After": str(retry_after)},
+        )
     times.append(now)

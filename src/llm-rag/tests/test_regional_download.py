@@ -1,7 +1,7 @@
 """Change detection and metadata pass-through in regional_regs_download.download()."""
+
 import pandas as pd
 import pytest
-
 from helpers import article_page, make_response
 from regs_data_input import regional_regs_download
 
@@ -13,13 +13,27 @@ FILE = "New York Regulations.txt"
 def site(monkeypatch, tmp_path):
     """One regional document served by a fake server that supports ETags."""
     csv = tmp_path / "regional_regulations.csv"
-    pd.DataFrame([{"state": "New York", "title": "Regulations", "link": URL, "doc_type": "complete-guide",
-                   "water_type": "freshwater", "season": "2026"}]).to_csv(csv, index=False, encoding="utf-8-sig")
+    pd.DataFrame(
+        [
+            {
+                "state": "New York",
+                "title": "Regulations",
+                "link": URL,
+                "doc_type": "complete-guide",
+                "water_type": "freshwater",
+                "season": "2026",
+            }
+        ]
+    ).to_csv(csv, index=False, encoding="utf-8-sig")
     monkeypatch.setattr(regional_regs_download, "INPUT", csv)
     monkeypatch.setattr(regional_regs_download.time, "sleep", lambda seconds: None)
 
-    server = {"content": article_page("Regulations", "The trout limit is five fish"), "etag": '"v1"',
-              "status": 200, "requests": []}
+    server = {
+        "content": article_page("Regulations", "The trout limit is five fish"),
+        "etag": '"v1"',
+        "status": 200,
+        "requests": [],
+    }
 
     def fake_get(url, timeout=None, headers=None):
         server["requests"].append(headers or {})
@@ -27,8 +41,9 @@ def site(monkeypatch, tmp_path):
             return make_response(url, b"error", status=server["status"])
         if (headers or {}).get("If-None-Match") == server["etag"]:
             return make_response(url, b"", status=304, headers={"ETag": server["etag"]})
-        return make_response(url, server["content"], headers={
-            "ETag": server["etag"], "Last-Modified": "Tue, 16 Jun 2026 16:08:14 GMT"})
+        return make_response(
+            url, server["content"], headers={"ETag": server["etag"], "Last-Modified": "Tue, 16 Jun 2026 16:08:14 GMT"}
+        )
 
     monkeypatch.setattr(regional_regs_download.session, "get", fake_get)
     return server
@@ -53,7 +68,10 @@ def test_download_detects_changes(site, tmp_path):
     assert site["requests"][1] == {"If-None-Match": '"v1"', "If-Modified-Since": "Tue, 16 Jun 2026 16:08:14 GMT"}
     assert second["change"] == "not modified"
     assert (second["content_hash"], second["characters"], second["source_type"]) == (
-        first["content_hash"], first["characters"], "HTML")
+        first["content_hash"],
+        first["characters"],
+        "HTML",
+    )
     assert second["last_modified"] == first["last_modified"]
 
     # Same text under a new ETag: downloaded again, but the file is left alone

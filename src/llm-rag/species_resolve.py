@@ -21,6 +21,7 @@ outputs/, so reruns after editing the aliases take seconds.
 
 Run from cli.py: `python cli.py --resolve-species`.
 """
+
 import json
 import os
 import re
@@ -50,15 +51,42 @@ COMMON_NAME_RE = re.compile(r"^[a-z][a-z '’\-.]*$")
 # American spotted bass over a European one
 US_JURISDICTIONS = ("Continental US", "Alaska", "Hawaii", "Puerto Rico", "Virgin Islands", "Guam", "Samoa", "Mariana")
 
-SPECIES_COLUMNS = ["class_key", "common_name", "scientific_name", "tsn", "rank", "kind", "states_regulated",
-                   "states_invasive", "common_names", "groups", "source", "n_chunks"]
+SPECIES_COLUMNS = [
+    "class_key",
+    "common_name",
+    "scientific_name",
+    "tsn",
+    "rank",
+    "kind",
+    "states_regulated",
+    "states_invasive",
+    "common_names",
+    "groups",
+    "source",
+    "n_chunks",
+]
 # Which species each state's names resolved to, for the RAG's species tags: Alaska's "king" is king salmon
 NAMES_COLUMNS = ["state", "name", "class_key"]
-REVIEW_COLUMNS = ["name", "reason", "candidates", "suggested_scientific_name", "states_regulated",
-                  "states_invasive", "n_chunks", "names_as_written"]
+REVIEW_COLUMNS = [
+    "name",
+    "reason",
+    "candidates",
+    "suggested_scientific_name",
+    "states_regulated",
+    "states_invasive",
+    "n_chunks",
+    "names_as_written",
+]
 # Order of the review file: decisions that add species first, names dropped as not fish last
-REVIEW_ORDER = ["several species", "no ITIS match", "alias not found in ITIS", "only a genus or family",
-                "invasive invertebrate", "alias suggested by the regulations", "not fish or shellfish"]
+REVIEW_ORDER = [
+    "several species",
+    "no ITIS match",
+    "alias not found in ITIS",
+    "only a genus or family",
+    "invasive invertebrate",
+    "alias suggested by the regulations",
+    "not fish or shellfish",
+]
 
 
 def match_key(name):
@@ -74,7 +102,7 @@ def split(value):
 
 
 def clean_scientific_name(name):
-    """"Genus_Micropterus" -> "Micropterus", "Hinnites sp." -> "Hinnites"; None for "C. bairdi"."""
+    """ "Genus_Micropterus" -> "Micropterus", "Hinnites sp." -> "Hinnites"; None for "C. bairdi"."""
     words = [w for w in name.replace("_", " ").split() if w.lower() not in ("genus", "sp.", "spp.", "sp", "spp")]
     if not words or any(w.endswith(".") for w in words):
         return None
@@ -112,8 +140,8 @@ class Itis:
             except (requests.RequestException, ValueError) as e:
                 if attempt == 3:
                     raise
-                print(f"ITIS {key}: {type(e).__name__}: {e}. Retrying in {2 ** attempt} seconds...")
-                time.sleep(2 ** attempt)
+                print(f"ITIS {key}: {type(e).__name__}: {e}. Retrying in {2**attempt} seconds...")
+                time.sleep(2**attempt)
         with self.lock:
             self.cache[key] = data
             self.calls += 1
@@ -129,7 +157,11 @@ class Itis:
         if not COMMON_NAME_RE.match(name):
             return set()
         names = self.get("searchByCommonName", srchKey=name).get("commonNames") or []
-        return {c["tsn"] for c in names if c and c["language"] == "English" and match_key(c["commonName"]) == match_key(name)}
+        return {
+            c["tsn"]
+            for c in names
+            if c and c["language"] == "English" and match_key(c["commonName"]) == match_key(name)
+        }
 
     def scientific_name_tsns(self, name):
         names = self.get("searchByScientificName", srchKey=name).get("scientificNames") or []
@@ -162,9 +194,19 @@ class Itis:
             lineage = lineage[:-1]
         names = {level["taxonName"] for level in lineage}
         ranks = {level["rankName"]: level["taxonName"] for level in lineage}
-        kind = ("fish" if names & FISH_TAXA else "shellfish" if names & SHELLFISH_TAXA
-                else ranks.get("Class") or ranks.get("Kingdom", "unknown"))
-        return {"tsn": lineage[-1]["tsn"], "name": lineage[-1]["taxonName"], "rank": lineage[-1]["rankName"], "kind": kind}
+        kind = (
+            "fish"
+            if names & FISH_TAXA
+            else "shellfish"
+            if names & SHELLFISH_TAXA
+            else ranks.get("Class") or ranks.get("Kingdom", "unknown")
+        )
+        return {
+            "tsn": lineage[-1]["tsn"],
+            "name": lineage[-1]["taxonName"],
+            "rank": lineage[-1]["rankName"],
+            "kind": kind,
+        }
 
 
 def classify(itis, taxa, source, group=False):
@@ -285,8 +327,12 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
     itis = Itis(cache_path)
     try:
         with ThreadPoolExecutor(ITIS_WORKERS) as pool:
-            by_name = dict(zip((r["name"] for r in rows), pool.map(
-                lambda r: resolve_name(itis, r, groups_of.get(match_key(r["name"]), set())), rows)))
+            by_name = dict(
+                zip(
+                    (r["name"] for r in rows),
+                    pool.map(lambda r: resolve_name(itis, r, groups_of.get(match_key(r["name"]), set())), rows),
+                )
+            )
             by_alias = dict(zip(alias_names, pool.map(lambda s: resolve_alias(itis, s), alias_names)))
     finally:
         # Keep what was fetched even if ITIS fails partway, so a rerun picks up where this stopped
@@ -307,8 +353,17 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
                 unresolved = result
                 continue
             taxon = result["taxon"]
-            entry = species.setdefault(taxon["tsn"], {"taxon": taxon, "regulated": set(), "invasive": set(),
-                                                      "names": Counter(), "full_names": set(), "sources": set()})
+            entry = species.setdefault(
+                taxon["tsn"],
+                {
+                    "taxon": taxon,
+                    "regulated": set(),
+                    "invasive": set(),
+                    "names": Counter(),
+                    "full_names": set(),
+                    "sources": set(),
+                },
+            )
             entry["regulated"] |= {state} & regulated
             entry["invasive"] |= {state} & invasive
             entry["names"][row["name"]] = int(row["n_chunks"])
@@ -319,8 +374,12 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
             state_names.append((state, row["name"], taxon["tsn"]))
         # A group that isn't one species (e.g. "pickerel") needs no decision: its members are rows too
         if unresolved and not (row["is_group"] == "True" and unresolved["status"] != "not fish or shellfish"):
-            review[key] = {**row, "reason": unresolved["status"], "candidates": describe(unresolved["candidates"]),
-                           "suggested_scientific_name": ""}
+            review[key] = {
+                **row,
+                "reason": unresolved["status"],
+                "candidates": describe(unresolved["candidates"]),
+                "suggested_scientific_name": "",
+            }
 
     # Species only some state bans as an invasive invertebrate (zebra mussel) are left to the reviewer
     kept = {}
@@ -330,10 +389,15 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
             continue
         name = entry["names"].most_common(1)[0][0]
         review[match_key(name)] = {
-            "name": name, "reason": "invasive invertebrate", "candidates": describe([entry["taxon"]]),
-            "suggested_scientific_name": entry["taxon"]["name"], "states_regulated": "",
-            "states_invasive": "|".join(sorted(entry["invasive"])), "n_chunks": sum(entry["names"].values()),
-            "names_as_written": "|".join(entry["names"])}
+            "name": name,
+            "reason": "invasive invertebrate",
+            "candidates": describe([entry["taxon"]]),
+            "suggested_scientific_name": entry["taxon"]["name"],
+            "states_regulated": "",
+            "states_invasive": "|".join(sorted(entry["invasive"])),
+            "n_chunks": sum(entry["names"].values()),
+            "names_as_written": "|".join(entry["names"]),
+        }
 
     # Asides like "SABLEFISH (BLACK COD)": suggest "black cod" as an alias of whatever "sablefish" became
     for row in rows:
@@ -345,15 +409,27 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
             if not match:
                 continue
             aside = match_key(match["aside"])
-            if (aside in NOT_NAMES or aside.startswith("except") or aside in {match_key(n) for n in resolved_names}
-                    or any(key == aside for _, key in aliases)):
+            if (
+                aside in NOT_NAMES
+                or aside.startswith("except")
+                or aside in {match_key(n) for n in resolved_names}
+                or any(key == aside for _, key in aliases)
+            ):
                 continue
-            suggestion = review.setdefault(aside, {
-                "name": aside, "reason": "alias suggested by the regulations", "candidates": "",
-                "states_regulated": row["states_regulated"], "states_invasive": row["states_invasive"],
-                "n_chunks": row["n_chunks"], "names_as_written": written})
+            suggestion = review.setdefault(
+                aside,
+                {
+                    "name": aside,
+                    "reason": "alias suggested by the regulations",
+                    "candidates": "",
+                    "states_regulated": row["states_regulated"],
+                    "states_invasive": row["states_invasive"],
+                    "n_chunks": row["n_chunks"],
+                    "names_as_written": written,
+                },
+            )
             suggestion["suggested_scientific_name"] = taxon["name"]
-            suggestion["candidates"] = suggestion["candidates"] or f"from \"{written}\""
+            suggestion["candidates"] = suggestion["candidates"] or f'from "{written}"'
 
     # Names that mean different taxa in different states ("rockfish": striped bass in South Carolina,
     # the genus Sebastes in Alaska); a class isn't named after one if it has an unambiguous name
@@ -365,7 +441,9 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
     used_keys = set()
     for entry in sorted(kept.values(), key=lambda e: -sum(e["names"].values())):
         taxon, names = entry["taxon"], entry["names"]
-        unambiguous = [name for name, _ in names.most_common() if taxa_of_name.get(name, {taxon["tsn"]}) == {taxon["tsn"]}]
+        unambiguous = [
+            name for name, _ in names.most_common() if taxa_of_name.get(name, {taxon["tsn"]}) == {taxon["tsn"]}
+        ]
         common_name = unambiguous[0] if unambiguous else names.most_common(1)[0][0]
         # A half-name found with its group's name: "white" in a list of sharks is the white shark.
         # A plural found as its singular: "blue crabs" is the blue crab
@@ -377,7 +455,8 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
         # The regulations' most-used name is sometimes the scientific one ("chionoecetes opilio")
         # or, for a species found only through aliases, a misspelling or short form ("redporgy", "hooligan")
         if match_key(common_name) == match_key(taxon["name"]) or (
-                "itis" not in entry["sources"] and taxon["rank"] == "Species"):
+            "itis" not in entry["sources"] and taxon["rank"] == "Species"
+        ):
             itis_name = itis.english_name(taxon["tsn"])
             # ...unless ITIS's name is one the regulations use for another taxon too: ITIS's first
             # English name for striped bass is "rockfish", Alaska's word for the genus Sebastes
@@ -387,19 +466,32 @@ def resolve(mentions_csv, aliases_csv, cache_path, species_csv, names_csv, revie
         if class_key in used_keys:
             class_key = f"{class_key}_{taxon['tsn']}"
         used_keys.add(class_key)
-        species_rows.append({
-            "class_key": class_key, "common_name": common_name, "scientific_name": taxon["name"],
-            "tsn": taxon["tsn"], "rank": taxon["rank"], "kind": taxon["kind"],
-            "states_regulated": "|".join(sorted(entry["regulated"])),
-            "states_invasive": "|".join(sorted(entry["invasive"])),
-            "common_names": "|".join([name for name, _ in names.most_common()] + sorted(entry["full_names"] - set(names))),
-            "groups": "|".join(sorted(set().union(*(groups_of.get(match_key(n), set()) for n in names)))),
-            "source": "|".join(sorted(entry["sources"])), "n_chunks": sum(names.values())})
+        species_rows.append(
+            {
+                "class_key": class_key,
+                "common_name": common_name,
+                "scientific_name": taxon["name"],
+                "tsn": taxon["tsn"],
+                "rank": taxon["rank"],
+                "kind": taxon["kind"],
+                "states_regulated": "|".join(sorted(entry["regulated"])),
+                "states_invasive": "|".join(sorted(entry["invasive"])),
+                "common_names": "|".join(
+                    [name for name, _ in names.most_common()] + sorted(entry["full_names"] - set(names))
+                ),
+                "groups": "|".join(sorted(set().union(*(groups_of.get(match_key(n), set()) for n in names)))),
+                "source": "|".join(sorted(entry["sources"])),
+                "n_chunks": sum(names.values()),
+            }
+        )
     itis.save()
     pd.DataFrame(species_rows, columns=SPECIES_COLUMNS).to_csv(species_csv, index=False)
     class_keys = {row["tsn"]: row["class_key"] for row in species_rows}
-    names_rows = [{"state": state, "name": name, "class_key": class_keys[tsn]}
-                  for state, name, tsn in sorted(state_names) if tsn in class_keys]
+    names_rows = [
+        {"state": state, "name": name, "class_key": class_keys[tsn]}
+        for state, name, tsn in sorted(state_names)
+        if tsn in class_keys
+    ]
     pd.DataFrame(names_rows, columns=NAMES_COLUMNS).to_csv(names_csv, index=False)
 
     review_df = pd.DataFrame(list(review.values()))

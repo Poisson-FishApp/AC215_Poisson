@@ -11,6 +11,7 @@ Reruns only rewrite documents whose text changed. Each URL is requested with the
 Last-Modified date from the previous manifest, so servers that support it answer
 "not modified" without sending the document again.
 """
+
 import hashlib
 import re
 import sys
@@ -18,20 +19,18 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-import pymupdf  # PyMuPDF
 import pandas as pd
+import pymupdf  # PyMuPDF
+import pymupdf4llm
 import requests
 import trafilatura
-import pymupdf4llm
 
 INPUT = Path(__file__).parent / "regional_regulations.csv"
 # Optional columns of regional_regulations.csv, passed through the manifest to every chunk
 METADATA_COLUMNS = ["doc_type", "water_type", "season"]
 
 session = requests.Session()
-session.headers.update({
-    "User-Agent": "FishingRegulationsResearch/1.0"
-})
+session.headers.update({"User-Agent": "FishingRegulationsResearch/1.0"})
 
 
 def clean_text(text):
@@ -47,6 +46,7 @@ def clean_text(text):
     text = re.sub(r"\n{3,}", "\n\n", text)
 
     return text.strip()
+
 
 def clean_pdf_text(text):
     text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
@@ -80,9 +80,7 @@ def extract_html(content, url):
     )
 
     if not text:
-        raise ValueError(
-            "Could not extract main webpage content"
-        )
+        raise ValueError("Could not extract main webpage content")
 
     return text
 
@@ -94,9 +92,7 @@ def process_url(url, headers=None):
         return None, "", response
     response.raise_for_status()
 
-    content_type = response.headers.get(
-        "Content-Type", ""
-    ).lower()
+    content_type = response.headers.get("Content-Type", "").lower()
 
     # Detect PDFs by HTTP headers, URL, or file signature
     is_pdf = (
@@ -111,9 +107,7 @@ def process_url(url, headers=None):
     if "text/html" in content_type or "<html" in response.text[:1000].lower():
         return extract_html(response.content, response.url), "HTML", response
 
-    raise ValueError(
-        f"Unsupported content type: {content_type}"
-    )
+    raise ValueError(f"Unsupported content type: {content_type}")
 
 
 def safe_filename(state, title):
@@ -178,43 +172,48 @@ def download(out_dir):
                 if change != "unchanged":
                     output_path.write_text(text, encoding="utf-8")
 
-            manifest.append({
-                "state": state,
-                "title": title,
-                "url": url,
-                "file": filename,
-                **metadata,
-                "source_type": source_type,
-                "characters": characters,
-                "content_hash": digest,
-                # 304 responses may leave these out; keep the ones the document was saved with
-                "etag": response.headers.get("ETag", prev.get("etag", "") if text is None else ""),
-                "last_modified": response.headers.get(
-                    "Last-Modified", prev.get("last_modified", "") if text is None else ""),
-                "change": change,
-                "status": "success",
-                "error": "",
-            })
+            manifest.append(
+                {
+                    "state": state,
+                    "title": title,
+                    "url": url,
+                    "file": filename,
+                    **metadata,
+                    "source_type": source_type,
+                    "characters": characters,
+                    "content_hash": digest,
+                    # 304 responses may leave these out; keep the ones the document was saved with
+                    "etag": response.headers.get("ETag", prev.get("etag", "") if text is None else ""),
+                    "last_modified": response.headers.get(
+                        "Last-Modified", prev.get("last_modified", "") if text is None else ""
+                    ),
+                    "change": change,
+                    "status": "success",
+                    "error": "",
+                }
+            )
 
             print(f"{change.capitalize()}: {output_path}")
 
         except Exception as e:
             # Keep any copy from a previous run; the manifest still maps it to its metadata
-            manifest.append({
-                "state": state,
-                "title": title,
-                "url": url,
-                "file": filename,
-                **metadata,
-                "source_type": "",
-                "characters": 0,
-                "content_hash": prev.get("content_hash", ""),
-                "etag": "",
-                "last_modified": "",
-                "change": "",
-                "status": "failed",
-                "error": str(e),
-            })
+            manifest.append(
+                {
+                    "state": state,
+                    "title": title,
+                    "url": url,
+                    "file": filename,
+                    **metadata,
+                    "source_type": "",
+                    "characters": 0,
+                    "content_hash": prev.get("content_hash", ""),
+                    "etag": "",
+                    "last_modified": "",
+                    "change": "",
+                    "status": "failed",
+                    "error": str(e),
+                }
+            )
 
             print(f"Failed: {url} — {e}")
 

@@ -46,8 +46,14 @@ def setup_wandb(run_name, config):
     if key:
         wandb.login(key=key)
     settings.update({"wandb": True})
-    return wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT, name=run_name,
-                      config=config, job_type="detector-training", tags=["fish-detector"])
+    return wandb.init(
+        entity=WANDB_ENTITY,
+        project=WANDB_PROJECT,
+        name=run_name,
+        config=config,
+        job_type="detector-training",
+        tags=["fish-detector"],
+    )
 
 
 def main(args):
@@ -57,8 +63,7 @@ def main(args):
     runs = os.path.join(os.path.dirname(os.path.abspath(__file__)), "runs")
     last = sorted(glob.glob(os.path.join(runs, "*", "weights", "last.pt")), key=os.path.getmtime)
     resuming = args.resume and last
-    name = (os.path.basename(os.path.dirname(os.path.dirname(last[-1])))
-            if resuming else f"fish_{int(time.time())}")
+    name = os.path.basename(os.path.dirname(os.path.dirname(last[-1]))) if resuming else f"fish_{int(time.time())}"
     wandb_run = setup_wandb(name, vars(args))
 
     if resuming:
@@ -117,8 +122,7 @@ def main(args):
 
         # Ultralytics' callback finishes the run when training ends; reopen it to
         # record the standalone val metrics (and the GCS path, when uploaded)
-        with wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT,
-                        id=wandb_run.id, resume="allow") as r:
+        with wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT, id=wandb_run.id, resume="allow") as r:
             r.summary.update(summary)
 
 

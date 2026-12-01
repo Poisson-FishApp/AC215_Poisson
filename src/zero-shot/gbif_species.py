@@ -35,8 +35,7 @@ import requests
 # -- CONFIG -----------------------------------------------
 HERE = os.path.dirname(os.path.abspath(__file__))
 API = "https://api.gbif.org/v1"
-CREDENTIALS_FILE = os.environ.get("GBIF_CREDENTIALS_FILE",
-                                  os.path.join(HERE, "..", "..", "..", "secrets", "gbif.txt"))
+CREDENTIALS_FILE = os.environ.get("GBIF_CREDENTIALS_FILE", os.path.join(HERE, "..", "..", "..", "secrets", "gbif.txt"))
 OUT_DIR = os.path.join(HERE, "gbif")
 TAXA_JSON = os.path.join(OUT_DIR, "taxa.json")
 DOWNLOADS_JSON = os.path.join(OUT_DIR, "downloads.json")
@@ -77,7 +76,7 @@ def save_json(path, data):
 
 def get(path, **params):
     response = requests.get(API + path, params=params, headers=HEADERS, timeout=60)
-    response.raise_for_status()                # stop on any error, no retries
+    response.raise_for_status()  # stop on any error, no retries
     return response.json()
 
 
@@ -87,9 +86,12 @@ def taxon_keys():
     if taxa:
         return taxa
     children = get(f"/species/{CHORDATA}/children", limit=1000)["results"]
-    taxa = [{"key": c["key"], "name": c["canonicalName"], "rank": c["rank"]} for c in children
-            if (c.get("rank") == "ORDER" and c.get("taxonomicStatus") == "ACCEPTED")
-            or (c.get("rank") == "CLASS" and c["canonicalName"] in FISH_CLASSES)]
+    taxa = [
+        {"key": c["key"], "name": c["canonicalName"], "rank": c["rank"]}
+        for c in children
+        if (c.get("rank") == "ORDER" and c.get("taxonomicStatus") == "ACCEPTED")
+        or (c.get("rank") == "CLASS" and c["canonicalName"] in FISH_CLASSES)
+    ]
     for species, rank in SHELLFISH.items():
         match = get("/species/match", name=species)
         if match.get("matchType") != "EXACT":
@@ -114,17 +116,20 @@ def predicate(region, taxa):
         place = {"type": "equals", "key": "GADM_GID", "value": region["gadm"]}
         if region["waters"]:
             place = {"type": "or", "predicates": [place, {"type": "within", "geometry": region["waters"]}]}
-    else:                                       # a federal region: its waters only
+    else:  # a federal region: its waters only
         place = {"type": "within", "geometry": region["waters"]}
-    return {"type": "and", "predicates": [
-        {"type": "in", "key": "TAXON_KEY", "values": [str(t["key"]) for t in taxa]},
-        place,
-        {"type": "equals", "key": "HAS_COORDINATE", "value": "true"},
-        {"type": "equals", "key": "HAS_GEOSPATIAL_ISSUE", "value": "false"},
-        {"type": "greaterThanOrEquals", "key": "YEAR", "value": "2000"},
-        {"type": "equals", "key": "OCCURRENCE_STATUS", "value": "PRESENT"},
-        {"type": "not", "predicate": {"type": "in", "key": "BASIS_OF_RECORD", "values": SKIPPED_RECORDS}},
-    ]}
+    return {
+        "type": "and",
+        "predicates": [
+            {"type": "in", "key": "TAXON_KEY", "values": [str(t["key"]) for t in taxa]},
+            place,
+            {"type": "equals", "key": "HAS_COORDINATE", "value": "true"},
+            {"type": "equals", "key": "HAS_GEOSPATIAL_ISSUE", "value": "false"},
+            {"type": "greaterThanOrEquals", "key": "YEAR", "value": "2000"},
+            {"type": "equals", "key": "OCCURRENCE_STATUS", "value": "PRESENT"},
+            {"type": "not", "predicate": {"type": "in", "key": "BASIS_OF_RECORD", "values": SKIPPED_RECORDS}},
+        ],
+    }
 
 
 def credentials():
@@ -143,8 +148,14 @@ def running(downloads):
         if download.get("status") in FINISHED:
             continue
         info = get(f"/occurrence/download/{download['key']}")
-        download.update({"status": info["status"], "doi": info.get("doi"), "link": info.get("downloadLink"),
-                         "records": info.get("totalRecords")})
+        download.update(
+            {
+                "status": info["status"],
+                "doi": info.get("doi"),
+                "link": info.get("downloadLink"),
+                "records": info.get("totalRecords"),
+            }
+        )
         if info["status"] not in FINISHED:
             busy.append(code)
     save_json(DOWNLOADS_JSON, downloads)
@@ -170,41 +181,58 @@ def request(codes, submit, max_running, quiet=False):
             if not quiet:
                 print(f"{code}: already requested ({downloads[code]['key']}); nothing sent")
             continue
-        area = ("its federal waters" if not region["gadm"] else
-                "its boundary or its waters" if region["waters"] else "its boundary (no waters)")
-        print(f"{code} ({region['name']}): {len(taxa)} groups, GADM {region['gadm'] or '-'}: {area}, "
-              f"records with checked coordinates from 2000 on, no fossils or aquarium animals")
+        area = (
+            "its federal waters"
+            if not region["gadm"]
+            else "its boundary or its waters"
+            if region["waters"]
+            else "its boundary (no waters)"
+        )
+        print(
+            f"{code} ({region['name']}): {len(taxa)} groups, GADM {region['gadm'] or '-'}: {area}, "
+            f"records with checked coordinates from 2000 on, no fossils or aquarium animals"
+        )
         if not submit:
             continue
         if len(busy) >= max_running:
             waiting.append(code)
             continue
         body = {"creator": user, "sendNotification": False, "format": "SPECIES_LIST", "predicate": query}
-        response = requests.post(f"{API}/occurrence/download/request", json=body, auth=credentials(),
-                                 headers=HEADERS, timeout=60)
+        response = requests.post(
+            f"{API}/occurrence/download/request", json=body, auth=credentials(), headers=HEADERS, timeout=60
+        )
         if not response.ok:
             raise SystemExit(f"{code}: {response.status_code} {response.text[:300]}")
         # A new request replaces the state's earlier one (and, once fetched, its file)
-        downloads[code] = {"key": response.text.strip(), "predicate_md5": digest,
-                           "requested": time.strftime("%Y-%m-%d %H:%M:%S")}
+        downloads[code] = {
+            "key": response.text.strip(),
+            "predicate_md5": digest,
+            "requested": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
         save_json(DOWNLOADS_JSON, downloads)
         busy.append(code)
         print(f"  requested: download {downloads[code]['key']}")
     if not submit:
         print("\nNothing sent. Add --submit to start these downloads.")
     elif waiting:
-        print(f"\n{len(busy)} downloads running (limit {max_running}); still to request ({len(waiting)}): "
-              f"{' '.join(waiting)}. Run the same command again once some have finished.")
+        print(
+            f"\n{len(busy)} downloads running (limit {max_running}); still to request ({len(waiting)}): "
+            f"{' '.join(waiting)}. Run the same command again once some have finished."
+        )
 
 
 def status():
     downloads = load_json(DOWNLOADS_JSON, {})
     running(downloads)
     for code, download in sorted(downloads.items()):
-        print(f"{code}: {download.get('status')}  species rows {download.get('records')}  doi {download.get('doi')}"
-              f"{'  (saved)' if download.get('fetched') else ''}")
-    print(f"\n{sum(d.get('status') == 'SUCCEEDED' for d in downloads.values())} of {len(downloads)} ready; "
-          f"{sum(bool(d.get('fetched')) for d in downloads.values())} saved")
+        print(
+            f"{code}: {download.get('status')}  species rows {download.get('records')}  doi {download.get('doi')}"
+            f"{'  (saved)' if download.get('fetched') else ''}"
+        )
+    print(
+        f"\n{sum(d.get('status') == 'SUCCEEDED' for d in downloads.values())} of {len(downloads)} ready; "
+        f"{sum(bool(d.get('fetched')) for d in downloads.values())} saved"
+    )
 
 
 def fetch():
@@ -239,13 +267,19 @@ def run(max_running, wait_minutes):
         fetch()
         downloads = load_json(DOWNLOADS_JSON, {})
         current = {code: downloads.get(code, {}) for code in all_regions}
-        current = {code: d for code, d in current.items()
-                   if d.get("predicate_md5") == predicate_md5(predicate(all_regions[code], taxa))}
+        current = {
+            code: d
+            for code, d in current.items()
+            if d.get("predicate_md5") == predicate_md5(predicate(all_regions[code], taxa))
+        }
         failed = [code for code, d in current.items() if d.get("status") in FINISHED - {"SUCCEEDED"}]
         if failed:
             raise SystemExit(f"Download failed for {' '.join(failed)}: see `status`. Nothing more requested.")
-        left = [code for code in all_regions if current.get(code, {}).get("fetched") != current.get(code, {}).get("key")
-                or code not in current]
+        left = [
+            code
+            for code in all_regions
+            if current.get(code, {}).get("fetched") != current.get(code, {}).get("key") or code not in current
+        ]
         if not left:
             print(f"All {len(all_regions)} states saved.")
             return

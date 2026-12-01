@@ -18,7 +18,7 @@ FETCH_RETRIES = 3
 def split_uri(uri):
     if not uri.startswith("gs://"):
         raise ValueError(f"not a GCS uri: {uri}")
-    bucket, _, prefix = uri[len("gs://"):].partition("/")
+    bucket, _, prefix = uri[len("gs://") :].partition("/")
     return bucket, prefix.rstrip("/")
 
 
@@ -38,15 +38,19 @@ def download_prefix(uri, local_dir, limit=0, suffix="", workers=16):
     bucket_name, prefix = split_uri(uri)
     bucket = storage.Client().bucket(bucket_name)
     names = sorted(
-        b.name for b in bucket.list_blobs(prefix=prefix + "/")
-        if not b.name.endswith("/") and b.name.endswith(suffix)
+        b.name for b in bucket.list_blobs(prefix=prefix + "/") if not b.name.endswith("/") and b.name.endswith(suffix)
     )
     if limit:
         names = names[:limit]
-    relative = [n[len(prefix) + 1:] for n in names]
+    relative = [n[len(prefix) + 1 :] for n in names]
     results = transfer_manager.download_many_to_path(
-        bucket, relative, destination_directory=local_dir, blob_name_prefix=prefix + "/",
-        max_workers=workers, worker_type=transfer_manager.THREAD, raise_exception=False,
+        bucket,
+        relative,
+        destination_directory=local_dir,
+        blob_name_prefix=prefix + "/",
+        max_workers=workers,
+        worker_type=transfer_manager.THREAD,
+        raise_exception=False,
     )
     _check(results, relative)
     return len(names)
@@ -65,8 +69,13 @@ def upload_dir(local_dir, uri, workers=16):
         for f in files:
             names.append(os.path.relpath(os.path.join(root, f), local_dir))
     results = transfer_manager.upload_many_from_filenames(
-        bucket, names, source_directory=local_dir, blob_name_prefix=prefix + "/",
-        max_workers=workers, worker_type=transfer_manager.THREAD, raise_exception=False,
+        bucket,
+        names,
+        source_directory=local_dir,
+        blob_name_prefix=prefix + "/",
+        max_workers=workers,
+        worker_type=transfer_manager.THREAD,
+        raise_exception=False,
     )
     _check(results, names)
     return len(names)
@@ -81,8 +90,7 @@ def _fetch_members(url, members, out_dir):
             try:
                 with RemoteZip(url) as z:
                     for m in chunk:
-                        with z.open(m) as src, \
-                                open(os.path.join(out_dir, os.path.basename(m.filename)), "wb") as dst:
+                        with z.open(m) as src, open(os.path.join(out_dir, os.path.basename(m.filename)), "wb") as dst:
                             dst.write(src.read())
                 return
             except Exception:
@@ -91,7 +99,7 @@ def _fetch_members(url, members, out_dir):
 
     chunks = [members[i::16] for i in range(16) if members[i::16]]
     with ThreadPoolExecutor(len(chunks)) as ex:
-        for done in ex.map(fetch, chunks):
+        for _ in ex.map(fetch, chunks):
             pass
 
 
@@ -118,8 +126,9 @@ def fetch_fishnet(raw_dir, frame_limit=0):
     frames = df.groupby("img_id")["seq_id"].first()
     if frame_limit:
         wanted = set()
-        order = sorted(frames.groupby(frames).groups.items(),
-                       key=lambda kv: hashlib.md5(str(kv[0]).encode()).hexdigest())
+        order = sorted(
+            frames.groupby(frames).groups.items(), key=lambda kv: hashlib.md5(str(kv[0]).encode()).hexdigest()
+        )
         for _, img_ids in order:
             wanted.update(img_ids)
             if len(wanted) >= frame_limit:
@@ -128,8 +137,7 @@ def fetch_fishnet(raw_dir, frame_limit=0):
         wanted = set(frames.index)
 
     files = {f"{img_id}.jpg" for img_id in wanted}
-    missing = {f for f in files
-               if not os.path.exists(os.path.join(raw_dir, "images", f))}
+    missing = {f for f in files if not os.path.exists(os.path.join(raw_dir, "images", f))}
     if missing:
         with RemoteZip(FISHNET_IMAGES_URL) as z:
             members = [m for m in z.infolist() if os.path.basename(m.filename) in missing]

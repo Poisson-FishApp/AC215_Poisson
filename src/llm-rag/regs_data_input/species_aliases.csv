@@ -27,7 +27,7 @@ Alaska,tanner,Chionoecetes bairdi,Short for tanner crab in Alaska's booklet
 Alaska,octopus,Octopoda,Alaska shellfish rules cover all octopus as one group
 Georgia,bait minnows,none,"Use category (bait collected by the quart), not a species; Georgia doesn't list which fish count"
 Georgia,bait shrimp,none,"Use category (shrimp taken for bait), not a species; Georgia doesn't list which fish count"
-Georgia,food shrimp,none,Use category (shrimp taken to eat) 
+Georgia,food shrimp,none,Use category (shrimp taken to eat)
 ,hybrid white-striped bass,Morone saxatilis,Striped x white bass hybrid; regulated with striped bass in GA and TX
 ,atlantic sharpnose,Rhizoprionodon terraenovae,Short for Atlantic sharpnose shark in Georgia regulations
 ,geoducks,none,"mollusc, not typically caught when fishing (not a fish)"
@@ -91,7 +91,7 @@ Georgia,sea turtle,Chelonioidea,Sea turtle superfamily; prohibited to catch in G
 Georgia,squirrel,none,Georgia hunting rules (not a fish)
 ,pintail,none,Georgia hunting rules (not a fish)
 ,otter,none,Georgia hunting rules (not a fish)
-,demersal shelf,none,Artifact from Alaska handbook; refers to several rockfish species 
+,demersal shelf,none,Artifact from Alaska handbook; refers to several rockfish species
 Alaska,red king,Paralithodes camtschaticus,Short for red king crab in Alaska's booklet
 Georgia,weasel,none,Georgia hunting rules (not a fish)
 ,snipe,none,Georgia hunting rules (not a fish)
@@ -144,7 +144,7 @@ Georgia,crabs,Callinectes sapidus,Refers to blue crabs in Georgia handbook
 ,choupique,Amia calva,"Refers to bowfin; regulated in FL, TX, LA, PA"
 Federal - Northeast and Mid-Atlantic,porgy,Stenotomus chrysops,Name for scup; regulated at state and federal levels
 ,gaspergou,Aplodinotus grunniens,"Refers to freshwater drum; regulated in NY, PA, LA"
-,arrowtooth turbot,Atheresthes stomias,Name for arrowtooth flounder in California handbook 
+,arrowtooth turbot,Atheresthes stomias,Name for arrowtooth flounder in California handbook
 ,beeliner,Rhomboplites aurorubens,Common name for vermilion snapper
 ,nenue,Kyphosus cinerascens,"Name for Hawaiian Chub, Rudderfish in HI handbook"
 ,white trout,Cynoscion arenarius,Name for sand seatrout in MS handbook

@@ -63,8 +63,13 @@ def main():
     parser.add_argument("--upload-model", action="store_true", help="Hugging Face -> bucket (pinned revision)")
     parser.add_argument("--fetch-model", action="store_true", help="bucket -> models/")
     parser.add_argument("--pull-data", action="store_true", help="dvc pull geo/, fishbase/, gbif/")
-    parser.add_argument("--classes", nargs="?", const="", metavar="SPECIES_CSV",
-                        help="build_classes.py (default species list unless one is given)")
+    parser.add_argument(
+        "--classes",
+        nargs="?",
+        const="",
+        metavar="SPECIES_CSV",
+        help="build_classes.py (default species list unless one is given)",
+    )
     parser.add_argument("--waters", action="store_true", help="coastal_regions.py")
     parser.add_argument("--jurisdictions", action="store_true", help="jurisdictions.py")
     parser.add_argument("--gbif", action="store_true", help="gbif_species.py run (new GBIF downloads)")
@@ -99,7 +104,8 @@ def main():
     if args.evaluate or args.pipeline:
         evaluate(args.data, required=args.evaluate)
     if args.publish:
-        import release        # loads BioCLIP, so only when needed
+        import release  # loads BioCLIP, so only when needed
+
         release.publish()
 
 

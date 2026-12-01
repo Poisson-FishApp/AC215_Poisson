@@ -32,9 +32,7 @@ PROJECT = os.environ.get("GCP_PROJECT", "ac215-poisson")
 REGION = os.environ.get("REGION", "us-central1")
 BUCKET = os.environ.get("GCS_BUCKET", "poisson-app")
 PIPELINE_ROOT = os.environ.get("PIPELINE_ROOT", f"gs://{BUCKET}/vertex-pipelines")
-IMAGE = os.environ.get(
-    "PIPELINE_IMAGE", f"{REGION}-docker.pkg.dev/{PROJECT}/poisson/fish-detection-pipeline:latest"
-)
+IMAGE = os.environ.get("PIPELINE_IMAGE", f"{REGION}-docker.pkg.dev/{PROJECT}/poisson/fish-detection-pipeline:latest")
 # e.g. NVIDIA_TESLA_T4: compile-time, applies to the pseudo-label and train steps
 ACCELERATOR = os.environ.get("ACCELERATOR", "")
 SPEC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vertex_pipeline.json")
@@ -59,8 +57,9 @@ def prepare_fishnet(frame_limit: int, dataset: Output[Dataset]):
 
 
 @dsl.component(base_image=IMAGE)
-def pseudo_label_inat(base: Input[Dataset], photos_uri: str, photo_limit: int,
-                      conf: float, labeler: str, dataset: Output[Dataset]):
+def pseudo_label_inat(
+    base: Input[Dataset], photos_uri: str, photo_limit: int, conf: float, labeler: str, dataset: Output[Dataset]
+):
     """Generate fish boxes for iNaturalist angler photos with YOLO-World and append them."""
     import subprocess
     import sys
@@ -72,17 +71,35 @@ def pseudo_label_inat(base: Input[Dataset], photos_uri: str, photo_limit: int,
     download_prefix(base.uri, yolo)
     found = download_prefix(photos_uri, photos, limit=photo_limit, suffix=".jpg")
     subprocess.run(
-        [sys.executable, "/app/pseudo_label.py", "--images", photos, "--out", yolo,
-         "--model", labeler, "--conf", str(conf)],
-        check=True, cwd="/tmp",  # labeler weights download to the cwd
+        [
+            sys.executable,
+            "/app/pseudo_label.py",
+            "--images",
+            photos,
+            "--out",
+            yolo,
+            "--model",
+            labeler,
+            "--conf",
+            str(conf),
+        ],
+        check=True,
+        cwd="/tmp",  # labeler weights download to the cwd
     )
     upload_dir(yolo, dataset.uri)
     dataset.metadata["inat_photos"] = found
 
 
 @dsl.component(base_image=IMAGE)
-def train_detector(dataset: Input[Dataset], epochs: int, batch: int, imgsz: int,
-                   publish: bool, model: Output[Model], metrics: Output[Metrics]):
+def train_detector(
+    dataset: Input[Dataset],
+    epochs: int,
+    batch: int,
+    imgsz: int,
+    publish: bool,
+    model: Output[Model],
+    metrics: Output[Metrics],
+):
     """Fine-tune the nano YOLO with train.py (its W&B logging and GCS upload included)."""
     import glob
     import json
@@ -102,14 +119,27 @@ def train_detector(dataset: Input[Dataset], epochs: int, batch: int, imgsz: int,
     env = dict(os.environ)
     try:  # W&B tracking if the key is in Secret Manager; train without it otherwise
         from google.cloud import secretmanager
-        name = f"projects/{os.environ.get('CLOUD_ML_PROJECT_ID', 'ac215-poisson')}/secrets/wandb-api-key/versions/latest"
+
+        name = (
+            f"projects/{os.environ.get('CLOUD_ML_PROJECT_ID', 'ac215-poisson')}/secrets/wandb-api-key/versions/latest"
+        )
         response = secretmanager.SecretManagerServiceClient().access_secret_version(name=name)
         env["WANDB_API_KEY"] = response.payload.data.decode().strip()
     except Exception as error:
         print(f"No W&B key from Secret Manager ({error}); training untracked")
 
-    cmd = [sys.executable, "/app/train.py", "--data", f"{yolo}/fish.yaml",
-           "--epochs", str(epochs), "--batch", str(batch), "--imgsz", str(imgsz)]
+    cmd = [
+        sys.executable,
+        "/app/train.py",
+        "--data",
+        f"{yolo}/fish.yaml",
+        "--epochs",
+        str(epochs),
+        "--batch",
+        str(batch),
+        "--imgsz",
+        str(imgsz),
+    ]
     if publish:
         cmd.append("--upload")
     subprocess.run(cmd, check=True, cwd="/app", env=env)
@@ -129,9 +159,8 @@ def evaluate_detector(dataset: Input[Dataset], model: Input[Model], metrics: Out
     import sys
 
     sys.path.insert(0, "/app")
-    from ultralytics import YOLO
-
     from pipeline_utils import download_prefix
+    from ultralytics import YOLO
 
     yolo = "/tmp/yolo"
     download_prefix(dataset.uri, yolo)
@@ -145,11 +174,12 @@ def evaluate_detector(dataset: Input[Dataset], model: Input[Model], metrics: Out
     metrics.log_metric("recall", float(result.box.mr))
 
 
-@dsl.pipeline(name="fish-detector-training",
-              description="FishNet prep -> iNaturalist pseudo-labels -> train -> evaluate")
+@dsl.pipeline(
+    name="fish-detector-training", description="FishNet prep -> iNaturalist pseudo-labels -> train -> evaluate"
+)
 def fish_detector_pipeline(
-    fishnet_frames: int = 0,          # 0 = every labeled frame (~86k)
-    inat_photos: int = 0,             # 0 = every photo under inat_images
+    fishnet_frames: int = 0,  # 0 = every labeled frame (~86k)
+    inat_photos: int = 0,  # 0 = every photo under inat_images
     inat_images: str = INAT_IMAGES,
     label_conf: float = 0.35,
     labeler: str = "yolov8x-worldv2.pt",
@@ -161,16 +191,17 @@ def fish_detector_pipeline(
     prep = prepare_fishnet(frame_limit=fishnet_frames)
     prep.set_cpu_limit("8").set_memory_limit("16G")
 
-    labeled = pseudo_label_inat(base=prep.outputs["dataset"], photos_uri=inat_images,
-                                photo_limit=inat_photos, conf=label_conf, labeler=labeler)
+    labeled = pseudo_label_inat(
+        base=prep.outputs["dataset"], photos_uri=inat_images, photo_limit=inat_photos, conf=label_conf, labeler=labeler
+    )
     labeled.set_cpu_limit("8").set_memory_limit("16G")
 
-    trained = train_detector(dataset=labeled.outputs["dataset"], epochs=epochs,
-                             batch=batch, imgsz=imgsz, publish=publish)
+    trained = train_detector(
+        dataset=labeled.outputs["dataset"], epochs=epochs, batch=batch, imgsz=imgsz, publish=publish
+    )
     trained.set_cpu_limit("8").set_memory_limit("32G")
 
-    evaluated = evaluate_detector(dataset=labeled.outputs["dataset"],
-                                  model=trained.outputs["model"])
+    evaluated = evaluate_detector(dataset=labeled.outputs["dataset"], model=trained.outputs["model"])
     evaluated.set_cpu_limit("8").set_memory_limit("16G")
 
     if ACCELERATOR:  # GPU for the two model-heavy steps

@@ -27,22 +27,19 @@ RUNS = [
     {
         "name": "run_1794008496",
         "notes": "Fish detector v1: FishNet only. Strong on deck frames, failed on "
-                 "handheld angler photos (the reason for the iNaturalist pseudo-labels).",
+        "handheld angler photos (the reason for the iNaturalist pseudo-labels).",
         "log": None,  # no console log was kept; final metrics only
     },
     {
         "name": "run_1794104166",
-        "notes": "Fish detector v2 (deployed): FishNet + iNaturalist pseudo-labels "
-                 "(YOLO-World, conf >= 0.35).",
+        "notes": "Fish detector v2 (deployed): FishNet + iNaturalist pseudo-labels (YOLO-World, conf >= 0.35).",
         "log": "models/fish-detector/logs/gpu_run2_1794104170.log",
     },
 ]
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Final progress line of a training epoch: "  3/40  11.2G  1.23  0.85  1.01  57  640: 100%|..."
-EPOCH = re.compile(
-    r"^\s*(\d+)/(\d+)\s+\S+\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+\d+\s+\d+:\s+100%"
-)
+EPOCH = re.compile(r"^\s*(\d+)/(\d+)\s+\S+\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+\d+\s+\d+:\s+100%")
 # Per-epoch val summary: "all  6710  10468  0.787  0.667  0.751  0.449"
 VAL = re.compile(r"^\s*all\s+\d+\s+\d+\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*$")
 
@@ -68,12 +65,14 @@ def parse_log(text):
             continue
         m = VAL.match(line)
         if m and history and "metrics/mAP50(B)" not in history[-1]:
-            history[-1].update({
-                "metrics/precision(B)": float(m.group(1)),
-                "metrics/recall(B)": float(m.group(2)),
-                "metrics/mAP50(B)": float(m.group(3)),
-                "metrics/mAP50-95(B)": float(m.group(4)),
-            })
+            history[-1].update(
+                {
+                    "metrics/precision(B)": float(m.group(1)),
+                    "metrics/recall(B)": float(m.group(2)),
+                    "metrics/mAP50(B)": float(m.group(3)),
+                    "metrics/mAP50-95(B)": float(m.group(4)),
+                }
+            )
     return history
 
 
@@ -88,8 +87,7 @@ def main(args):
     if key:
         wandb.login(key=key)
     elif os.environ.get("WANDB_MODE") != "offline":
-        raise SystemExit("No W&B key: set WANDB_API_KEY, add secrets/wandb.txt, "
-                         "or use WANDB_MODE=offline")
+        raise SystemExit("No W&B key: set WANDB_API_KEY, add secrets/wandb.txt, or use WANDB_MODE=offline")
 
     bucket = storage.Client(project=PROJECT_ID).bucket(BUCKET)
     for spec in RUNS:
@@ -101,10 +99,15 @@ def main(args):
         config = {k: metrics[k] for k in ("model", "epochs", "imgsz", "fraction")}
         config["gcs_model"] = f"gs://{BUCKET}/{gcs_dir}/best.onnx"
 
-        run = wandb.init(entity=WANDB_ENTITY, project=WANDB_PROJECT,
-                         name=spec["name"], config=config,
-                         notes=spec["notes"], job_type="detector-training",
-                         tags=["fish-detector", "backfill"])
+        run = wandb.init(
+            entity=WANDB_ENTITY,
+            project=WANDB_PROJECT,
+            name=spec["name"],
+            config=config,
+            notes=spec["notes"],
+            job_type="detector-training",
+            tags=["fish-detector", "backfill"],
+        )
         if spec["log"]:
             if args.log_file:
                 with open(args.log_file, errors="replace") as f:
