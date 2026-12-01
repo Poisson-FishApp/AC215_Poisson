@@ -1,5 +1,5 @@
 # Use the official Debian-hosted Python image
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm AS base
 
 # Tell Python to disable buffering so we don't lose any logs.
 ENV PYTHONUNBUFFERED=1
@@ -34,3 +34,14 @@ EXPOSE 9000
 # Serve the API on port 9000, or on the port Cloud Run sets in PORT (8080). No uvicorn access log:
 # api/monitoring.py logs each request as structured JSON instead
 CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-9000} --no-access-log"]
+
+
+# -- Tests (CI): docker build --target test -t poisson-api-service:test . && docker run --rm poisson-api-service:test
+# The image above already has the dev tools (uv sync installs them) and tests/; this only runs them.
+# tests/system/ is skipped unless the app is running (see tests/system/README.md).
+FROM base AS test
+CMD ["pytest", "-v"]
+
+
+# -- The served image: the default target (docker compose, deploy.sh)
+FROM base AS production

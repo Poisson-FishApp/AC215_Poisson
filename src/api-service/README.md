@@ -86,21 +86,26 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 
 ## Tests
 
-From this folder:
+From this folder (unit and integration; the system tests skip unless the app is running):
 
 ```bash
-docker build -t poisson-api-service .
-```
-
-```bash
-docker run --rm poisson-api-service pytest -q
+uv run pytest                                   # or, as CI does:
+docker build --target test -t poisson-api-service:test . && docker run --rm poisson-api-service:test
+uv run pytest tests/unit tests/integration --cov --cov-report=term-missing   # with coverage
 ```
 
 The services it calls are stubbed, so no other server is needed.
 
 | File | Checks |
 |---|---|
-| `tests/test_api.py` | Each endpoint's response shape; what `/chat` and `/predict` forward (the jurisdiction only when known); error mapping (`400`, `502`, `503` when a service is down); input validation; CORS |
-| `tests/test_limits.py` | Each size limit (`422`, and the largest allowed request still goes through); the per-client rate limit (`429`, `Retry-After`, the one-minute window); which IP address counts |
-| `tests/test_service_auth.py` | ID tokens for `https://` services only, reused, refreshed when expired; `503` without one |
-| `tests/test_monitoring.py` | One log entry per request with its calls and fields (never the question's text), the model version, and a request ID matching the `X-Request-ID` header; `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |
+| `tests/unit/test_limits.py` | Which IP address counts; the rate limiter's per-client counts, `Retry-After`, off switch and memory cleanup |
+| `tests/unit/test_service_auth.py` | ID tokens for `https://` services only, reused, refreshed when expired |
+| `tests/unit/test_monitoring.py` | The Cloud Logging JSON format; log severity by status |
+| `tests/unit/test_models.py` | What the request and response models accept and refuse |
+| `tests/integration/test_api.py` | Each endpoint's response shape; what `/chat` and `/predict` forward (the jurisdiction only when known); error mapping (`400`, `502`, `503` when a service is down); input validation; CORS |
+| `tests/integration/test_chat_limits.py` | Each size limit (`422`, and the largest allowed request still goes through); the per-client rate limit through `/chat` (`429`, the one-minute window) |
+| `tests/integration/test_chat_auth.py` | `/chat` sends an ID token to a Cloud Run rag-service; `503` without one |
+| `tests/integration/test_request_logging.py` | One log entry per request with its calls and fields (never the question's text), the model version, and a request ID matching the `X-Request-ID` header; `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |
+| `tests/system/test_user_flows.py` | The app's user flows across the running containers ([tests/system/README.md](tests/system/README.md)) |
+
+The testing strategy, every way to run the tests and the CI pipeline: [docs/testing.md](../../docs/testing.md).

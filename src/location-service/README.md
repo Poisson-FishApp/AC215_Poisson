@@ -161,15 +161,20 @@ uv run python location_service.py serve       # --port to change it
 ### Tests
 
 ```bash
-uv run pytest
+uv run pytest                     # or, as CI does:
+docker build --target test -t poisson-location-service:test . && docker run --rm poisson-location-service:test
 ```
 
-They use zero-shot's `geo/jurisdictions.geojson` (or `JURISDICTIONS_FILE`) and are skipped without it. They cover:
+They use `tests/fixtures/jurisdictions_small.geojson`, a 384 KB copy of the release's boundaries (simplified
+to ~1 km; rebuild it with `tests/fixtures/make_small_jurisdictions.py` after the boundaries change), so they
+need no credentials. `JURISDICTIONS_FILE=../zero-shot/geo/jurisdictions.geojson uv run pytest` runs them on
+the full file. `tests/unit/` covers:
 - 23 known points (state vs federal waters at the 3 and 9 nm lines, council boundaries, the Great Lakes, Canada, the Bahamas, Puerto Rico);
 - photos generated with GPS and dates in their EXIF: JPEG and HEIC, east of 180° (the Aleutians), the southern hemisphere, no GPS, a blank (0, 0) fix, a stated GPS error near the 9 nm line;
 - the date order;
-- manual choices and bad requests;
-- the HTTP endpoints.
+- manual choices and bad requests.
+
+`tests/integration/` covers the HTTP endpoints. More in [docs/testing.md](../../docs/testing.md).
 
 ### Settings
 

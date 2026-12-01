@@ -17,8 +17,18 @@ dependencies = [
     "uvicorn[standard]>=0.34.0",
 ]
 
+[tool.pytest.ini_options]
+# Tests import the service (`location_service`) and tests/helpers.py directly
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*"]
+
 [dependency-groups]
 dev = [
     "httpx>=0.27",                # FastAPI's TestClient
     "pytest>=8.0",
+    "pytest-cov>=6.0",            # coverage reports (CI fails below 50%)
 ]

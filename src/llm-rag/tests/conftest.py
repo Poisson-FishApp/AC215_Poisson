@@ -1,5 +1,8 @@
 import os
 
+os.environ.setdefault("GCP_PROJECT", "test-project")  # chat.py reads it at import
+
+import chat
 import pytest
 from helpers import make_response
 from regs_data_input import discover_tools
@@ -36,3 +39,20 @@ def fake_web(monkeypatch):
     monkeypatch.setattr(discover_tools.session, "get", fake_get)
     fake_get.pages, fake_get.requested = pages, requested
     return fake_get
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    """No Vertex AI: a constant embedding, and an answer that cites excerpts [2] and [1]."""
+    prompts = []
+
+    def fake_generate(prompt):
+        prompts.append(prompt)
+        return fake_generate.reply
+
+    fake_generate.reply = "The size limit is 20 inches [2]. The bag limit is 5 per person [1][2]."
+    fake_generate.prompts = prompts
+    monkeypatch.setattr(chat, "generate_query_embedding", lambda text: [0.0] * 4)
+    monkeypatch.setattr(chat, "generate", fake_generate)
+    monkeypatch.setattr(chat, "federal_states", lambda: ["Federal"])
+    return fake_generate

@@ -1,45 +1,13 @@
-"""Detector tests with a stubbed ONNX session: no model download, no network.
+"""detector-service over HTTP, with a stubbed ONNX session (tests/helpers.py): no model download, no network.
 
-The stub pretends the model saw one fish at a fixed box in detector-input
-pixels; the tests check the service's own work around it — letterbox mapping
-back to image pixels, the confidence cutoff, margin expansion, the off switch
-and input validation.
+The stub pretends the model saw one fish at a fixed box in detector-input pixels; the tests check the
+service's own work around it through the FastAPI app: letterbox mapping back to image pixels, the
+confidence cutoff, the off switch and input validation.
 """
 
-import io
-import os
-import sys
-
-import numpy as np
+from detector_service import create_app
 from fastapi.testclient import TestClient
-from PIL import Image
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from detector_service import Detector, create_app  # noqa: E402
-
-
-def image_bytes(width=200, height=100):
-    buffer = io.BytesIO()
-    Image.new("RGB", (width, height), (0, 120, 200)).save(buffer, "JPEG")
-    return buffer.getvalue()
-
-
-class FakeSession:
-    """One anchor with a fish box (xc, yc, w, h in detector-input pixels) at `score`."""
-
-    def __init__(self, xc, yc, w, h, score):
-        self.pred = np.zeros((1, 5, 2), dtype=np.float32)
-        self.pred[0, :, 0] = [xc, yc, w, h, score]
-
-    def run(self, *args, **kwargs):
-        return [self.pred]
-
-
-def fake_detector(xc=320.0, yc=320.0, w=160.0, h=96.0, score=0.9):
-    detector = Detector.__new__(Detector)  # skip __init__: no model file involved
-    detector.session = FakeSession(xc, yc, w, h, score)
-    detector.input_name = "images"
-    return detector
+from helpers import fake_detector, image_bytes
 
 
 def test_detect_maps_the_box_back_to_image_pixels():

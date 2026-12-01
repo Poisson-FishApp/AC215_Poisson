@@ -1,6 +1,8 @@
 # Poisson
 Fishing species identification and regulations guidance
 
+[![CI](https://github.com/Poisson-FishApp/Poisson/actions/workflows/ci.yml/badge.svg)](https://github.com/Poisson-FishApp/Poisson/actions/workflows/ci.yml)
+
 **Authors:** Emily Weng, Katelyn Power, & Adriana Manjon
 
 Poisson helps anglers decide what to do with a fish they've caught. Take a photo, and the app identifies the species and explains the fishing regulations that apply where it was caught, with sources. Then keep asking questions in a chat ("What's the bag limit in Georgia?").
@@ -20,7 +22,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [Monitoring](#monitoring)
 - [Configuration](#configuration)
 - [Data and versioning](#data-and-versioning)
-- [Testing](#testing)
+- [Testing and CI](#testing-and-ci)
 - [Troubleshooting](#troubleshooting)
 - [Project proposal](#project-proposal)
 
@@ -111,8 +113,13 @@ Local ports: frontend 8080, api-service 9000, chromadb 8000, cnn-deploy 8001, ze
 
 ```
 Poisson/
+├── .github/workflows/ci.yml    # CI: lint, build, unit / integration / system tests, coverage (docs/testing.md)
 ├── docker-compose.yml          # every container, run from the repo root
+├── docker-compose.ci.yml       # the app with stand-in models, for system tests (no GCP access needed)
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
+├── ruff.toml                   # Python lint and format rules
+├── .pre-commit-config.yaml     # lint and format checks on each commit
+├── docs/                       # testing.md: test strategy, how to run every test, the CI pipeline
 ├── deploy.sh                   # Cloud Run deployment
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
@@ -169,6 +176,7 @@ Open http://localhost:8080. API docs: http://localhost:9000/docs.
 - **The chat** needs a ChromaDB index: build it once with `python cli.py --pipeline` in the llm-rag container ([below](#running-the-pipelines)).
 - **Edits:** the frontend, API and rag-service folders are mounted, so edits apply on reload. Rebuild the model servers after changing their code.
 - **With the CNN instead:** `CLASSIFIER=cnn docker compose --profile cnn up --build` (it ignores the location).
+- **Without GCP access** (no keys, no model download): `docker compose -f docker-compose.ci.yml up -d --build --wait` starts the frontend (http://localhost:8080), the API (http://localhost:9000) and location-service, with stand-ins for the fish identifier, the detector and the chat that give fixed answers. It's what the system tests use ([Testing and CI](#testing-and-ci)).
 
 Stop with Ctrl+C or `docker compose down`.
 
@@ -335,15 +343,21 @@ dvc get https://github.com/Poisson-FishApp/AC215_Poisson src/llm-rag/species/spe
 
 Tags made before the move into `src/` (`dataset_v1`, `dataset_v2`, `rag_docs_v2`) use paths without `src/`. The ChromaDB server's data and the chunk and embedding files (`src/llm-rag/docker-volumes/`, `outputs/`) are local only; rebuild them with `python cli.py --pipeline`.
 
-## Testing
+## Testing and CI
 
-| Tests | Run |
-|---|---|
-| `src/api-service/tests/`: endpoints, limits, ID tokens, request logging (other services stubbed) | from the folder: `docker build -t poisson-api-service .` then `docker run --rm poisson-api-service pytest -q` |
-| `src/llm-rag/tests/`: chunking, retrieval and chat, species tags, the index, rag-service's limits | from the repo root: `docker compose run --rm --no-deps llm-rag-cli python -m pytest tests -q` |
-| `src/detector-service/tests/`, `src/location-service/tests/` | see each README |
+Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 50% for each backend service; currently 71–98%). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
 
-The image pipeline has a leakage audit (`python cli.py --audit`), and the end-to-end pipeline is a smoke test of every container.
+| Tests | Where | Run (from the repo root) |
+|---|---|---|
+| Unit and integration, per service | `src/{api-service,location-service,detector-service,llm-rag}/tests/{unit,integration}/` | `cd src/api-service && uv run pytest` (same in each folder); or in Docker as CI does: `docker build --target test -t poisson-api-service:test src/api-service && docker run --rm poisson-api-service:test` |
+| System: the user flows across the running app | `src/api-service/tests/system/` | `docker compose -f docker-compose.ci.yml up -d --build --wait`, then `mkdir -p test-results && docker compose -f docker-compose.ci.yml run --rm system-tests`, then `docker compose -f docker-compose.ci.yml down` |
+| Frontend | `src/frontend/src/**/*.test.js(x)` | `cd src/frontend && npm ci && npm test` |
+| Coverage | | `cd src/api-service && uv run pytest tests/unit tests/integration --cov --cov-report=term-missing` |
+| Lint and format | `ruff.toml`, `src/frontend/eslint.config.js` | `uvx ruff check . && uvx ruff format --check .`, `cd src/frontend && npm run lint`, or all at once: `pre-commit run --all-files` |
+
+To run the lint and format checks on each commit: `pip install pre-commit && pre-commit install` (once).
+
+None of these need GCP keys: the services they don't run are stubbed. The real models and the regulation chat are checked by the end-to-end pipeline ([`pipeline/`](pipeline/README.md)); the image pipeline has a leakage audit (`python cli.py --audit`).
 
 ## Troubleshooting
 

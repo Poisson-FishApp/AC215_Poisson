@@ -15,9 +15,17 @@ dependencies = [
 [tool.pytest.ini_options]
 # Let tests import the app as `api.main` (pytest otherwise only adds tests/ to the path)
 pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "system: needs the whole app running (tests/system/); skipped when it isn't reachable",
+]
+
+[tool.coverage.run]
+source = ["api"]
 
 [dependency-groups]
 dev = [
     "httpx>=0.28.0",   # used by FastAPI's TestClient
     "pytest>=8.3.0",
+    "pytest-cov>=6.0",   # coverage reports (CI fails below 50%)
 ]

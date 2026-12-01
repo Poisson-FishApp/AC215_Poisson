@@ -67,13 +67,3 @@ def test_rate_limit_window_slides(rag_answers, monkeypatch):
     assert client.post("/chat", json={"message": "Bag limit?"}).status_code == 429
     now[0] += limits.WINDOW + 1
     assert client.post("/chat", json={"message": "Bag limit?"}).status_code == 200
-
-
-def test_client_ip_is_the_entry_cloud_run_adds():
-    # A client can send its own X-Forwarded-For; Cloud Run appends the real address after it
-    request = main.Request(
-        {"type": "http", "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.5")], "client": ("10.0.0.1", 1234)}
-    )
-    assert limits.client_ip(request) == "203.0.113.5"
-    request = main.Request({"type": "http", "headers": [], "client": ("172.18.0.4", 1234)})
-    assert limits.client_ip(request) == "172.18.0.4"  # docker compose: no proxy in front

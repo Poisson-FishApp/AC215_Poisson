@@ -71,5 +71,6 @@ __pycache__
 coverage.xml
 htmlcov/
 test-results/
+reports/
 .pytest_cache/
 .ruff_cache/

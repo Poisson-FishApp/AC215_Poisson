@@ -49,13 +49,15 @@ GOOGLE_APPLICATION_CREDENTIALS=../../../secrets/data-service-account.json uv run
 ## Tests
 
 ```bash
-uv run pytest
+uv run pytest                     # or, as CI does:
+docker build --target test -t poisson-detector-service:test . && docker run --rm poisson-detector-service:test
 ```
 
-The ONNX session is stubbed, so the tests check the service's own work — the
-letterbox mapping back to image pixels, the confidence cutoff, margin
-expansion, the `DETECTOR_ENABLED=false` switch and input validation — without
-downloading a model.
+The ONNX session is stubbed (`tests/helpers.py`), so the tests check the service's own work without
+downloading a model. `tests/unit/`: the letterbox mapping back to image pixels, clipping, the confidence
+cutoff, margin expansion, decoding, and loading the model from a file or the bucket. `tests/integration/`:
+the HTTP endpoints, the `DETECTOR_ENABLED=false` switch and input validation. More in
+[docs/testing.md](../../docs/testing.md).
 
 ## Cloud Run
 

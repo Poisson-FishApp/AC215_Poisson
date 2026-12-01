@@ -1,75 +1,9 @@
-"""Tests for location_service.py. They need a jurisdictions.geojson: JURISDICTIONS_FILE, or zero-shot's
-geo/jurisdictions.geojson (built by src/zero-shot/jurisdictions.py); without one they're skipped.
+"""LocationService on its own: points, photos' EXIF, the device's GPS and manual choices -> jurisdiction and
+catch date. Uses tests/fixtures/jurisdictions_small.geojson (see tests/conftest.py)."""
 
-    uv run pytest
-"""
-
-import io
-import os
-import sys
-from fractions import Fraction
-
+import location_service as ls
 import pytest
-from PIL import Image
-from PIL.TiffImagePlugin import IFDRational
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-SERVICE_DIR = os.path.dirname(HERE)
-sys.path.insert(0, SERVICE_DIR)
-import location_service as ls  # noqa: E402
-
-GEOJSON = os.environ.get("JURISDICTIONS_FILE") or os.path.join(
-    SERVICE_DIR, "..", "zero-shot", "geo", "jurisdictions.geojson"
-)
-pytestmark = pytest.mark.skipif(not os.path.exists(GEOJSON), reason=f"no {GEOJSON}")
-
-
-@pytest.fixture(scope="module")
-def service():
-    ls.JURISDICTIONS_FILE = GEOJSON
-    return ls.LocationService()
-
-
-@pytest.fixture(scope="module")
-def client(service):
-    from fastapi.testclient import TestClient
-
-    return TestClient(ls.create_app(service))
-
-
-def photo(lat=None, lon=None, taken=None, offset=None, error=None, fmt="JPEG"):
-    """A small image with GPS and date written into its EXIF, as a phone would."""
-    image = Image.new("RGB", (32, 32), "steelblue")
-    exif = Image.Exif()
-    if lat is not None:
-
-        def dms(x):
-            x = abs(x)
-            d = int(x)
-            m = int((x - d) * 60)
-            s = (x - d - m / 60) * 3600
-            return tuple(IFDRational(Fraction(v).limit_denominator(10000)) for v in (d, m, s))
-
-        gps = exif.get_ifd(ls.GPS_IFD)
-        gps.update(
-            {
-                ls.GPS_LAT_REF: "N" if lat >= 0 else "S",
-                ls.GPS_LAT: dms(lat),
-                ls.GPS_LON_REF: "E" if lon >= 0 else "W",
-                ls.GPS_LON: dms(lon),
-            }
-        )
-        if error is not None:
-            gps[ls.GPS_ERROR] = IFDRational(Fraction(error))
-    if taken:
-        details = exif.get_ifd(ls.EXIF_IFD)
-        details[ls.DATETIME_ORIGINAL] = taken
-        if offset:
-            details[ls.OFFSET_ORIGINAL] = offset
-    buf = io.BytesIO()
-    image.save(buf, format=fmt, exif=exif)
-    return buf.getvalue()
-
+from helpers import photo
 
 # Known points, as in zero-shot's jurisdictions.py
 KNOWN = [
@@ -233,26 +167,3 @@ def test_manual_unknown(service):
 def test_bad_requests(body):
     with pytest.raises(ValueError):
         ls.LocateRequest(**body)
-
-
-# -- HTTP ---------------------------------------------------------------------------
-def test_http(client):
-    assert client.get("/health").json()["jurisdictions"] == 58
-    choices = client.get("/jurisdictions").json()
-    assert len(choices["states"]) == 51 and len(choices["federal"]) == 7 and choices["outside"] == ls.OUTSIDE
-
-    r = client.post(
-        "/locate/photo",
-        files={"file": ("fish.jpg", photo(27.95, -82.46), "image/jpeg")},
-        data={"client_date": "2026-11-09"},
-    )
-    assert r.status_code == 200 and r.json()["jurisdiction"] == "Florida" and r.json()["needs_confirmation"] is False
-
-    assert client.post("/locate/photo", files={"file": ("empty.jpg", b"", "image/jpeg")}).status_code == 400
-    assert client.post("/locate/photo", files={"file": ("x.jpg", b"text", "image/jpeg")}).status_code == 400
-
-    r = client.post("/locate", json={"latitude": 41.40, "longitude": -67.80, "accuracy_m": 15})
-    assert r.status_code == 200 and r.json()["jurisdiction"] == "Federal - New England"
-    assert client.post("/locate", json={"latitude": 95, "longitude": 0}).status_code == 422
-    assert client.post("/locate", json={"jurisdiction": "Atlantis"}).status_code == 400
-    assert client.post("/locate", json={"jurisdiction": "Maine", "catch_date": "May 1"}).status_code == 400

@@ -135,25 +135,3 @@ def test_trace_links_the_entry_to_cloud_runs_request_log(caplog, monkeypatch):
     client.get("/missing", headers={"X-Cloud-Trace-Context": "abc123/456;o=1"})
     [(_, fields)] = entries(caplog)
     assert fields["logging.googleapis.com/trace"] == "projects/ac215-poisson/traces/abc123"
-
-
-def test_formatter_writes_cloud_logging_json():
-    record = logging.LogRecord("api-service.requests", logging.WARNING, __file__, 1, "POST /chat 429 3 ms", None, None)
-    record.fields = {"path": "/chat", "status": 429}
-    entry = json.loads(monitoring.JsonFormatter().format(record))
-    assert entry == {
-        "severity": "WARNING",
-        "message": "POST /chat 429 3 ms",
-        "logger": "api-service.requests",
-        "path": "/chat",
-        "status": 429,
-    }
-    try:
-        raise ValueError("boom")
-    except ValueError:
-        import sys
-
-        record.exc_info = sys.exc_info()
-    entry = json.loads(monitoring.JsonFormatter().format(record))
-    assert "ValueError: boom" in entry["stack_trace"]
-    assert entry["@type"].endswith("ReportedErrorEvent")

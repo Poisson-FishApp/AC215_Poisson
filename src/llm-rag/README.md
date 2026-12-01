@@ -405,19 +405,26 @@ Current version: `species_v1.2`. To get an old version without touching the curr
 
 ## 3. Tests
 
-`tests/` covers:
+`tests/unit/` covers:
 - the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download;
 - the chat (`test_chat.py`): state and species filtering, location handling, citation renumbering;
-- species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed;
-- the embedded index (`test_rag_index.py`): publish and fetch with a stand-in bucket, a real in-process ChromaDB, refusing mismatched versions and unsafe archives;
-- `rag_service.py`'s size limits (`test_rag_service.py`).
+- species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed.
 
-Gemini, ChromaDB and the websites are faked, so the tests need no credentials. Inside the container (or `docker compose run --rm --no-deps llm-rag-cli python -m pytest tests -q` from the repo root):
+`tests/integration/` covers:
+- `rag_service.py` over HTTP (`test_rag_service.py`): `/chat` and `/health` with a fake index and Gemini, and the size limits;
+- the embedded index (`test_rag_index.py`): publish and fetch with a stand-in bucket, a real in-process ChromaDB, refusing mismatched versions and unsafe archives;
+- the live agency websites (`test_discover_tools_live.py`, opt-in).
+
+Gemini, ChromaDB and the websites are faked (`tests/conftest.py`, `tests/chat_fakes.py`), so the tests need no credentials. From this folder with uv, inside the container, or from the repo root with `docker compose run --rm --no-deps llm-rag-cli python -m pytest -q`:
 
 ```bash
-pytest -q                          # offline tests; HTTP is faked, takes a few seconds
-RUN_NETWORK_TESTS=1 pytest -q -rs  # also check every entry_url in state_agencies.csv against the live sites (~1 min)
+uv run pytest -q                          # offline tests; HTTP is faked, takes a few seconds
+uv run pytest tests/unit -v               # one level
+uv run pytest --cov --cov-report=term     # with coverage (what's measured: [tool.coverage.run] in pyproject.toml)
+RUN_NETWORK_TESTS=1 uv run pytest -q -rs  # also check every entry_url in state_agencies.csv against the live sites (~1 min)
 ```
+
+As CI does: `docker build -f Dockerfile.rag-service --target test -t poisson-rag-service:test . && docker run --rm poisson-rag-service:test`. More in [docs/testing.md](../../docs/testing.md).
 
 The live tests skip sites that block automated clients (403 or a bot-protection page) and fail on anything else, such as an entry URL that now returns 404. A failure can also be a site that is temporarily down.
 

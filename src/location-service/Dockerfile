@@ -52,3 +52,15 @@ EXPOSE 8003
 # Default: pull the release's boundaries and serve.
 # One-off instead:  docker run ... <image> python location_service.py point 27.98 -83.60
 CMD ["python", "location_service.py", "serve"]
+
+
+# -- Tests (CI): docker build --target test -t poisson-location-service:test . && docker run --rm poisson-location-service:test
+# Adds the dev tools (pytest, pytest-cov) and tests/ on top of the served image; the default build leaves them out.
+FROM base AS test
+RUN uv sync --locked --no-install-project
+COPY --chown=appuser:appuser tests ./tests
+CMD ["pytest", "-v"]
+
+
+# -- The served image: the default target (docker compose, deploy.sh)
+FROM base AS production

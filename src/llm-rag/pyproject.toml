@@ -22,8 +22,9 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
-# Let tests import `regs_data_input` (pytest otherwise only adds tests/ to the path)
-pythonpath = ["."]
+# Let tests import the modules, `regs_data_input` and the shared test helpers in tests/
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
 markers = [
     "network: talks to live agency websites; skipped unless RUN_NETWORK_TESTS=1",
 ]
@@ -31,4 +32,12 @@ markers = [
 [dependency-groups]
 dev = [
     "pytest>=8.3.0",
+    "pytest-cov>=6.0",   # coverage reports (CI fails below 50%)
 ]
+
+[tool.coverage.run]
+# Everything rag-service runs (rag_service, chat, rag_index, species_tags and what they import) plus the
+# regulation-discovery tools. Left out: the pipeline entry points cli.py and chunking.py, which call
+# Vertex AI and GCS end to end and are exercised by the end-to-end pipeline (pipeline/), not unit tests.
+source = ["."]
+omit = ["tests/*", "cli.py", "chunking.py"]

@@ -1,0 +1,99 @@
+# The app for system tests (CI and local), with no GCP access needed. Run from the repo root.
+#
+#   docker compose -f docker-compose.ci.yml up -d --build --wait      start it; frontend http://localhost:8080,
+#                                                                     API http://localhost:9000 (docs at /docs)
+#   docker compose -f docker-compose.ci.yml run --rm system-tests     run src/api-service/tests/system/
+#   docker compose -f docker-compose.ci.yml down                      stop it
+#
+# Real: frontend (the production build, as on Cloud Run), api-service, location-service (with the small
+# boundaries file from its tests/fixtures instead of the release in GCS).
+# Stand-ins: detector-service, zero-shot-deploy and rag-service are one small server
+# (src/api-service/tests/system/stub_services.py) with fixed answers in the same shapes, since the real
+# ones need GCP credentials, a 1.7 GB model and a ChromaDB index.
+#
+# Uses the same ports as docker-compose.yml: stop the full app first (docker compose down).
+# Images are tagged :ci so they don't replace the full app's (dev) images.
+
+name: poisson-ci
+
+x-python-health: &python-health
+    interval: 3s
+    timeout: 5s
+    retries: 40
+
+services:
+    stub-models:
+        image: poisson-api-service:test
+        build:
+            context: ./src/api-service
+            target: test
+        command: ["uvicorn", "tests.system.stub_services:app", "--host", "0.0.0.0", "--port", "8100"]
+        healthcheck:
+            <<: *python-health
+            test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3)"]
+
+    location-service:
+        image: poisson-location-service:ci
+        build: ./src/location-service
+        environment:
+            JURISDICTIONS_FILE: /fixtures/jurisdictions_small.geojson
+        volumes:
+            - ./src/location-service/tests/fixtures:/fixtures:ro
+        ports:
+            - 8003:8003
+        healthcheck:
+            <<: *python-health
+            test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/health', timeout=3)"]
+
+    api-service:
+        image: poisson-api-service:ci
+        build: ./src/api-service
+        ports:
+            - 9000:9000
+        environment:
+            ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+            CLASSIFIER: zero-shot
+            ZERO_SHOT_DEPLOY_URL: http://stub-models:8100
+            DETECTOR_URL: http://stub-models:8100
+            RAG_SERVICE_URL: http://stub-models:8100
+            LOCATION_SERVICE_URL: http://location-service:8003
+        depends_on:
+            stub-models:
+                condition: service_healthy
+            location-service:
+                condition: service_healthy
+        healthcheck:
+            <<: *python-health
+            test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=3)"]
+
+    frontend:
+        image: poisson-frontend:ci
+        # The default target: lint-free source, `npm test` and `npm run build` in the build stage, then the
+        # bundle served by http-server. config.js stays empty, so the page calls port 9000 of its own host
+        build: ./src/frontend
+        ports:
+            - 8080:8080
+        depends_on:
+            api-service:
+                condition: service_healthy
+        healthcheck:
+            interval: 3s
+            timeout: 5s
+            retries: 40
+            test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+
+    # The system tests, from inside the network (so the same command works locally and in CI)
+    system-tests:
+        image: poisson-api-service:test
+        profiles: [tests]
+        command: ["pytest", "tests/system", "-v", "-p", "no:cacheprovider", "--junitxml=test-results/system.xml"]
+        environment:
+            API_URL: http://api-service:9000
+            FRONTEND_URL: http://frontend:8080
+        volumes:
+            - ./test-results:/app/test-results
+        depends_on:
+            api-service:
+                condition: service_healthy
+            frontend:
+                condition: service_healthy

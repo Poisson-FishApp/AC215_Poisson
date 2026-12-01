@@ -19,7 +19,7 @@ from regs_data_input.discover_tools import (
     tools_for,
 )
 
-LLM_RAG = Path(__file__).parent.parent
+LLM_RAG = Path(__file__).parents[2]  # tests/unit/ -> llm-rag/
 REGIONAL_CSV = LLM_RAG / "regs_data_input" / "regional_regulations.csv"
 NY = ["ny.gov"]
 

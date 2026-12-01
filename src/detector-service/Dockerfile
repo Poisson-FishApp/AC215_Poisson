@@ -53,3 +53,15 @@ EXPOSE 8004
 # Default: pull the detector and serve.
 # One-off instead:  docker run ... <image> python detector_service.py detect path/to/fish.jpg
 CMD ["python", "detector_service.py", "serve"]
+
+
+# -- Tests (CI): docker build --target test -t poisson-detector-service:test . && docker run --rm poisson-detector-service:test
+# Adds the dev tools (pytest, pytest-cov) and tests/ on top of the served image; the default build leaves them out.
+FROM base AS test
+RUN uv sync --locked --no-install-project
+COPY --chown=appuser:appuser tests ./tests
+CMD ["pytest", "-v"]
+
+
+# -- The served image: the default target (docker compose, deploy.sh)
+FROM base AS production

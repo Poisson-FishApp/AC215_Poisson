@@ -3,7 +3,7 @@
 # (or allow); the index comes from the bucket at startup instead (CHROMADB_PATH, see rag_service.py).
 # Built by deploy.sh with Cloud Build (the root cloudbuild.dockerfile.yaml); locally:
 #   docker build -f Dockerfile.rag-service -t rag-service .
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm AS base
 
 ENV PYTHONUNBUFFERED=1
 ENV LANG=C.UTF-8
@@ -30,3 +30,15 @@ COPY --chown=app:app . ./
 # Cloud Run sets PORT (8080); docker compose's rag-service uses 8005
 EXPOSE 8005
 CMD ["sh", "-c", "exec uvicorn rag_service:app --host 0.0.0.0 --port ${PORT:-8005}"]
+
+
+# -- Tests (CI): docker build -f Dockerfile.rag-service --target test -t poisson-rag-service:test .
+#                docker run --rm poisson-rag-service:test
+# Adds the dev tools (pytest, pytest-cov); tests/ is already copied above. Live-website tests stay skipped.
+FROM base AS test
+RUN uv sync --frozen --no-cache
+CMD ["pytest", "-v"]
+
+
+# -- The served image: the default target (docker compose, deploy.sh)
+FROM base AS production
