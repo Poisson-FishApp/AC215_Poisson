@@ -1,0 +1,128 @@
+// The catch panel on its own: what it shows for each state of a catch (no photo, identifying, a species,
+// guesses, no fish), the location line, and the controls it hands back to the app.
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import CatchPanel from './CatchPanel.jsx';
+
+const EMPTY = { photoUrl: null, species: null, scientificName: null, confidence: null, guesses: null,
+                noFish: false, identifying: false, place: null };
+const FLORIDA = { jurisdiction: 'Florida', kind: 'state', label: 'Florida', catch_date: '2026-11-08' };
+
+function panel(info = {}, props = {}) {
+    const handlers = { onChangeLocation: vi.fn(), onPhoto: vi.fn(), onSelect: vi.fn() };
+    render(<CatchPanel info={{ ...EMPTY, ...info }} {...handlers} {...props} />);
+    return handlers;
+}
+
+describe('before a photo', () => {
+    it('invites a photo and says a question works without one', () => {
+        panel();
+        expect(screen.getByText('No photo yet')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ask away' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /add a photo of your catch/i })).toBeInTheDocument();
+        expect(screen.getByText('No location set')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Set' })).toBeInTheDocument();
+    });
+
+    it('hands a chosen photo to the app, and ignores a non-image', async () => {
+        const user = userEvent.setup();
+        const { onPhoto } = panel();
+        const input = screen.getByTestId('panel-photo-input');
+        await user.upload(input, new File(['notes'], 'notes.txt', { type: 'text/plain' }));
+        expect(onPhoto).not.toHaveBeenCalled();
+        const photo = new File(['fish'], 'bass.jpg', { type: 'image/jpeg' });
+        await user.upload(input, photo);
+        expect(onPhoto).toHaveBeenCalledWith(photo);
+    });
+});
+
+describe('with a photo', () => {
+    it('shows the photo and a skeleton while identifying', () => {
+        panel({ photoUrl: 'blob:photo', identifying: true });
+        expect(screen.getByRole('img', { name: 'Your fish' })).toHaveAttribute('src', 'blob:photo');
+        expect(screen.getByText('Identifying…')).toBeInTheDocument();
+        expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+    });
+
+    it('names the species with its scientific name and how sure the classifier is', () => {
+        panel({ photoUrl: 'blob:photo', species: 'Largemouth bass', scientificName: 'Micropterus salmoides', confidence: 0.917 });
+        expect(screen.getByRole('heading', { name: 'Largemouth bass' })).toBeInTheDocument();
+        expect(screen.getByText('Micropterus salmoides')).toBeInTheDocument();
+        expect(screen.getByText('92% match')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /add another fish/i })).toBeInTheDocument();
+    });
+
+    it('does not repeat the name when the species has no separate scientific name', () => {
+        panel({ photoUrl: 'blob:photo', species: 'Procambarus clarkii', scientificName: 'Procambarus clarkii', confidence: 0.8 });
+        expect(screen.getAllByText('Procambarus clarkii')).toHaveLength(1);
+    });
+
+    it('lists the top three guesses when the species is uncertain', () => {
+        const guesses = [{ name: 'Scup', confidence: 0.4 }, { name: 'Pinfish', confidence: 0.3 },
+                         { name: 'Sheepshead', confidence: 0.1 }, { name: 'Black drum', confidence: 0.05 }];
+        panel({ photoUrl: 'blob:photo', guesses });
+        expect(screen.getByRole('heading', { name: 'Could be one of these' })).toBeInTheDocument();
+        const items = within(screen.getByRole('list')).getAllByRole('listitem');
+        expect(items.map((li) => li.textContent)).toEqual(['Scup40%', 'Pinfish30%', 'Sheepshead10%']);
+    });
+
+    it('asks for another photo when no fish was found', () => {
+        panel({ photoUrl: 'blob:photo', noFish: true });
+        expect(screen.getByText('No fish found')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Try another photo' })).toBeInTheDocument();
+    });
+});
+
+describe('the location line', () => {
+    it('shows the place and date, and lets the angler change it', async () => {
+        const user = userEvent.setup();
+        const { onChangeLocation } = panel({ place: FLORIDA });
+        expect(screen.getByText('Florida')).toBeInTheDocument();
+        expect(screen.getByText(/caught nov 8, 2026/i)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Change' }));
+        expect(onChangeLocation).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels federal waters and skips the date when there is none', () => {
+        panel({ place: { jurisdiction: 'Federal - Gulf', kind: 'federal' } });
+        expect(screen.getByText('Federal waters: Gulf')).toBeInTheDocument();
+        expect(screen.queryByText(/caught/i)).not.toBeInTheDocument();
+    });
+
+    it('freezes its controls while the app is busy', () => {
+        panel({ place: FLORIDA }, { busy: true });
+        expect(screen.getByRole('button', { name: 'Change' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /add a photo of your catch/i })).toBeDisabled();
+    });
+});
+
+describe('several catches', () => {
+    const catches = [
+        { key: 'a', photoUrl: 'blob:a', species: 'Largemouth bass' },
+        { key: 'b', photoUrl: 'blob:b', identifying: true },
+        { key: 'c', photoUrl: 'blob:c' },
+    ];
+
+    it('lists every catch, marks the active one, and switches on a click', async () => {
+        const user = userEvent.setup();
+        const { onSelect } = panel({ photoUrl: 'blob:a', species: 'Largemouth bass' }, { catches, activeKey: 'a' });
+        expect(screen.getByText('Your catches · 3')).toBeInTheDocument();
+        const active = screen.getByRole('button', { name: 'Largemouth bass: asking about this one' });
+        expect(active).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Ask about Identifying…' })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Ask about Photo 3' }));
+        expect(onSelect).toHaveBeenCalledWith('c');
+    });
+
+    it('is not shown for a single catch', () => {
+        panel({ photoUrl: 'blob:a' }, { catches: catches.slice(0, 1), activeKey: 'a' });
+        expect(screen.queryByText(/your catches/i)).not.toBeInTheDocument();
+    });
+
+    it('only the active catch stays clickable while busy', () => {
+        panel({ photoUrl: 'blob:a' }, { catches, activeKey: 'a', busy: true });
+        expect(screen.getByRole('button', { name: /asking about this one/i })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Ask about Photo 3' })).toBeDisabled();
+    });
+});

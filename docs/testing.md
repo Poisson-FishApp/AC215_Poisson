@@ -88,6 +88,7 @@ src/llm-rag/tests/
 └── integration/             # rag_service over HTTP, the index with a real ChromaDB, live websites (opt-in)
 src/frontend/src/
 ├── App.test.jsx             # the app's screens and flow, with the API mocked
+├── components/*.test.jsx    # one component on its own (the catch panel)
 └── lib/*.test.js            # formatting and rich-text helpers
 ```
 
@@ -102,7 +103,7 @@ Counts as of this writing; CI's run page shows the current ones.
 | detector-service | 9 | 6 | — | 80% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service) | 71 | 21 (+56 live, opt-in) | — | 71% |
-| frontend | 21 (Vitest) | | | 78% |
+| frontend | 34 (Vitest) | | | 78% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.
@@ -126,7 +127,10 @@ Counts as of this writing; CI's run page shows the current ones.
   - **Flow 1:** a photo with GPS → Florida, confirmed → crop box → species with the jurisdiction passed on → the chat's first answer → a follow-up question with history.
   - **Flow 2:** a photo without GPS keeps its date → the list of places → a federal choice → a question.
   - Bad input refused before it reaches a model.
-- **frontend.** The start screen, photo and skip paths, the location and crop steps, chat rendering, and the formatting and rich-text helpers, with the API mocked.
+- **frontend.** Two levels, like the backend:
+  - *Flows* (`App.test.jsx`): the whole app rendered with the API mocked. The start screen, photo and skip paths, the location and crop steps, chat rendering with linked sources, retry, several fish in one conversation. These are the frontend's integration tests: they prove the screens chain together, but a failure says "the photo flow broke", not where.
+  - *Components* (`components/*.test.jsx`): one component rendered on its own with fake props and callbacks, so every branch is pinned down and a failure names the component and the state. The catch panel: each state of a catch (no photo, identifying, a species with its scientific name and confidence, the top three of the guesses, no fish found), that a scientific name equal to the common name isn't repeated, the picker ignoring a non-image, the location line (place, date, federal-waters label, the Change button calling back once), the catch list with several fish (the active one marked, switching passes its key), and which controls freeze while the app is busy, with the active catch staying clickable. The catch panel was done first as the pattern to copy; `ChatPanel` and `Cards` are the next candidates.
+  - *Helpers* (`lib/*.test.js`): the formatting and rich-text functions.
 
 ## Running the tests yourself
 
