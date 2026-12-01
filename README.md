@@ -7,6 +7,8 @@ Fishing species identification and regulations guidance
 
 Poisson helps anglers decide what to do with a fish they've caught. Take a photo, and the app identifies the species and explains the fishing regulations that apply where it was caught, with sources. Then keep asking questions in a chat ("What's the bag limit in Georgia?").
 
+**Design:** the application's UI, architecture, data flow, sequence diagrams, API contract and code organization are in [docs/design.md](docs/design.md).
+
 ## Contents
 
 - [Changes since Milestone 2](#changes-since-milestone-2)
@@ -119,7 +121,7 @@ Poisson/
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
 ├── ruff.toml                   # Python lint and format rules
 ├── .pre-commit-config.yaml     # lint and format checks on each commit
-├── docs/                       # testing.md: test strategy, how to run every test, the CI pipeline
+├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI
 ├── deploy.sh                   # Cloud Run deployment
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
