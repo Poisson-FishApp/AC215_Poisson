@@ -40,7 +40,7 @@ API contract and code organization. Testing and CI are described in [testing.md]
 **MS2: first working UI (October 2026).** A single-column chat layout. The start screen offers the two
 entry points that remain the core of the app: upload a photo, or skip and ask a question.
 
-![MS2 start screen](../screenshots/UI%202026-10-19%20191006.png)
+<img src="../screenshots/UI%202026-10-19%20191006.png" alt="MS2 start screen" width="300">
 
 **MS3: the photo flow with location, crop and chat.** Left to right: a photo without GPS gets "Where did
 you catch it?" (use my current location, choose from a list, or skip); after choosing Georgia and the date,
@@ -88,7 +88,7 @@ image:
 
 **Phone layout**
 
-![Phone layout](../screenshots/07_mobile.png)
+<img src="../screenshots/07_mobile.png" alt="Phone layout" width="300">
 
 ### 1.4 Primary user flows
 
