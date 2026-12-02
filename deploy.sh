@@ -373,7 +373,8 @@ deploy_rag_refresh() {
     echo
     echo "Run it now:          gcloud run jobs execute rag-refresh --region $REGION --project $PROJECT"
     echo "Some states, a test: gcloud run jobs execute rag-refresh --region $REGION --project $PROJECT \\"
-    echo "                         --update-env-vars REFRESH_STATES=Georgia --args refresh_job.sh,--dry-run"
+    echo "                         --update-env-vars \"^@^REFRESH_STATES=Georgia,Ohio\" --args refresh_job.sh,--dry-run"
+    echo "                     (^@^ makes @ gcloud's separator, so the commas stay in the list of states)"
     echo "On a schedule:       ./deploy.sh rag-refresh-schedule"
 }
 

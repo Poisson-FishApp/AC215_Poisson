@@ -1,7 +1,7 @@
 ﻿state,change,approve,match,title,link,replaces,doc_type,water_type,season,validation,confidence,judge_reason,rationale,characters,content_hash
-Alabama,missing,,,"Restrictions On Possession, Sale, Importation And/Or Release Of Certain Animals And Fish.",https://admincode.legislature.state.al.us/api/rule/220-2-.26,,,,,link works,,,,,cda5db1f7257d206
-Alabama,missing,,,Game Fish Designated,https://admincode.legislature.state.al.us/api/rule/220-2-.34,,,,,link works,,,,,36be096e9130473f
-Alabama,missing,,,"Seasons, Creel And Size Limits For Fish On Public Waters Or Banks Thereof",https://admincode.legislature.state.al.us/api/rule/220-2-.35,,,,,link works,,,,,1c0714bba6373b2f
-Alabama,missing,,,Taking Fish In Waterfowl Management Areas And Certain Lakes,https://admincode.legislature.state.al.us/api/rule/220-2-.40,,,,,link works,,,,,e461a7b5b4f08c71
+Alabama,missing,,,"Restrictions On Possession, Sale, Importation And/Or Release Of Certain Animals And Fish.",https://admincode.alaleg.gov/api/rule/220-2-.26,,,,,link works,,,,,cda5db1f7257d206
+Alabama,missing,,,Game Fish Designated,https://admincode.alaleg.gov/api/rule/220-2-.34,,,,,link works,,,,,36be096e9130473f
+Alabama,missing,,,"Seasons, Creel And Size Limits For Fish On Public Waters Or Banks Thereof",https://admincode.alaleg.gov/api/rule/220-2-.35,,,,,link works,,,,,1c0714bba6373b2f
+Alabama,missing,,,Taking Fish In Waterfowl Management Areas And Certain Lakes,https://admincode.alaleg.gov/api/rule/220-2-.40,,,,,link works,,,,,e461a7b5b4f08c71
 Louisiana,missing,,,Size and Bag/Possession Limits,https://support.louisianaoutdoors.com/hc/en-us/articles/40927113964564-Size-and-Bag-Possession-Limits,,,,,link works,,,,,b3be783acaffeeef
 Louisiana,missing,,,Common Coastal Species,https://support.louisianaoutdoors.com/hc/en-us/articles/40924731041812-Common-Coastal-Species,,,,,link works,,,,,f4fb1d945c532a80

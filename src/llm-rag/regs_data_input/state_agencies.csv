@@ -1,5 +1,5 @@
 state,agency,allowed_domains,entry_url,review_only_domains
-Alabama,Alabama Department of Conservation and Natural Resources,outdooralabama.com;alabama.gov;admincode.legislature.state.al.us;eregulations.com/alabama;eregulations.com/assets/docs/guides,https://www.outdooralabama.com/fishing,
+Alabama,Alabama Department of Conservation and Natural Resources,outdooralabama.com;alabama.gov;admincode.legislature.state.al.us;alaleg.gov;eregulations.com/alabama;eregulations.com/assets/docs/guides,https://www.outdooralabama.com/fishing,
 Alaska,Alaska Department of Fish and Game,alaska.gov,https://www.adfg.alaska.gov/index.cfm?adfg=fishregulations.main,
 Arizona,Arizona Game and Fish Department,azgfd.com;azgfd.gov,https://www.eregulations.com/arizona/fishing,eregulations.com/arizona;eregulations.com/assets/docs/guides
 Arkansas,Arkansas Game and Fish Commission,agfc.com,https://www.agfc.com/fishing/,
@@ -14,7 +14,7 @@ Idaho,Idaho Department of Fish and Game,idaho.gov,https://idfg.idaho.gov/fish,
 Illinois,Illinois Department of Natural Resources,illinois.gov;ifishillinois.org,https://ifishillinois.org/,
 Indiana,Indiana Department of Natural Resources,in.gov;eregulations.com/indiana;eregulations.com/assets/docs/guides,https://www.in.gov/dnr/fish-and-wildlife/fishing/,
 Iowa,Iowa Department of Natural Resources,iowadnr.gov,https://www.iowadnr.gov/things-do/fishing,
-Kansas,Kansas Department of Wildlife and Parks,ksoutdoors.com;ksoutdoors.gov;sos.ks.gov,https://www.sos.ks.gov/publications/pubs_kar.aspx,
+Kansas,Kansas Department of Wildlife and Parks,ksoutdoors.com;ksoutdoors.gov,https://ksoutdoors.gov/Fishing,
 Kentucky,Kentucky Department of Fish and Wildlife Resources,ky.gov,https://fw.ky.gov/Fish/Pages/default.aspx,
 Louisiana,Louisiana Department of Wildlife and Fisheries,louisiana.gov;louisianaoutdoors.com;doa.la.gov;eregulations.com/louisiana;eregulations.com/assets/docs/guides,https://www.eregulations.com/louisiana/fishing,
 Maine,Maine Department of Inland Fisheries and Wildlife; Maine Department of Marine Resources,maine.gov,https://www.eregulations.com/maine/fishing,eregulations.com/maine;eregulations.com/assets/docs/guides
