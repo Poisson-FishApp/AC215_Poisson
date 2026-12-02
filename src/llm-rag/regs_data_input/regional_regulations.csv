@@ -1,10 +1,10 @@
 ﻿state,title,link,doc_type,water_type,season
-Alaska,2026 Complete Northern Regulation Booklet,https://www.adfg.alaska.gov/static/regulations/fishregulations/PDFs/northern/2026northern_sfregs_complete.pdf,complete-guide,freshwater,2026
+Alaska,2026 Complete Northern Regulation Booklet,https://www.adfg.alaska.gov/static/regulations/fishregulations/PDFs/northern/2026northern_sfregs_complete.pdf,complete-guide,both,2026
 Alaska,2026 Complete Southwest Regulation Booklet,https://www.adfg.alaska.gov/static/regulations/fishregulations/PDFs/Southwest/2026sw_sfregs_complete.pdf,complete-guide,both,2026
 Alaska,2026 Complete Southcentral Regional Booklet,https://www.adfg.alaska.gov/static/regulations/fishregulations/PDFs/southcentral/2026sc_sfregs_complete.pdf,complete-guide,both,2026
 Alaska,2026 Complete Southeast Regulations Booklet,https://www.adfg.alaska.gov/static/regulations/fishregulations/PDFs/southeast/2026se_sfregs_complete.pdf,complete-guide,both,2026
 Connecticut,Freshwater Fishing Guide,https://portal.ct.gov/deep/fishing/freshwater-fishing-guide/species-regulations,,,
-Connecticut,Saltwater Fishing Guide,https://portal.ct.gov/deep/fishing/saltwater-fishing-guide/bait-species-blue-crab-and-lobster-regulations,,,
+Connecticut,Saltwater Fishing Guide,https://portal.ct.gov/deep/fishing/saltwater-fishing-guide/bait-species-blue-crab-and-lobster-regulations,species,saltwater,2026
 Delaware,3200 Horseshoe Crabs,https://archive.regulations.delaware.gov/AdminCode/title7/3000/3200%20Horseshoe%20Crab%20Regulations/3200.pdf,,,
 Delaware,3300 Non-Tidal Finfish,https://archive.regulations.delaware.gov/AdminCode/title7/3000/3300/3300.pdf,,,
 Delaware,3502-3507 Bass (Striped Bass; Black Sea Bass),https://archive.regulations.delaware.gov/AdminCode/title7/3000/3500/3502-3507.pdf,,,
@@ -34,8 +34,8 @@ Maine,Maine Inland Fishing Laws,https://www.maine.gov/ifw/docs/25-MDIFW-23-FISHI
 Massachusetts,Recreational saltwater fishing regulations,https://www.mass.gov/info-details/recreational-saltwater-fishing-regulations,,,
 Massachusetts,Freshwater Fishing Regulations,https://www.mass.gov/info-details/freshwater-fishing-regulations,,,
 New Jersey,Fish Code,https://dep.nj.gov/wp-content/uploads/njfw/fish-code-2026-2030.pdf,,,
-New York,Recreational Saltwater Fishing Regulations,https://dec.ny.gov/things-to-do/saltwater-fishing/recreational-fishing-regulations,,,
-New York,Freshwater Fishing Regulations Guide,https://dec.ny.gov/sites/default/files/2024-03/fishguide.pdf,,,
+New York,Recreational Saltwater Fishing Regulations,https://dec.ny.gov/things-to-do/saltwater-fishing/recreational-fishing-regulations,regional,saltwater,2026
+New York,Freshwater Fishing Regulations Guide,https://dec.ny.gov/sites/default/files/2024-03/fishguide.pdf,complete-guide,freshwater,2026
 New York,Inland Trout Streams,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/inland-trout-stream-regulations,,,
 New York,Great Lakes and Tributaries,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/great-lakes-tributaries,,,
 New York,Finger Lakes and Tributaries,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/finger-lakes-tributaries-special-regulations,,,
@@ -52,10 +52,10 @@ New York,Region 7 (Central New York),https://dec.ny.gov/things-to-do/freshwater-
 New York,Region 8 (Western Finger Lakes),https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/region-8-special-fishing,,,
 New York,Region 9 (Western New York),https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/region-9-special-fishing,,,
 New York,Freshwater Fishing Regulations,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations/general,,,
-Pennsylvania,2026 Pennsylvania Fishing Summary,https://www.pa.gov/content/dam/copapwp-pagov/en/fishandboat/documents/fishing/regulations/summarybook.pdf,,,
-Rhode Island,Freshwater Fishing Regulations,https://risos-apa-production-public.s3.amazonaws.com/DEM/REG_13478_20260708094037457.pdf,,,
-Virginia,Virginia's Recreational Fishing Regulations For Marine Waters,https://webapps.mrc.virginia.gov/public/reports/swrecfishingrules.php,,,
-Hawaii,Fishing Regulations Booklet,https://dlnr.hawaii.gov/dar/files/2025/05/fishing_regs_May_2025.pdf,,,
+Pennsylvania,2026 Pennsylvania Fishing Summary,https://www.pa.gov/content/dam/copapwp-pagov/en/fishandboat/documents/fishing/regulations/summarybook.pdf,complete-guide,both,2026
+Rhode Island,Rhode Island Freshwater Fisheries Regulations (Administrative Code),https://rules.sos.ri.gov/regulations/part/250-60-00-10,admin-code,freshwater,2026
+Virginia,Virginia's Recreational Fishing Regulations For Marine Waters,https://webapps.mrc.virginia.gov/public/reports/swrecfishingrules.php,complete-guide,saltwater,2026
+Hawaii,Fishing Regulations Booklet,https://dlnr.hawaii.gov/dar/files/2025/05/fishing_regs_May_2025.pdf,complete-guide,both,2025-2026
 Hawaii,Marine Fishes and Other Vertebrates,https://dlnr.hawaii.gov/dar/fishing/fishing-regulations/marine-fishes-and-vertebrates/,,,
 Hawaii,Freshwater Fish and Invertebrates,https://dlnr.hawaii.gov/dar/fishing/fishing-regulations/freshwater-fish-and-invertebrates/,,,
 Alabama,"Restrictions On Possession, Sale, Importation And/Or Release Of Certain Animals And Fish.",https://admincode.alaleg.gov/api/rule/220-2-.26,,,
@@ -65,12 +65,12 @@ Alabama,Taking Fish In Waterfowl Management Areas And Certain Lakes,https://admi
 Georgia,2026-2027 Georgia Hunting and Fishing Regulations Guide,https://www.eregulations.com/assets/docs/guides/26GAAB-LR3.pdf,complete-guide,both,2026-2027
 Louisiana,Size and Bag/Possession Limits,https://support.louisianaoutdoors.com/hc/en-us/articles/40927113964564-Size-and-Bag-Possession-Limits,,,
 Louisiana,Common Coastal Species,https://support.louisianaoutdoors.com/hc/en-us/articles/40924731041812-Common-Coastal-Species,,,
-Mississippi,Recreational Size and Possession Limits,https://dmr.ms.gov/recreational-catch-limits/,,,
-North Carolina,Recreational Size and Bag Limits,https://www.deq.nc.gov/about/divisions/marine-fisheries/rules-proclamations-and-size-and-bag-limits/recreational-size-and-bag-limits,,,
+Mississippi,Recreational Size and Possession Limits,https://dmr.ms.gov/recreational-catch-limits/,species,saltwater,2026
+North Carolina,Recreational Size and Bag Limits,https://www.deq.nc.gov/about/divisions/marine-fisheries/rules-proclamations-and-size-and-bag-limits/recreational-size-and-bag-limits,species,saltwater,2026
 South Carolina,Protection of Fish,https://www.scstatehouse.gov/code/t50c013.php,,,
 Texas,Freshwater Bag and Length Limits,https://tpwd.texas.gov/regulations/outdoor-annual/fishing/freshwater-fishing/bag-length-limits,species,freshwater,2026-2027
-California,Ocean Sport Fishing Regulations Booklet,https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline,,,
-California,Freshwater Sport Fishing Regulations Booklet,https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=209090&inline,,,
+California,Ocean Sport Fishing Regulations Booklet,https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=239985&inline,complete-guide,saltwater,2026
+California,Freshwater Sport Fishing Regulations Booklet,https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=209090&inline,complete-guide,freshwater,2026
 Federal - Atlantic,HMS Compliance Guide: Recreational Fishing,https://www.fisheries.noaa.gov/s3/2026-02/HMS-Recreational-Compliance-Guide-2026-020325-Final.pdf,,,
 Federal - Northeast and Mid-Atlantic,Recreational Fishing Regulations by Species,https://www.fisheries.noaa.gov/new-england-mid-atlantic/recreational-fishing/recreational-fishing-regulations-species,,,
 Florida,2026-2027 Florida Freshwater Fishing Regulations,https://myfwc.com/media/352no2pa/fwregulations.pdf,complete-guide,freshwater,2026-2027
@@ -79,5 +79,84 @@ Texas,Spotted Seatrout Bag and Length Limits 2026-2027,https://tpwd.texas.gov/re
 Texas,Snapper Bag and Length Limits 2026-2027,https://tpwd.texas.gov/regulations/outdoor-annual/fishing/saltwater-fishing/bag-length-limits/snapper-bag-length-limits,species,saltwater,2026-2027
 Texas,Flounder Bag and Length Limits 2026-2027,https://tpwd.texas.gov/regulations/outdoor-annual/fishing/saltwater-fishing/bag-length-limits/flounder-bag-length-limits,species,saltwater,2026-2027
 Texas,Shark Bag and Length Limits 2026-2027,https://tpwd.texas.gov/regulations/outdoor-annual/fishing/saltwater-fishing/bag-length-limits/shark-bag-length-limits,species,saltwater,2026-2027
-Alabama,Freshwater Fishing - Creel and Size Limits,https://www.outdooralabama.com/fishing/freshwater-fishing-creel-and-size-limits,species,freshwater,2026
-Alabama,Saltwater Recreational Size and Creel Limits,https://www.outdooralabama.com/fishing/saltwater-recreational-size-creel-limits,species,saltwater,2026
+Alabama,Freshwater Fishing - Creel and Size Limits,https://www.outdooralabama.com/fishing/freshwater-fishing-creel-and-size-limits,complete-guide,freshwater,2026
+Alabama,Saltwater Recreational Size and Creel Limits,https://www.outdooralabama.com/fishing/saltwater-recreational-size-creel-limits,complete-guide,saltwater,2026
+Arkansas,Arkansas Game and Fish Commission Code of Regulations,https://www.agfc.com/resources/code-of-regulations/browse/collections/e097609a-4ef1-459f-98e2-5532730099f6,admin-code,both,2026-2027
+California,2026 Klamath Basin Salmon and Steelhead Fishing Reminders,https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=245278&inline,special-waters,freshwater,2026
+Colorado,2026-2027 Colorado Fishing Regulations (Chapter W-1),https://cpw.state.co.us/sites/default/files/dam/iwn1h4blnp/item.20.2_consent_fishing_final.pdf,complete-guide,freshwater,2026-2027
+Connecticut,2026 Connecticut Freshwater Fishing Guide,https://portal.ct.gov/-/media/deep/fishing/anglers_guide/2026-fishing-guide-october-2025-for-web.pdf?rev=7e5a4b35c3334abf82bdd8c96814371f&hash=064917386E31E336902A6DAE6960D210,complete-guide,freshwater,2026
+Connecticut,2026 Enhanced Marine Recreational Fishing Regulations,https://portal.ct.gov/-/media/deep/fishing/saltwater/enhanced-marine-recreational-fishing-regulation-sign.pdf?rev=10a4ff145b04424b9c602a9378a3a2c7&hash=0AA4205674BBAB73854F476768E3E0CC,species,saltwater,2026
+Delaware,2026-2027 Delaware Fishing Regulations Guide,https://www.eregulations.com/delaware/fishing/,complete-guide,both,2026-2027
+Delaware,Delaware Gamefish and Freshwater Fishing Restrictions,https://dnrec.delaware.gov/fish-wildlife/fishing/gamefish/,special-waters,freshwater,2026
+Delaware,Delaware Freshwater Trout Fishing Regulations,https://dnrec.delaware.gov/fish-wildlife/fishing/freshwater-trout/,species,freshwater,2026
+Idaho,Idaho Fishing 2025–2027 Seasons & Rules,https://idfg.idaho.gov/sites/default/files/seasons-rules-fish-2025-2027.pdf,complete-guide,both,2025-2027
+Illinois,2026 Illinois Fishing Information Guide,https://www.ifishillinois.org/site-documents/FishingDigest.pdf,complete-guide,both,2026-2027
+Indiana,2026-2027 Indiana Fishing Regulations Guide,https://www.eregulations.com/indiana/fishing/,complete-guide,both,2026-2027
+Iowa,2026 Iowa Fishing Regulations,https://www.iowadnr.gov/media/6063/download?inline,complete-guide,freshwater,2026
+Kentucky,2026-2027 Kentucky Fishing & Boating Guide,https://fw.ky.gov/Fish/Documents/fishingguide.pdf,complete-guide,both,2026-2027
+Kentucky,2026-2027 Kentucky Fishing & Boating Guide (Spanish),https://fw.ky.gov/Fish/Documents/FishingGuide-Spanish.pdf,complete-guide,both,2026-2027
+Louisiana,2026 Louisiana Recreational Fishing Regulations Guide,https://www.eregulations.com/assets/docs/guides/26LAFW_LR7.pdf,complete-guide,both,2026
+Maryland,"Maryland Freshwater Seasons, Sizes & Limits",https://www.eregulations.com/maryland/fishing/freshwater-seasons-sizes-limits/,species,freshwater,2026
+Maryland,"Maryland Chesapeake Bay Seasons, Sizes & Limits",https://www.eregulations.com/maryland/fishing/chesapeake-bay-seasons-sizes-limits,species,both,2026
+Maryland,"Maryland Atlantic Seasons, Sizes & Limits",https://www.eregulations.com/maryland/fishing/atlantic-seasons-sizes-limits,species,saltwater,2026
+Michigan,2026 Michigan Fishing Regulations,https://www.michigan.gov/dnr/things-to-do/fishing/fishing-regulations,complete-guide,both,2026-2027
+Minnesota,2026 Minnesota Fishing Regulations,https://files.dnr.state.mn.us/rlp/regulations/fishing/fishing_regs.pdf?v=20261201-01&view=fit&view=fit&pagemode=bookmarks,complete-guide,freshwater,2026-2027
+Minnesota,Whitefish & Cisco Sport Gill Netting Regulations,https://www.dnr.state.mn.us/regulations/fishing/whitefish-sport-netting.html,special-waters,freshwater,2026
+Minnesota,Rainy River Spring Fishing Regulations,https://files.dnr.state.mn.us/recreation/fishing/low_rr/rr_spring.pdf,regional,freshwater,2026
+Mississippi,Mississippi Statewide Freshwater Creel and Size Limits,https://www.mdwfp.com/fishing-boating/public-water-body-regulations,complete-guide,freshwater,2026
+Missouri,Black Bass: From Impoundments Regulations,https://mdc.mo.gov/fishing/seasons/black-bass-impoundments,species,freshwater,2026
+Missouri,Blue Catfish Regulations,https://mdc.mo.gov/fishing/seasons/catfish-blue,species,freshwater,2026
+Missouri,Crappie (Black and White) Regulations,https://mdc.mo.gov/fishing/seasons/crappie-black-white,species,freshwater,2026
+Missouri,Muskellunge Regulations,https://mdc.mo.gov/fishing/seasons/muskellunge,species,freshwater,2026
+Missouri,Bullfrog and Green Frog Regulations,https://mdc.mo.gov/fishing/seasons/bullfrog-green-frog-fishing,species,freshwater,2026
+Missouri,Special Waterbody Regulations,https://mdc.mo.gov/fishing/regulations/special-waterbody-regulations,special-waters,freshwater,2026-2027
+Missouri,Live Bait Regulations,https://mdc.mo.gov/fishing/regulations/live-bait-regulations,other,freshwater,2026
+Montana,2026 Montana Fishing Regulations,https://fwp.mt.gov/binaries/content/assets/fwp/fish/regulations/2026-fishing-regulations-final-for-web.pdf,complete-guide,freshwater,2026
+Montana,2026 Bull Trout Regulations,https://fwp.mt.gov/binaries/content/assets/fwp/fish/bull-trout/2026-bull-trout-regulations.pdf,species,freshwater,2026
+Nevada,2026 Western Region Fishing Regulations,https://www.eregulations.com/nevada/fishing/western-region-regulations,regional,freshwater,2026
+Nevada,2026 Southern Region Fishing Regulations,https://www.eregulations.com/nevada/fishing/southern-region-regulations,regional,freshwater,2026
+Nevada,2026 Eastern Region Fishing Regulations,https://www.eregulations.com/nevada/fishing/eastern-region-regulations,regional,freshwater,2026
+Nevada,2026 General Statewide Fishing Regulations,https://www.eregulations.com/nevada/fishing/general-statewide-regulations,complete-guide,freshwater,2026
+Nevada,2026 Nevada Fishing Regulations Booklet,https://www.eregulations.com/assets/docs/guides/26NVFW-LR4.pdf,complete-guide,freshwater,2026
+New Hampshire,New Hampshire Administrative Code: Chapter Fis 400 Freshwater Fishing Seasons and Rules,https://gc.nh.gov/rules/state_agencies/fis400.html,admin-code,freshwater,2026
+New Hampshire,"New Hampshire Administrative Code: Chapter Fis 500 Bait Fish, Organized and/or Commercial Activities",https://gc.nh.gov/rules/state_agencies/fis500.html,admin-code,freshwater,2026
+New Mexico,2026-2027 New Mexico Fishing Rules and Information,https://wildlife.dgf.nm.gov/download/2026-2027-new-mexico-fishing-rules-and-info/?ind=54198&filename=2026-2027-FISH-RIB_Online.pdf&wpdmdl=54201&refresh=69b5c1e8059bf1773519336,complete-guide,freshwater,2026-2027
+New York,Blue Crab Recreational Regulations,https://dec.ny.gov/sites/default/files/2024-02/BlueCrabRegulatorySign.pdf,species,saltwater,2026
+New York,Shellfish Harvesting Regulations,https://dec.ny.gov/things-to-do/shellfishing/harvesting-regulations,species,saltwater,2026
+North Carolina,North Carolina Freshwater Fishing Regulations Guide,https://www.eregulations.com/northcarolina,complete-guide,freshwater,2026-2027
+North Dakota,2026-2028 North Dakota Fishing Guide,https://gf.nd.gov/gnf/regulations/docs/fish/Fishing-Guide-2026-2028.pdf,complete-guide,freshwater,2026-2028
+North Dakota,2026 Paddlefish Snagging Season Regulations,https://gf.nd.gov/fishing/paddlefish-snagging,species,freshwater,2026
+North Dakota,North Dakota Aquatic Nuisance Species Regulations,https://gf.nd.gov/ans/regulations,other,freshwater,2026
+Oklahoma,2026-2027 Oklahoma Fishing and Hunting Regulations Guide,https://www.wildlifedepartment.com/Magazine/2026/2026-27%20Oklahoma%20Fishing%20and%20Hunting%20Regulations.pdf,complete-guide,both,2026-2027
+Oregon,2027 Oregon Sport Fishing Regulations,https://myodfw.com/sites/default/files/2026-11/27_Fish_regs.pdf,complete-guide,both,2027
+South Carolina,2026-2027 South Carolina Hunting and Fishing Laws and Regulations Guide,https://www.dnr.sc.gov/regs/pdf/Regs2627.pdf,complete-guide,both,2026-2027
+South Dakota,2027 South Dakota Fishing Handbook,https://gfp.sd.gov/UserDocs/nav/FishingHandbook_2027_WEB.pdf,complete-guide,freshwater,2027
+Tennessee,"2026-2027 Tennessee Fishing, Hunting, and Trapping Guide",https://www.eregulations.com/assets/docs/guides/26TNAB_LR_2026-09-11-183754_qwru.pdf,complete-guide,freshwater,2026-2027
+Texas,General Saltwater Fishing Regulations (2026-2027),https://tpwd.texas.gov/regulations/outdoor-annual/fishing/saltwater-fishing/general-saltwater-fishing,regional,saltwater,2026-2027
+Texas,Red Snapper Bag and Length Limits (2026),https://tpwd.texas.gov/regulations/outdoor-annual/fishing/saltwater-fishing/red-snapper,species,saltwater,2026
+Texas,Alligator Gar Special Restrictions and Reporting (2026-2027),https://tpwd.texas.gov/regulations/outdoor-annual/fishing/freshwater-fishing/gar-closure,species,freshwater,2026-2027
+Texas,Exceptions to Freshwater Harvest Regulations (2026-2027),https://tpwd.texas.gov/regulations/outdoor-annual/fishing/freshwater-fishing/freshwater-fishing-laws-and-exceptions/,special-waters,freshwater,2026-2027
+Utah,2026 Utah Fishing Guidebook,https://wildlife.utah.gov/guidebooks/fishing_guidebook.pdf,complete-guide,freshwater,2026
+Utah,"Emergency Change - Woods Ranch Pond - Nov. 2, 2026",https://wildlife.utah.gov/pdf/guidebooks/emergency-changes/emergency-change-2026-11-02-woods-ranch-pond.pdf,special-waters,freshwater,2026
+Utah,"Emergency Change - Pineview Reservoir - July 2, 2026",https://wildlife.utah.gov/pdf/guidebooks/emergency-changes/emergency-change-2026-07-02-pineview-reservoir.pdf,special-waters,freshwater,2026
+Vermont,2026-2027 Vermont Fishing Regulations Guide,https://www.eregulations.com/vermont/fishing/,complete-guide,both,2026-2027
+Virginia,2026 Freshwater Fishing in Virginia Digest,https://dwr.virginia.gov/wp-content/uploads/media/2026-Freshwater-Fishing-Regulations.pdf,complete-guide,freshwater,2026
+Virginia,Virginia Recreational Crabbing Rules,https://mrc.virginia.gov/regulations/VA-recreational-crabbing-rules.shtm,species,saltwater,2026
+Virginia,2026 Freshwater Fishing Creel and Length Limits,https://dwr.virginia.gov/wp-content/uploads/media/creel-and-length-limits.pdf,species,freshwater,2026
+Washington,2026-2027 Washington Fishing Regulations Guide,https://www.eregulations.com/washington/fishing/,complete-guide,both,2026-2027
+Washington,Washington Emergency Fishing Rule Changes,https://wdfw.wa.gov/fishing/regulations/emergency-rules,other,both,2026
+West Virginia,2026 West Virginia Fishing Regulations Summary,https://wvdnr.gov/wp-content/uploads/2026/02/Pub_Regs_Fishing_2026_DNR_WILD_pp.pdf,complete-guide,freshwater,2026
+Wisconsin,2026-2027 Wisconsin Fishing Regulations,https://dnr.wisconsin.gov/topic/Fishing/Regulations/NewRegulations,complete-guide,freshwater,2026-2027
+Wyoming,2026 Wyoming Fishing Regulations,https://wgfd.wyo.gov/media/33248/download?inline=,complete-guide,freshwater,2026
+Guam,2026 Guam Coastal Fisheries Management Plan,https://doag.guam.gov/wp-doag-content/uploads/2026/05/Guam-Coastal-Fisheries-Management-Plan_05.18.26-1-1.pdf,complete-guide,saltwater,2026
+Federal - Atlantic,Atlantic Highly Migratory Species Recreational Compliance Guide,https://www.fisheries.noaa.gov/resource/outreach-materials/atlantic-highly-migratory-species-recreational-compliance-guide,complete-guide,saltwater,2026
+Federal - Northeast and Mid-Atlantic,Northeast Multispecies (Groundfish) Recreational Regulations,https://www.fisheries.noaa.gov/species/northeast-multispecies-groundfish/recreational,species,freshwater,2026
+Federal - Northeast and Mid-Atlantic,"2026 and 2027 Summer Flounder, Scup, and Black Sea Bass Recreational Management Measures",https://www.fisheries.noaa.gov/action/2026-and-2027-summer-flounder-scup-and-black-sea-bass-recreational-management-measures,species,saltwater,2026-2027
+Federal - Southeast,Fishing Regulations and Seasonal Closures - Gulf of Mexico,https://www.fisheries.noaa.gov/southeast/rules-regulations/fishing-regulations-and-seasonal-closures-gulf-america,regional,saltwater,2026
+Federal - Southeast,Seasonal and Area Fishing Closures - U.S. Caribbean,https://www.fisheries.noaa.gov/southeast/rules-and-regulations/seasonal-and-area-fishing-closures-us-caribbean,regional,saltwater,2026
+Federal - West Coast,Amendment 38 and the 2027-28 Harvest Specifications and Commercial and Recreational Management Measures Compliance Guide,https://www.fisheries.noaa.gov/s3/2026-11/compliance-guide-2027-28-spex.pdf,complete-guide,saltwater,2027-2028
+Federal - West Coast,Cordell Bank Groundfish Conservation Area Compliance Guide,https://www.fisheries.noaa.gov/s3/2026-08/compliance-guide-cordell-bank-2026.pdf,special-waters,saltwater,2026
+Federal - Alaska,2026 Regulations for Charter Halibut Anglers (Alaska),https://www.fisheries.noaa.gov/s3/2026-03/2026-charter-halibut-reg-faqs-akro.pdf,complete-guide,saltwater,2026
+Federal - Alaska,2026 Regulations Summary and Frequently Asked Questions for Unguided Pacific Halibut Fishing in Alaska,https://www.fisheries.noaa.gov/s3/2026-03/2026-unguided-halibut-faqs-akro.pdf,complete-guide,saltwater,2026
+Federal - Pacific Islands,Main Hawaiian Islands Non-Commercial Bottomfish Permit Requirements,https://www.fisheries.noaa.gov/permit/main-hawaiian-islands-non-commercial-bottomfish-permit,other,saltwater,2026
+Federal - Pacific Islands,Measurement Guide for Regulated Nearshore Fish of Hawaiʻi,https://www.fisheries.noaa.gov/resource/outreach-and-education/measurement-guide-regulated-nearshore-fishes-hawaii,other,saltwater,2026
