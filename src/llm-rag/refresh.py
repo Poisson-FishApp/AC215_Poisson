@@ -55,6 +55,8 @@ COMMITTED_FILES = [
     ".gitignore",
 ]
 CHANGES = ("unchanged", "moved", "replaced", "new", "missing", "dead")
+# Who the job's commits are by (the clone has no Git identity configured)
+GIT_IDENTITY = ["-c", "user.name=Poisson data refresh", "-c", "user.email=rag-refresh@noreply"]
 
 
 # ----------------------------------------------------------------------------------- the gate
@@ -170,8 +172,11 @@ def run(command, cwd=None, check=True, quiet=False):
     if not quiet and result.stdout.strip():
         print(result.stdout.strip())
     if result.returncode and check:
-        # stderr can't hold the token: it's only ever passed in an http.extraHeader config value
-        raise RuntimeError(f"{command[0]} failed ({result.returncode}): {result.stderr.strip()[-2000:]}")
+        # stderr can't hold the token: it's only ever passed in an http.extraHeader config value.
+        # Joined on one line, so the log keeps the whole message in one entry (git explains a refused
+        # push on the lines after "To <remote>")
+        error = " | ".join(line.strip() for line in result.stderr.strip().splitlines() if line.strip())
+        raise RuntimeError(f"{command[0]} failed ({result.returncode}): {error[-4000:]}")
     return result.stdout
 
 
@@ -513,6 +518,34 @@ class Refresh:
             return self.finish(f"{outcome}; no PR (--no-pr)")
         return self.pull_request(outcome)
 
+    def save_commit(self, files):
+        """Upload the last commit as a patch and its files to gs://<bucket>/refresh/runs/<stamp>/pr/."""
+        prefix = f"{RUNS_PREFIX}/{self.stamp}/pr/"
+        patch = run(["git", "format-patch", "-1", "--stdout"], quiet=True)
+        self.bucket.blob(prefix + "changes.patch").upload_from_string(patch, content_type="text/plain")
+        for path in [*files, self.report_path]:
+            self.bucket.blob(prefix + path.replace(os.sep, "/")).upload_from_filename(path)
+        location = f"gs://{self.bucket.name}/{prefix}"
+        print("Saved the commit to", location)
+        return location
+
+    def branch_from_latest(self, token, base, branch, commit):
+        """Make the PR branch: the run's commit on top of the current base branch.
+
+        The run takes hours, and base may have moved meanwhile. A branch on the old base would differ
+        from it wherever base changed since, and GitHub refuses a token push whose branch differs in
+        .github/workflows/ (unless the token may edit workflows, which this job doesn't need). The
+        commit only changes data files, so it applies cleanly unless base changed the same files; then
+        the branch stays on the commit the run was built from."""
+        try:
+            run(["git", *git_auth(token), "fetch", "--depth", "1", "origin", base])
+            run(["git", "checkout", "-b", branch, "FETCH_HEAD"])
+            run(["git", *GIT_IDENTITY, "cherry-pick", commit])
+        except RuntimeError as error:
+            print(f"Couldn't put the commit on the latest {base} ({error}); branching from the run's own base")
+            run(["git", "cherry-pick", "--abort"], check=False, quiet=True)
+            run(["git", "checkout", "-B", branch, commit])
+
     def pull_request(self, outcome):
         """Commit the new versions, the candidates waiting for a person and the report; open a PR."""
         self.step("8. pull request")
@@ -526,22 +559,22 @@ class Refresh:
         base = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], quiet=True).strip()
         branch = f"data-refresh/{self.stamp}"
         self.finish(f"{outcome}; waiting for review in this PR")  # writes the report that goes in the commit
-        run(["git", "checkout", "-b", branch])
         run(["git", "add", "--", *files, self.report_path])
         message = f"Data refresh {self.stamp}: {outcome.replace('`', '')}"
-        run(
-            [
-                "git",
-                "-c",
-                "user.name=Poisson data refresh",
-                "-c",
-                "user.email=rag-refresh@noreply",
-                "commit",
-                "-m",
-                message,
-            ]
-        )
-        run(["git", *git_auth(token), "push", "origin", branch])
+        run(["git", *GIT_IDENTITY, "commit", "-m", message])
+        commit = run(["git", "rev-parse", "HEAD"], quiet=True).strip()
+        # The commit as a patch, plus its files, in the bucket first: if GitHub refuses the push, the run's
+        # results can still be committed by hand (`git am`) instead of being lost with the container
+        saved = self.save_commit(files)
+        self.branch_from_latest(token, base, branch, commit)
+        try:
+            run(["git", *git_auth(token), "push", "origin", branch])
+        except RuntimeError as error:
+            return self.finish(
+                f"{outcome}; the PR couldn't be pushed ({error}). The commit is saved at {saved}: "
+                f"`gcloud storage cp {saved}changes.patch .` then `git am changes.patch` on a new branch",
+                1,
+            )
         with open(self.report_path, encoding="utf-8") as f:
             body = pull_request_body(f.read(), f"src/llm-rag/{self.report_path.replace(os.sep, '/')}")
         print("Opened", open_pull_request(repo, token, branch, base, f"Data refresh {self.stamp}", body))

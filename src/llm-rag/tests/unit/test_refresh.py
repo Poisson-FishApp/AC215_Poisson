@@ -166,8 +166,15 @@ def test_git_auth_puts_the_token_in_a_header_and_run_never_prints_it(capsys):
 
 
 def test_run_raises_with_the_error_output():
-    with pytest.raises(RuntimeError, match=r"failed \(3\): broken"):
-        refresh.run([sys.executable, "-c", "import sys; sys.stderr.write('broken'); sys.exit(3)"], quiet=True)
+    with pytest.raises(RuntimeError, match=r"failed \(3\): To remote \| ! \[remote rejected\] reason"):
+        refresh.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; sys.stderr.write('To remote\\n ! [remote rejected] reason\\n'); sys.exit(3)",
+            ],
+            quiet=True,
+        )
     assert refresh.run([sys.executable, "-c", "import sys; sys.exit(3)"], check=False, quiet=True) == ""
 
 
@@ -349,12 +356,20 @@ def job(tmp_path, monkeypatch):
             "refresh/outputs/embeddings-georgia.jsonl": b"{}\n",
         }
     )
-    commands, pulls = [], []
+    commands, pulls, push = [], [], {"refused": False, "conflict": False}
 
     def fake_run(command, cwd=None, check=True, quiet=False):
         commands.append(command)
+        if command[0] == "git" and "push" in command and push["refused"]:
+            raise RuntimeError("git failed (1): To https://github.com/o/r.git | ! [remote rejected] (rule)")
+        if command[0] == "git" and "cherry-pick" in command and "--abort" not in command and push["conflict"]:
+            raise RuntimeError("git failed (1): CONFLICT (content): regional_regulations.csv")
+        if command[:2] == ["git", "format-patch"]:
+            return "From abc\nSubject: [PATCH] Data refresh\n"
         if command[:3] == ["git", "status", "--porcelain"]:
             return " M docs.dvc\n"
+        if command == ["git", "rev-parse", "HEAD"]:
+            return "c0ffee\n"
         if command[:2] == ["git", "rev-parse"]:
             return "main\n"
         if "ls-remote" in command:
@@ -374,7 +389,7 @@ def job(tmp_path, monkeypatch):
         code = r.run()
         return SimpleNamespace(code=code, report=r.report, pipeline=pipeline)
 
-    return SimpleNamespace(start=start, bucket=bucket, commands=commands, pulls=pulls, tmp=tmp_path)
+    return SimpleNamespace(start=start, bucket=bucket, commands=commands, pulls=pulls, push=push, tmp=tmp_path)
 
 
 def test_a_run_publishes_the_index_then_opens_a_pull_request(job):
@@ -403,7 +418,12 @@ def test_a_run_publishes_the_index_then_opens_a_pull_request(job):
 
     # The PR: a branch with the data files and the report, pushed with the token in a header
     git = [c for c in job.commands if c[0] == "git"]
-    assert ["git", "checkout", "-b", "data-refresh/20261201T000000Z"] in git
+    # Committed, then put on top of the latest main (main may have moved during the run)
+    after_commit = git[next(i for i, c in enumerate(git) if "commit" in c) :]
+    fetch = next(c for c in after_commit if "fetch" in c)
+    assert fetch[-4:] == ["--depth", "1", "origin", "main"] and "extraheader" in fetch[2]
+    assert ["git", "checkout", "-b", "data-refresh/20261201T000000Z", "FETCH_HEAD"] in after_commit
+    assert any(c[-2:] == ["cherry-pick", "c0ffee"] for c in after_commit)
     added = next(c for c in git if c[1] == "add")
     assert os.path.join("regs_data_input", "regional_regulations.csv") in added and "docs.dvc" in added
     assert os.path.join("logs", "refresh", "20261201T000000Z.md") in added
@@ -416,6 +436,34 @@ def test_a_run_publishes_the_index_then_opens_a_pull_request(job):
     report = (job.tmp / "logs" / "refresh" / "20261201T000000Z.md").read_text(encoding="utf-8")
     assert "**2** of 2 (before: 1); new: Ohio" in report  # of the stand-in agency list's 2
     assert "Species regulated somewhere: 1 -> 2" in report and "species_review.csv`: 1" in report
+
+
+def test_the_commit_is_saved_to_the_bucket_before_the_push(job):
+    assert job.start().code == 0
+    saved = "refresh/runs/20261201T000000Z/pr/"
+    assert job.bucket.files[saved + "changes.patch"].startswith(b"From abc")
+    assert saved + "regs_data_input/regional_regulations.csv" in job.bucket.files
+    assert saved + "logs/refresh/20261201T000000Z.md" in job.bucket.files
+
+
+def test_a_conflict_with_the_latest_main_branches_from_the_runs_base(job):
+    job.push["conflict"] = True
+    assert job.start().code == 0
+    git = [c for c in job.commands if c[0] == "git"]
+    assert ["git", "cherry-pick", "--abort"] in git
+    assert ["git", "checkout", "-B", "data-refresh/20261201T000000Z", "c0ffee"] in git
+    assert job.pulls  # still pushed and opened
+
+
+def test_a_refused_push_keeps_the_runs_results(job):
+    job.push["refused"] = True
+    result = job.start()
+    assert result.code == 1 and not job.pulls
+    outcome = result.report["outcome"]
+    assert "the PR couldn't be pushed" in outcome and "remote rejected" in outcome
+    assert "gs://test-bucket/refresh/runs/20261201T000000Z/pr/changes.patch" in outcome
+    assert "refresh/runs/20261201T000000Z/pr/changes.patch" in job.bucket.files
+    assert job.bucket.files["chromadb/LATEST"] == b"index_new"  # the index itself was published
 
 
 def test_a_failed_gate_publishes_nothing(job):
