@@ -77,7 +77,41 @@ def test_metadata_records_versions():
     metadata = rag_index.build_metadata("index_x", chunks=5, species_tagged_chunks=2)
     assert metadata["chromadb_version"] == chromadb.__version__
     assert metadata["embedding_config"] == rag_index.EMBEDDING_CONFIG
+    assert metadata["chunks_by_state"] == {}
     rag_index.check(metadata)  # this code can use what it just built
+
+
+def test_metadata_records_states_and_both_data_versions(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "docs.dvc").write_text("outs:\n- md5: aaa.dir\n  path: docs\n")
+    (tmp_path / "species.dvc").write_text("outs:\n- md5: bbb.dir\n  path: species\n")
+    metadata = rag_index.build_metadata("index_x", 3, 1, {"Georgia": 1, "Federal": 2})
+    assert metadata["chunks_by_state"] == {"Federal": 2, "Georgia": 1}
+    assert (metadata["docs_version"], metadata["species_version"]) == ("aaa.dir", "bbb.dir")
+
+
+def test_species_lists_travel_with_the_published_index(tmp_path):
+    source, target = str(tmp_path / "built"), str(tmp_path / "served")
+    metadata = build_index(source)
+    species = tmp_path / "species.csv"
+    species.write_text("class_key\ndolphin\n")
+    assert rag_index.bundle_species(source, [str(species), str(tmp_path / "missing.csv")]) == ["species.csv"]
+
+    bucket = FakeBucket()
+    rag_index.publish(bucket, source, metadata)
+    rag_index.fetch(bucket, "latest", target)
+    bundled = rag_index.bundled_species(target)
+    assert list(bundled) == ["species.csv"] and open(bundled["species.csv"]).read() == "class_key\ndolphin\n"
+    assert rag_index.bundled_species(None) == {} and rag_index.bundled_species(str(tmp_path / "none")) == {}
+
+
+def test_published_metadata_reads_latest_or_returns_none(tmp_path):
+    bucket = FakeBucket()
+    assert rag_index.published_metadata(bucket) is None
+    source = str(tmp_path / "built")
+    rag_index.publish(bucket, source, build_index(source))
+    assert rag_index.published_metadata(bucket)["name"] == "index_test"
+    assert rag_index.published_metadata(bucket, "index_gone") is None
 
 
 @pytest.mark.parametrize(
@@ -165,6 +199,28 @@ def test_prepare_index_uses_a_local_index_without_a_bucket(tmp_path, monkeypatch
     monkeypatch.setattr(rag_service, "CHROMADB_PATH", folder)
     monkeypatch.setattr(rag_service, "GCS_BUCKET_NAME", None)
     assert rag_service.prepare_index()["name"] == "index_test"
+
+
+def test_species_lists_come_from_the_embedded_index(tmp_path, monkeypatch):
+    index_folder = tmp_path / "served"
+    (index_folder / "species").mkdir(parents=True)
+    for name in ("species.csv", "species_names.csv"):
+        (index_folder / "species" / name).write_text(f"{name}\n")
+    monkeypatch.chdir(tmp_path)  # species/ is relative to the working directory
+    monkeypatch.setattr(rag_service, "GCS_BUCKET_NAME", "must-not-be-used")
+    rag_service.download_species_files(str(index_folder))
+    assert open(chat.SPECIES_CSV).read() == "species.csv\n"
+    assert open(chat.SPECIES_NAMES_CSV).read() == "species_names.csv\n"
+
+
+def test_species_lists_already_there_are_kept(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    os.makedirs("species")
+    for path in (chat.SPECIES_CSV, chat.SPECIES_NAMES_CSV):
+        with open(path, "w") as f:
+            f.write("local\n")
+    rag_service.download_species_files(str(tmp_path / "no-index"))
+    assert open(chat.SPECIES_CSV).read() == "local\n"
 
 
 def test_prepare_index_fails_startup_on_a_mismatch(tmp_path, monkeypatch):

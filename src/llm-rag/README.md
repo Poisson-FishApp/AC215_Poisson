@@ -75,6 +75,10 @@ python cli.py --download && python cli.py --pipeline
 - `discover_review.py` checks each submission without the LLM (it downloads, has at least 500 characters, isn't an edition from before last year, isn't a duplicate), has Gemini judge the ones that pass, and compares them with the curated rows: `unchanged`, `moved` (same text, new URL), `replaced` (newer edition), `new`, and curated rows that are `missing` or `dead`.
 - Valid changes with judge confidence of at least 0.8 come pre-approved; `missing` and `dead` rows, and editions matched only by title, never do. `--apply` makes the approved changes and removes them from `candidates.csv`.
 - The agent searches without seeing the curated rows, so the summary (`found N of M curated documents`) measures how well it finds documents on its own.
+- `--max-steps` sets the agent's turns per state (default 20; the refresh job uses 30). A state whose search fails is reported and skipped; its earlier rows in `candidates.csv` are kept.
+- Sites that refuse automated clients (403, bot-protection challenges) are reported as `blocked`, not worked around: add those states' documents by hand.
+
+To run all of this on a schedule, with the downloads, versioning and a new index, see [Scheduled refresh](#3-scheduled-refresh-cloud-run-job).
 
 ## 1. RAG Container
 
@@ -107,7 +111,9 @@ The full flow, from new documents to the deployed chat:
 2. Species tags: `dvc pull species` if the chunks haven't changed; otherwise `--chunk`, `--extract-species` and `--resolve-species`, then version `species/` the same way
 3. `python cli.py --pipeline`: chunk, embed and load into ChromaDB (with the species tags)
 4. `python cli.py --chat`: check the answers
-5. `python cli.py --upload-species --publish-index`, then redeploy rag-service with the new index (root README, [Deploying to Cloud Run](../../README.md#deploying-to-cloud-run))
+5. `python cli.py --upload-species --publish-index`, then redeploy rag-service with the new index (root README, [Deploying to Cloud Run](../../README.md#deploying-to-cloud-run)). The published index carries the species lists it was tagged with, so the deployed rag-service uses those
+
+The [refresh job](#3-scheduled-refresh-cloud-run-job) runs steps 1–3 and 5 (all but the human check) for every state on a schedule.
 
 Each step can also be run on its own:
 
@@ -316,10 +322,10 @@ Cloud Run keeps no disk between restarts, so a ChromaDB server can't hold the in
    This builds the index from `outputs/embeddings-*.jsonl` with the same chromadb library `rag-service` reads it with (about 2.5 minutes), copies it to `outputs/index/`, and uploads it:
    ```
    gs://rag-regulation-docs/chromadb/index_<timestamp>/index.tar.gz   the index (~150 MB unpacked)
-   gs://rag-regulation-docs/chromadb/index_<timestamp>/index.json     chromadb version, embedding settings, chunk count, species-tagged chunks, docs.dvc hash
+   gs://rag-regulation-docs/chromadb/index_<timestamp>/index.json     chromadb version, embedding settings, chunks (in total and per state), species-tagged chunks, docs.dvc and species.dvc hashes
    gs://rag-regulation-docs/chromadb/LATEST                           the newest index's name
    ```
-   Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run `dvc pull species` first (or `--extract-species`), so `species/mentions/` has answers matching the current chunks, or the index has no species tags (it warns).
+   Without `GCS_BUCKET_NAME` it only builds `outputs/index/`. Run `dvc pull species` first (or `--extract-species`), so `species/mentions/` has answers matching the current chunks, or the index has no species tags (it warns). The archive also holds `species/species.csv` and `species_names.csv`, the lists the tags were made with; rag-service uses them, so an index and its species lists are always deployed together (indexes published before this fall back to `gs://rag-regulation-docs/species/`).
 2. **Serve** it: run `rag-service` with `CHROMADB_PATH` (e.g. `/tmp/chromadb`) and `RAG_INDEX` (`latest`, or a pinned `index_<timestamp>` for anything users see). It logs the index it loaded, `/health` reports it, and it **refuses to start** if the index was built with another chromadb version or other embedding settings, instead of failing on the first question.
 
 Uses about 350 MB of memory plus the index. Without `CHROMADB_PATH` it uses the ChromaDB server (`docker compose up`). On Cloud Run, `deploy.sh` sets these and pins `RAG_INDEX`; the image is `Dockerfile.rag-service` (only the server, without the pipeline image's gcsfuse mount and build tools).
@@ -403,16 +409,83 @@ git push --atomic origin main species_v1.3
 
 Current version: `species_v1.2`. To get an old version without touching the current one: `dvc get . species --rev species_v1.1 -o /tmp/species_v1.1`. A new species list changes the classifier's classes: rebuild them in `src/zero-shot` (`--classes`) and publish a release and an index together, so their keys match.
 
-## 3. Tests
+## 3. Scheduled refresh (Cloud Run Job)
+
+`refresh.py` runs the whole flow above, from finding documents to a published index, without a person, and stops before anything reaches users. On Cloud Run it's the `rag-refresh` job (`./deploy.sh rag-refresh`), started monthly by Cloud Scheduler (`./deploy.sh rag-refresh-schedule`). Its entry point, `refresh_job.sh`, clones the repo and runs `refresh.py` from the clone, so changes are made, versioned and committed against the current `main`, not the copy in the image.
+
+| Step | What happens | Where it ends up |
+|---|---|---|
+| 1. inputs | `dvc pull docs species` (the documents and species data of `main`); the chunks, embeddings and ITIS cache earlier runs left | from `dvc_store/` and `gs://rag-regulation-docs/refresh/outputs/` |
+| 2. discover | the agent searches every state in `state_agencies.csv` (30 turns each) and the review writes `candidates.csv` | traces: `refresh/runs/<timestamp>/discover/` |
+| 3. apply | **only** the pre-approved changes: valid documents with judge confidence ≥ 0.8. Removals (`missing`, `dead`) and editions matched only by title are never applied; they wait in `candidates.csv` for a person | `regional_regulations.csv` |
+| 4. download | Title 50 and every listed regional document (unchanged ones are skipped by ETag) | `docs/` |
+| 5. species | re-chunk; extract species only from documents whose chunks changed (by fingerprint); resolve them with ITIS and `species_aliases.csv` | `species/` |
+| 6. version | `dvc add docs species` | `docs.dvc`, `species.dvc` |
+| 7. index | embed only changed chunks, build the index, run the **gate**; if it passes: `dvc push`, update `gs://…/docs/`, publish | `chromadb/index_<timestamp>/` (with its species lists) |
+| 8. PR | commit `regional_regulations.csv`, `candidates.csv`, `docs.dvc`, `species.dvc` and the report `logs/refresh/<timestamp>.md` on `data-refresh/<timestamp>`; open a pull request | GitHub |
+
+**The gate** (`check_index` in `refresh.py`) compares the new index with the published one (`chromadb/LATEST`). A bad scrape usually shows up as lost text, so the gate refuses an index that:
+- is empty;
+- has less than 90% of the published index's chunks (`MIN_CHUNK_RATIO`);
+- has no chunks for a state that had some;
+- lost its species tags.
+
+When the gate fails, nothing is published, pushed to the DVC remote or committed. The run exits with an error and writes its report to `refresh/runs/<timestamp>/report.md`. If the documents and species data are unchanged since the published index, no new index is published.
+
+**Promoting a refresh** (the PR body lists the exact commands):
+1. Review the PR: the documents added or replaced, the per-state chunk changes, and the candidates and species names waiting for a decision.
+2. Merge it, then tag the merge commit with the proposed versions (`rag_docs_v5`, `species_v2`, ...).
+3. Set `RAG_INDEX` in `deploy.sh` to the new index and run `./deploy.sh rag-service`. The index carries its species lists.
+
+The candidates the job left in `candidates.csv` (removals, low-confidence documents) are approved by hand as before: set `approve` to `yes`, run `python cli.py --apply`, and the next run picks them up.
+
+**One-time setup** (from the repo root, with `gcloud` logged in):
+
+1. Create a fine-grained GitHub token for this repository only, with Contents and Pull requests set to read and write.
+2. Store it in Secret Manager yourself; it never goes in the repo or a chat:
+   ```bash
+   read -rs TOKEN && printf %s "$TOKEN" | gcloud secrets create rag-refresh-github-token --data-file=- --project ac215-poisson
+   ```
+3. Create the job's service account and roles, then deploy the job and its schedule:
+   ```bash
+   ./deploy.sh setup                  # adds the rag-refresh service account: Vertex AI, read/write on the RAG bucket
+   ./deploy.sh rag-refresh            # builds the pipeline image and deploys the job; grants it the secret
+   ./deploy.sh rag-refresh-schedule   # Cloud Scheduler: REFRESH_SCHEDULE (default "0 6 1 * *", America/New_York)
+   ```
+
+**Running it by hand:**
+
+```bash
+gcloud run jobs execute rag-refresh --region us-central1 --project ac215-poisson   # a full run
+gcloud run jobs execute rag-refresh --region us-central1 --project ac215-poisson \
+    --update-env-vars REFRESH_STATES="Georgia,Ohio" --args refresh_job.sh,--dry-run  # a test: writes nothing
+```
+
+`refresh.py` options: `--states` (or `REFRESH_STATES`, comma-separated), `--max-steps` (or `REFRESH_MAX_STEPS`), `--skip-discover` (re-download the listed documents and rebuild only), `--no-pr` (publish without a pull request) and `--dry-run` (build and check the index; write nothing to the bucket, the DVC remote or GitHub). Locally, run the job's entry point in the pipeline container; it clones your checkout's committed `main` (uncommitted changes aren't in the clone):
+
+```bash
+docker compose run --rm --no-deps --entrypoint bash -e REFRESH_REPO_URL=/poisson -e REFRESH_BRANCH=main \
+    -e GITHUB_REPO=Poisson-FishApp/AC215_Poisson llm-rag-cli refresh_job.sh --dry-run --states Georgia
+```
+
+**Cost per full run** (estimates): about 60 agent searches and reviews on `gemini-3.1-flash-lite`, with Google Search grounding; species extraction for new or changed documents; and embeddings for changed chunks only. Together these are a few dollars to about $20, mostly the searches. The job itself (2 vCPU for a few hours) costs well under $1. Regulations change about once a year, so monthly is plenty; to pause it, run `gcloud scheduler jobs pause rag-refresh-schedule --location us-central1 --project ac215-poisson`.
+
+**Limits:**
+- Coverage is limited by what agencies publish in a form the tools can read. Sites that block automated clients are reported, not worked around.
+- New states bring new species names. Some resolve on their own through ITIS; the rest wait in `species_review.csv` (counted in the report).
+- The classifier's classes only change when a zero-shot release is rebuilt from a new species version (`src/zero-shot`).
+
+## 4. Tests
 
 `tests/unit/` covers:
 - the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download;
 - the chat (`test_chat.py`): state and species filtering, location handling, citation renumbering;
-- species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed.
+- species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed;
+- the refresh job (`test_refresh.py`): the gate, the bucket sync, the report, the GitHub calls, and whole runs with stand-ins for the pipeline, bucket, DVC, Git and GitHub (a published run with its PR, a failed gate, a dry run, a crash).
 
 `tests/integration/` covers:
 - `rag_service.py` over HTTP (`test_rag_service.py`): `/chat` and `/health` with a fake index and Gemini, and the size limits;
-- the embedded index (`test_rag_index.py`): publish and fetch with a stand-in bucket, a real in-process ChromaDB, refusing mismatched versions and unsafe archives;
+- the embedded index (`test_rag_index.py`): publish and fetch with a stand-in bucket, a real in-process ChromaDB, refusing mismatched versions and unsafe archives, the species lists packed with the index and used by rag-service;
 - the live agency websites (`test_discover_tools_live.py`, opt-in).
 
 Gemini, ChromaDB and the websites are faked (`tests/conftest.py`, `tests/chat_fakes.py`), so the tests need no credentials. From this folder with uv, inside the container, or from the repo root with `docker compose run --rm --no-deps llm-rag-cli python -m pytest -q`:

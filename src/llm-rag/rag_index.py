@@ -7,6 +7,10 @@ uploads it here; rag-service downloads it at startup when CHROMADB_PATH is set:
     gs://<bucket>/chromadb/index_<timestamp>/index.json     what it was built from (see build_metadata)
     gs://<bucket>/chromadb/LATEST                           the newest index's name
 
+The archive also holds the species lists the index was tagged with (species/species.csv and
+species_names.csv), so rag-service matches species with the same lists the tags came from: deploying
+an index brings its species lists with it.
+
 The same pinned chromadb library (uv.lock) builds and reads the index, and fetch() refuses an index
 built by another version or with other embedding settings, instead of failing on a query later.
 """
@@ -26,6 +30,8 @@ PREFIX = "chromadb"
 LATEST = f"{PREFIX}/LATEST"
 ARCHIVE = "index.tar.gz"
 METADATA = "index.json"
+# The species lists packed with the index (see bundle_species)
+SPECIES_FOLDER = "species"
 # Saved with every embeddings file and every published index: questions must be embedded the same way
 EMBEDDING_CONFIG = f"{EMBEDDING_MODEL}|{EMBEDDING_DIMENSION}|{DOCUMENT_TASK_TYPE}"
 
@@ -39,14 +45,15 @@ def new_name():
 
 
 def docs_version(dvc_file="docs.dvc"):
-    """The documents' DVC hash (docs.dvc), so an index can be traced to the documents it came from."""
+    """A DVC hash (docs.dvc by default), so an index can be traced to the data it came from."""
     if not os.path.exists(dvc_file):
         return ""
-    match = re.search(r"md5:\s*(\S+)", open(dvc_file, encoding="utf-8").read())
+    with open(dvc_file, encoding="utf-8") as f:
+        match = re.search(r"md5:\s*(\S+)", f.read())
     return match.group(1) if match else ""
 
 
-def build_metadata(name, chunks, species_tagged_chunks):
+def build_metadata(name, chunks, species_tagged_chunks, chunks_by_state=None):
     return {
         "name": name,
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -55,8 +62,44 @@ def build_metadata(name, chunks, species_tagged_chunks):
         "embedding_config": EMBEDDING_CONFIG,
         "chunks": chunks,
         "species_tagged_chunks": species_tagged_chunks,
+        # Chunks per state ("Federal" for Title 50), so a refresh can tell when a state's documents vanish
+        "chunks_by_state": dict(sorted((chunks_by_state or {}).items())),
         "docs_version": docs_version(),
+        "species_version": docs_version("species.dvc"),
     }
+
+
+def bundle_species(folder, paths):
+    """Copy the species lists into the index folder, so they're packed and deployed with the index."""
+    target = os.path.join(folder, SPECIES_FOLDER)
+    os.makedirs(target, exist_ok=True)
+    copied = []
+    for path in paths:
+        if os.path.exists(path):
+            shutil.copy2(path, target)
+            copied.append(os.path.basename(path))
+    return copied
+
+
+def bundled_species(folder):
+    """The species lists packed with the index in folder ({file name: path}); empty for older indexes."""
+    target = os.path.join(folder or "", SPECIES_FOLDER)
+    if not folder or not os.path.isdir(target):
+        return {}
+    return {name: os.path.join(target, name) for name in sorted(os.listdir(target)) if name.endswith(".csv")}
+
+
+def published_metadata(bucket, name="latest"):
+    """index.json of a published index ("latest" or index_<timestamp>), or None if there is none."""
+    try:
+        name = resolve(bucket, name)
+        return json.loads(bucket.blob(f"{PREFIX}/{name}/{METADATA}").download_as_text())
+    except FileNotFoundError:
+        return None
+    except Exception as error:  # google.api_core NotFound, without importing the GCS client here
+        if type(error).__name__ == "NotFound":
+            return None
+        raise
 
 
 def check(metadata):

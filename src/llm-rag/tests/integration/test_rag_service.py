@@ -35,7 +35,7 @@ def test_oversized_requests_are_refused(no_lookups, body):
 
 @pytest.fixture
 def service_client(monkeypatch, fake_llm):
-    monkeypatch.setattr(rag_service, "download_species_files", lambda: None)
+    monkeypatch.setattr(rag_service, "download_species_files", lambda index_folder=None: None)
     monkeypatch.setattr(chat, "get_collection", lambda: FakeCollection())
     with TestClient(rag_service.app) as test_client:
         yield test_client

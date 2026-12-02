@@ -9,6 +9,10 @@
 #   ./deploy.sh detector-service  the same
 #   ./deploy.sh api-service       the same; it calls whichever services are already deployed
 #   ./deploy.sh frontend          the same, pointed at api-service (which then allows its origin)
+#   ./deploy.sh rag-refresh       the rag-refresh Cloud Run Job (src/llm-rag/refresh.py): finds and
+#                                 downloads regulation documents, versions them with DVC, publishes a
+#                                 new index and opens a PR. Needs the GitHub token secret (see below)
+#   ./deploy.sh rag-refresh-schedule  run that job on a schedule with Cloud Scheduler (REFRESH_SCHEDULE)
 #
 # Order: the services api-service calls, then api-service, then the frontend. Rerun api-service
 # after deploying another service it calls: it looks their URLs up at deploy time.
@@ -47,6 +51,17 @@ DETECTOR_SA="detector-service@$PROJECT.iam.gserviceaccount.com"
 API_SA="api-service@$PROJECT.iam.gserviceaccount.com"
 ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
 
+# rag-refresh (Cloud Run Job): Gemini, the RAG bucket (documents, DVC remote, indexes) and a GitHub
+# token in Secret Manager, to push a data-refresh branch and open a PR. Create the secret yourself,
+# with a fine-grained token for this repo only (Contents and Pull requests: read and write):
+#   read -rs TOKEN && printf %s "$TOKEN" | gcloud secrets create rag-refresh-github-token --data-file=- --project ac215-poisson
+# Schedule: cron in REFRESH_TIMEZONE (default: 06:00 on the 1st of every month)
+REFRESH_SA="rag-refresh@$PROJECT.iam.gserviceaccount.com"
+REFRESH_SECRET=${REFRESH_SECRET:-rag-refresh-github-token}
+GITHUB_REPO=${GITHUB_REPO:-$(git remote get-url origin 2>/dev/null | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')}
+REFRESH_SCHEDULE=${REFRESH_SCHEDULE:-0 6 1 * *}
+REFRESH_TIMEZONE=${REFRESH_TIMEZONE:-America/New_York}
+
 cd "$(dirname "$0")"
 
 # Image tag: the last commit that changed the folder, so commits elsewhere keep its tag (and build()
@@ -80,7 +95,7 @@ retry() {  # run a command, retrying for up to a minute
 
 setup() {
     gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
-        aiplatform.googleapis.com --project "$PROJECT"
+        aiplatform.googleapis.com secretmanager.googleapis.com cloudscheduler.googleapis.com --project "$PROJECT"
 
     if ! gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
         gcloud artifacts repositories create "$REPO" --repository-format docker --location "$REGION" \
@@ -111,7 +126,15 @@ setup() {
 
     # api-service: no roles of its own; `./deploy.sh api-service` lets it invoke each deployed service
     service_account api-service "Poisson api-service (Cloud Run)"
-    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA"
+
+    # rag-refresh: Gemini, and read/write on its bucket (documents, DVC remote, indexes, run reports).
+    # Its GitHub token secret is granted by `./deploy.sh rag-refresh`, once the secret exists
+    service_account rag-refresh "Poisson rag-refresh (Cloud Run Job)"
+    retry gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$REFRESH_SA" \
+        --role roles/aiplatform.user --condition None >/dev/null
+    retry gcloud storage buckets add-iam-policy-binding "gs://$RAG_BUCKET" --member "serviceAccount:$REFRESH_SA" \
+        --role roles/storage.objectAdmin >/dev/null
+    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA, $REFRESH_SA"
 }
 
 service_url() {  # a deployed service's URL, or nothing if it isn't deployed
@@ -323,14 +346,63 @@ deploy_frontend() {
     echo "frontend: $url"
 }
 
+deploy_rag_refresh() {
+    local image
+    [ -n "$GITHUB_REPO" ] || { echo "Set GITHUB_REPO=owner/name (no GitHub origin remote found)" >&2; exit 1; }
+    if ! gcloud secrets describe "$REFRESH_SECRET" --project "$PROJECT" >/dev/null 2>&1; then
+        echo "No secret $REFRESH_SECRET: create it first (see REFRESH_SECRET at the top of deploy.sh)" >&2
+        exit 1
+    fi
+    gcloud secrets add-iam-policy-binding "$REFRESH_SECRET" --project "$PROJECT" \
+        --member "serviceAccount:$REFRESH_SA" --role roles/secretmanager.secretAccessor >/dev/null
+
+    # The llm-rag pipeline image (Dockerfile: scraping, DVC, Gemini); refresh_job.sh clones the repo
+    # and runs refresh.py from the clone, so the image only has to carry the dependencies
+    image="$REGISTRY/rag-refresh:$(tag_for src/llm-rag)"
+    build src/llm-rag "$image"
+
+    # One task, no retries (a rerun would search every state again). Every state's search plus the
+    # downloads, species extraction and embeddings take a few hours; the timeout leaves room for that
+    echo "Deploying the rag-refresh job ($GITHUB_REPO)"
+    gcloud run jobs deploy rag-refresh --project "$PROJECT" --region "$REGION" --image "$image" \
+        --service-account "$REFRESH_SA" --command bash --args refresh_job.sh \
+        --tasks 1 --max-retries 0 --task-timeout 8h --memory 4Gi --cpu 2 \
+        --set-env-vars "GCP_PROJECT=$PROJECT,GCS_BUCKET_NAME=$RAG_BUCKET,GITHUB_REPO=$GITHUB_REPO" \
+        --set-secrets "GITHUB_TOKEN=$REFRESH_SECRET:latest"
+
+    echo
+    echo "Run it now:          gcloud run jobs execute rag-refresh --region $REGION --project $PROJECT"
+    echo "Some states, a test: gcloud run jobs execute rag-refresh --region $REGION --project $PROJECT \\"
+    echo "                         --update-env-vars REFRESH_STATES=Georgia --args refresh_job.sh,--dry-run"
+    echo "On a schedule:       ./deploy.sh rag-refresh-schedule"
+}
+
+schedule_rag_refresh() {
+    # Cloud Scheduler calls the Cloud Run Admin API to start the job, as the job's own service account
+    gcloud run jobs add-iam-policy-binding rag-refresh --project "$PROJECT" --region "$REGION" \
+        --member "serviceAccount:$REFRESH_SA" --role roles/run.invoker >/dev/null
+    local uri="https://run.googleapis.com/v2/projects/$PROJECT/locations/$REGION/jobs/rag-refresh:run"
+    local verb=create
+    if gcloud scheduler jobs describe rag-refresh-schedule --project "$PROJECT" --location "$REGION" >/dev/null 2>&1; then
+        verb=update
+    fi
+    gcloud scheduler jobs "$verb" http rag-refresh-schedule --project "$PROJECT" --location "$REGION" \
+        --schedule "$REFRESH_SCHEDULE" --time-zone "$REFRESH_TIMEZONE" --uri "$uri" --http-method POST \
+        --oauth-service-account-email "$REFRESH_SA"
+    echo "rag-refresh runs on \"$REFRESH_SCHEDULE\" ($REFRESH_TIMEZONE)."
+    echo "Pause it: gcloud scheduler jobs pause rag-refresh-schedule --location $REGION --project $PROJECT"
+}
+
 case "${1:-}" in
     setup) setup ;;
     rag-service) deploy_rag_service ;;
+    rag-refresh) deploy_rag_refresh ;;
+    rag-refresh-schedule) schedule_rag_refresh ;;
     location-service) deploy_location_service ;;
     zero-shot-deploy) deploy_zero_shot_deploy ;;
     detector-service) deploy_detector_service ;;
     api-service) deploy_api_service ;;
     frontend) deploy_frontend ;;
-    *) echo "Usage: $0 setup | rag-service | location-service | zero-shot-deploy | detector-service | api-service | frontend" >&2
+    *) echo "Usage: $0 setup | rag-service | location-service | zero-shot-deploy | detector-service | api-service | frontend | rag-refresh | rag-refresh-schedule" >&2
        exit 1 ;;
 esac

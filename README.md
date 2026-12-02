@@ -240,6 +240,8 @@ Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http
 ./deploy.sh detector-service
 ./deploy.sh api-service       # looks up the services above; rerun it after deploying another one
 ./deploy.sh frontend          # pointed at the API, and allowed by it (CORS); its URL is the app
+./deploy.sh rag-refresh       # the regulation refresh job (below); needs its GitHub token secret first
+./deploy.sh rag-refresh-schedule   # run it monthly with Cloud Scheduler
 ```
 
 | Service | Image | Resources | Access |
@@ -255,6 +257,14 @@ Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http
 - **Pinned data:** rag-service serves `RAG_INDEX` and the zero-shot services `ZERO_SHOT_RELEASE` (default: the newest at deploy time), so publishing a new index or release changes nothing until it's deployed (e.g. `RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`).
 - **Scaling:** every service scales to zero and is capped at 2–3 instances. After idling, the first photo waits up to a couple of minutes while zero-shot-deploy downloads and loads BioCLIP 2 (the API waits up to 180 s; Cloud Run's request timeout is 300 s), and the first question up to a minute. For a demo, keep one classifier warm with `gcloud run services update zero-shot-deploy --min-instances 1 --project ac215-poisson --region us-central1` (set it back to `0` afterwards).
 - **Checking a private service:** `curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" <service URL>/health`.
+
+### Regulation refresh (Cloud Run Job)
+
+`rag-refresh` keeps the regulation documents current and adds states without anyone looking up links: the discovery agent searches every state's agency sites, the changes it is confident about are applied, the documents are downloaded and versioned with DVC, and a new index is built, checked and published. It then opens a pull request with the new `docs.dvc`, `species.dvc`, `regional_regulations.csv` and a report. Users only see the new index after someone merges the PR, tags it and deploys the index (rag-service is pinned). Details, the safety gate and costs: [src/llm-rag README, Scheduled refresh](src/llm-rag/README.md#3-scheduled-refresh-cloud-run-job).
+
+| Job | Image | Resources | Schedule |
+|---|---|---|---|
+| `rag-refresh` | `src/llm-rag/Dockerfile` (the pipeline image), entry `refresh_job.sh` | 2 CPU, 4 GiB, 8 h timeout, no retries | `REFRESH_SCHEDULE`, default 06:00 ET on the 1st of each month |
 
 ## Using the deployed API
 
@@ -333,8 +343,9 @@ api-service reaches the other services through `ZERO_SHOT_DEPLOY_URL`, `CNN_DEPL
 | Location | Contents |
 |---|---|
 | `gs://rag-regulation-docs/docs/` | Regulation documents: `title50/`, `regional_regulations/` |
-| `gs://rag-regulation-docs/species/` | Species lists rag-service reads (`cli.py --upload-species`) |
-| `gs://rag-regulation-docs/chromadb/index_<timestamp>/` | Published regulation indexes; `chromadb/LATEST` names the newest |
+| `gs://rag-regulation-docs/species/` | Species lists rag-service reads with an index published before indexes carried their own (`cli.py --upload-species`) |
+| `gs://rag-regulation-docs/chromadb/index_<timestamp>/` | Published regulation indexes, each with the species lists it was tagged with; `chromadb/LATEST` names the newest |
+| `gs://rag-regulation-docs/refresh/` | The refresh job's state between runs (`outputs/`: chunks, embeddings, ITIS cache) and each run's report and agent traces (`runs/<timestamp>/`) |
 | `gs://poisson-app/models/zero-shot/release_<timestamp>/` | Zero-shot releases: classes, text features, jurisdictions |
 | `gs://poisson-app/models/bioclip-2/` | BioCLIP 2 weights (pinned revision) |
 | `gs://poisson-app/models/fish-detector/` | Detector runs (ONNX) |
@@ -352,6 +363,8 @@ Each data version is a Git tag at the commit with the matching `.dvc` file:
 | `dataset_v1`, `dataset_v2` | CNN image dataset (`src/image-preprocessing/data/processed/combined.dvc`) | `dataset_v2`: 25 classes, 57,627 crops |
 
 The regulation documents are eCFR Title 50 (Parts 600–699, 32, 223, 224 and 300; 1,239 sections), two federal guides, and 77 state documents from 18 states: Alabama, Alaska, California, Connecticut, Delaware, Florida, Georgia, Hawaii, Louisiana, Maine, Mississippi, New York, North Carolina, Pennsylvania, Rhode Island, South Carolina, Texas and Virginia. The list is `src/llm-rag/regs_data_input/regional_regulations.csv` (Massachusetts and New Jersey are listed but have no documents yet).
+
+The [refresh job](#regulation-refresh-cloud-run-job) proposes the next `rag_docs_v*` and `species_v*` versions in its pull request, with the tag commands to run after merging.
 
 Retrieve a version with `dvc get` (with credentials that can read the bucket), e.g.:
 

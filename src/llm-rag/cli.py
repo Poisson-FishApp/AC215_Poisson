@@ -216,8 +216,11 @@ def download():
     regional_regs_download.download(os.path.join(DOCS_FOLDER, "regional_regulations"))
 
 
-def discover(states=None):
-    """Let the agent look for each state's regulation documents and write candidates.csv for review."""
+def discover(states=None, max_steps=None):
+    """Let the agent look for each state's regulation documents and write candidates.csv for review.
+
+    A state whose search fails (e.g. an API error after the retries) is reported and skipped, and its
+    earlier rows in candidates.csv are kept. Returns (candidate rows, {failed state: error})."""
     print("discover()")
     # Imported here so the other commands don't need the scraping libraries loaded
     from regs_data_input import discover_agent, discover_review
@@ -228,25 +231,35 @@ def discover(states=None):
     unknown = [state for state in states if state not in agencies]
     if unknown:
         raise SystemExit(f"Not in state_agencies.csv: {', '.join(unknown)}. Options: {', '.join(agencies)}")
+    max_steps = max_steps or discover_agent.MAX_STEPS
 
     os.makedirs(DISCOVER_TRACES_FOLDER, exist_ok=True)
-    rows = []
+    rows, reviewed, failed = [], [], {}
     for state in states:
         print(f"\n=== {state} ===")
-        result = discover_agent.discover_state(state, llm_client, DISCOVERY_MODEL, agencies)
-        print(f"{len(result['submissions'])} documents submitted in {result['steps']} turns: {result['summary']}")
+        try:
+            result = discover_agent.discover_state(state, llm_client, DISCOVERY_MODEL, agencies, max_steps=max_steps)
+            print(f"{len(result['submissions'])} documents submitted in {result['steps']} turns: {result['summary']}")
 
-        # Every tool call and result, for checking what the agent did
-        trace_path = os.path.join(DISCOVER_TRACES_FOLDER, f"{re.sub(r'[^A-Za-z0-9]+', '_', state)}.json")
-        with open(trace_path, "w", encoding="utf-8") as f:
-            json.dump(result, f, indent=2, ensure_ascii=False, default=str)
+            # Every tool call and result, for checking what the agent did
+            trace_path = os.path.join(DISCOVER_TRACES_FOLDER, f"{re.sub(r'[^A-Za-z0-9]+', '_', state)}.json")
+            with open(trace_path, "w", encoding="utf-8") as f:
+                json.dump(result, f, indent=2, ensure_ascii=False, default=str)
 
-        rows += discover_review.review_state(state, result["submissions"], llm_client, DISCOVERY_MODEL, agencies)
+            rows += discover_review.review_state(state, result["submissions"], llm_client, DISCOVERY_MODEL, agencies)
+            reviewed.append(state)
+        except Exception as e:
+            failed[state] = f"{type(e).__name__}: {e}"
+            print(f"{state} failed ({failed[state]}); its earlier rows in candidates.csv are kept")
 
-    path = discover_review.write_candidates(rows, states)
     print()
-    discover_review.print_summary(rows)
-    print(f'\nWrote {path}; set approve to "yes" on the changes to make, then run --apply')
+    if reviewed:
+        path = discover_review.write_candidates(rows, reviewed)
+        discover_review.print_summary(rows)
+        print(f'\nWrote {path}; set approve to "yes" on the changes to make, then run --apply')
+    if failed:
+        print(f"Failed: {', '.join(failed)}")
+    return rows, failed
 
 
 def extract_species(states=None):
@@ -431,7 +444,9 @@ def embed():
 
 
 def load(client=None):
-    """Load outputs/embeddings-*.jsonl into a fresh collection; returns (chunks, species-tagged chunks).
+    """Load outputs/embeddings-*.jsonl into a fresh collection.
+
+    Returns (chunks, species-tagged chunks, {state: chunks}).
 
     client: the ChromaDB server by default; --publish-index passes an embedded one."""
     print("load()")
@@ -465,12 +480,15 @@ def load(client=None):
     chunk_species = species_tags.chunk_species(SPECIES_MENTIONS_FOLDER, SPECIES_NAMES_CSV, OUTPUT_FOLDER)
 
     # Process
+    by_state = {}
     for jsonl_file in jsonl_files:
         print("Processing file:", jsonl_file)
 
         data_df = pd.read_json(jsonl_file, lines=True)
         print("Shape:", data_df.shape)
         print(data_df.head())
+        for state, count in data_df["state"].fillna("").astype(str).value_counts().items():
+            by_state[state] = by_state.get(state, 0) + int(count)
 
         # Load data
         doc_name = os.path.basename(jsonl_file)[len("embeddings-") : -len(".jsonl")]
@@ -478,24 +496,26 @@ def load(client=None):
 
     tagged = sum(len(chunks) for chunks in chunk_species.values())
     print(f"Loaded {collection.count()} chunks ({tagged} tagged with species) into '{collection_name}'")
-    return collection.count(), tagged
+    return collection.count(), tagged, by_state
 
 
-def publish_index():
-    """Build the index in-process from outputs/embeddings-*.jsonl and upload it to
-    gs://$GCS_BUCKET_NAME/chromadb/, where rag-service's embedded mode (CHROMADB_PATH) downloads it.
+INDEX_FOLDER = os.path.join(OUTPUT_FOLDER, "index")
 
-    Built with the same chromadb library rag-service reads it with, so the versions always match.
-    Without GCS_BUCKET_NAME it only builds outputs/index/ (to try embedded mode locally)."""
-    print("publish_index()")
+
+def build_index():
+    """Build the index in-process from outputs/embeddings-*.jsonl into outputs/index/, with its index.json
+    and the species lists it was tagged with. Returns its metadata (see rag_index.build_metadata).
+
+    Built with the same chromadb library rag-service reads it with, so the versions always match."""
+    print("build_index()")
     import rag_index
     from chat import embedded_client
 
-    folder = os.path.join(OUTPUT_FOLDER, "index")
+    folder = INDEX_FOLDER
     # Build on the container's own disk: SQLite's many small synced writes are very slow on the
     # bind-mounted repo (Docker Desktop), then copy the finished index out in one go
     build_folder = tempfile.mkdtemp(prefix="rag-index-")
-    chunks, tagged = load(embedded_client(build_folder))
+    chunks, tagged, by_state = load(embedded_client(build_folder))
     # Close the embedded database so everything is written to disk before it's copied and packed
     chromadb.api.client.SharedSystemClient.clear_system_cache()
     if os.path.exists(folder):
@@ -503,25 +523,41 @@ def publish_index():
     shutil.copytree(build_folder, folder)
     shutil.rmtree(build_folder)
 
-    metadata = rag_index.build_metadata(rag_index.new_name(), chunks, tagged)
+    # The species lists the tags came from go with the index, so deploying it brings matching lists
+    bundled = rag_index.bundle_species(folder, [SPECIES_CSV, SPECIES_NAMES_CSV])
+    metadata = rag_index.build_metadata(rag_index.new_name(), chunks, tagged, by_state)
     with open(os.path.join(folder, rag_index.METADATA), "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
-    print(f"Built {metadata['name']} in {folder}: {chunks} chunks, {tagged} tagged with species")
+    print(
+        f"Built {metadata['name']} in {folder}: {chunks} chunks, {tagged} tagged with species, "
+        f"species lists: {', '.join(bundled) or 'none'}"
+    )
     if not tagged:
         print(
             f"WARNING: no species tags (no --extract-species answers in {SPECIES_MENTIONS_FOLDER}/ that match "
             "the current chunks: `dvc pull species`, or run --extract-species); "
             "questions about a species won't prefer its chunks"
         )
+    return metadata
 
+
+def publish_index():
+    """Build the index (build_index) and upload it to gs://$GCS_BUCKET_NAME/chromadb/, where rag-service's
+    embedded mode (CHROMADB_PATH) downloads it. Without GCS_BUCKET_NAME it only builds outputs/index/
+    (to try embedded mode locally)."""
+    print("publish_index()")
+    import rag_index
+
+    metadata = build_index()
     bucket_name = os.environ.get("GCS_BUCKET_NAME")
     if not bucket_name:
         print("GCS_BUCKET_NAME not set, skipping upload")
-        return
+        return metadata
     from google.cloud import storage
 
     bucket = storage.Client(project=GCP_PROJECT).bucket(bucket_name)
-    print("Published", rag_index.publish(bucket, folder, metadata), "and pointed chromadb/LATEST at it")
+    print("Published", rag_index.publish(bucket, INDEX_FOLDER, metadata), "and pointed chromadb/LATEST at it")
+    return metadata
 
 
 def read_question():
@@ -616,7 +652,7 @@ def main(args=None):
     print("CLI Arguments:", args)
 
     if args.discover:
-        discover(args.states)
+        discover(args.states, args.max_steps)
 
     if args.apply:
         apply_candidates()
@@ -673,6 +709,11 @@ if __name__ == "__main__":
         "--states",
         nargs="+",
         help='States for --discover or --extract-species, as named in state_agencies.csv (e.g. Georgia "New York"); default: all',
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        help="For --discover: the agent's turns per state (default: MAX_STEPS in regs_data_input/discover_agent.py)",
     )
     parser.add_argument(
         "--apply",

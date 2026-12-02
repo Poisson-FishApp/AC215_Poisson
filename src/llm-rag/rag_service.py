@@ -15,15 +15,18 @@ Needs GCP_PROJECT and credentials for Vertex AI (Gemini embeddings and answers),
   --publish-index`, into CHROMADB_PATH and opens it in-process. It refuses to start if the index was
   built with another chromadb version or other embedding settings (see rag_index.py).
 
-Species lists: once, at startup, it downloads species.csv and species_names.csv from
-gs://$GCS_BUCKET_NAME/species/ (written by `cli.py --upload-species`) if they're not already in
-species/ (`dvc pull species` or --resolve-species puts them there). Questions read them from memory
+Species lists: once, at startup, species.csv and species_names.csv are copied into species/ if they're
+not already there (`dvc pull species` or --resolve-species puts them there): from the embedded index,
+which carries the lists its species tags were made with, or else (the ChromaDB server, or an index
+published before indexes carried them) from gs://$GCS_BUCKET_NAME/species/ (written by
+`cli.py --upload-species`). Questions read them from memory
 (species_tags.read_species_csv), never from the bucket. Without them, questions still work, but
 chunks tagged with the species can't be preferred.
 """
 
 import logging
 import os
+import shutil
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -49,11 +52,19 @@ GCS_BUCKET_NAME = os.environ.get("GCS_BUCKET_NAME")
 SPECIES_FILES = [chat.SPECIES_CSV, chat.SPECIES_NAMES_CSV]
 
 
-def download_species_files():
-    """Copy the species lists that are missing locally from gs://<bucket>/species/ (startup only)."""
+def download_species_files(index_folder=None):
+    """Copy the species lists that are missing locally from the embedded index in index_folder, or
+    else from gs://<bucket>/species/ (startup only)."""
     missing = [path for path in SPECIES_FILES if not os.path.exists(path)]
     if not missing:
         log.info("Using the species lists in %s/", chat.SPECIES_FOLDER)
+        return
+    bundled = rag_index.bundled_species(index_folder)
+    if all(os.path.basename(path) in bundled for path in missing):
+        os.makedirs(chat.SPECIES_FOLDER, exist_ok=True)
+        for path in missing:
+            shutil.copy2(bundled[os.path.basename(path)], path)
+        log.info("Using the species lists packed with the index in %s", index_folder)
         return
     if not GCS_BUCKET_NAME:
         log.warning(
@@ -109,8 +120,9 @@ def collection():
 
 @asynccontextmanager
 async def lifespan(app):
-    download_species_files()
+    # The index first: an embedded index brings the species lists its tags were made with
     app.state.index = prepare_index()
+    download_species_files(CHROMADB_PATH if app.state.index else None)
     yield
 
 
