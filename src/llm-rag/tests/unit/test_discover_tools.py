@@ -53,6 +53,53 @@ def test_is_allowed_rejects_other_hosts_and_schemes(url):
     assert not is_allowed(url, NY)
 
 
+GA = ["gadnr.org", "eregulations.com/georgia", "eregulations.com/assets/docs/guides"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.eregulations.com/georgia",
+        "https://www.eregulations.com/georgia/fishing/freshwater-limits",
+        "https://WWW.EREGULATIONS.COM/Georgia/Fishing",  # paths compared without case
+        "https://www.eregulations.com/assets/docs/guides/26GAAB-LR3.pdf",
+        "https://gadnr.org/anything",  # entries without a path still allow the whole site
+    ],
+)
+def test_is_allowed_accepts_an_allowed_part_of_a_site(url):
+    assert is_allowed(url, GA)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.eregulations.com/",  # the publisher's other states and pages
+        "https://www.eregulations.com/alabama/fishing",
+        "https://www.eregulations.com/georgiaxyz/fishing",  # a prefix of the path, not a folder
+        "https://www.eregulations.com/assets/docs/other/file.pdf",
+        "https://eregulations.com.example.com/georgia/fishing",
+    ],
+)
+def test_is_allowed_rejects_the_rest_of_a_path_limited_site(url):
+    assert not is_allowed(url, GA)
+
+
+def test_review_only_domains_are_usable_and_listed_apart():
+    ohio = load_agencies()["Ohio"]
+    assert "eregulations.com/ohio" in ohio["review_domains"]
+    assert set(ohio["review_domains"]) <= set(ohio["allowed_domains"])  # the agent may use them
+    assert is_allowed("https://www.eregulations.com/ohio/fishing", ohio["allowed_domains"])
+    assert load_agencies()["New York"]["review_domains"] == []
+
+
+def test_publisher_sites_are_limited_to_their_state():
+    # eRegulations hosts every state's guide: an agency may only use its own state's section
+    for state, agency in load_agencies().items():
+        for domain in agency["allowed_domains"]:
+            if domain.split("/")[0] == "eregulations.com":
+                assert "/" in domain, f"{state}: {domain} must name a path"
+
+
 # --- seed file ---
 
 

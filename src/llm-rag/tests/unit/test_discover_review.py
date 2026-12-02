@@ -263,6 +263,36 @@ def test_review_row_details(ny_review):
     assert all(row["state"] == "New York" for row in rows.values())
 
 
+def test_documents_from_review_only_sources_are_never_pre_approved(fake_web, tmp_path):
+    publisher = "https://www.eregulations.com/ohio/fishing/limits"
+    agency = "https://ohiodnr.gov/fishing-regulations"
+    page(fake_web, publisher, regulation_page("ohio limits"))
+    page(fake_web, agency, regulation_page("ohio agency rules"))
+    agencies = {
+        "Ohio": {
+            "agency": "Ohio DNR",
+            "allowed_domains": ["ohiodnr.gov", "eregulations.com/ohio"],
+            "review_domains": ["eregulations.com/ohio"],
+            "entry_url": "",
+        }
+    }
+    regional = write_regional(tmp_path, [])
+    rows = review_state(
+        "Ohio",
+        [submission(publisher, "Ohio Fishing Limits"), submission(agency, "Ohio Fishing Regulations")],
+        FakeJudge(),  # confident about both
+        "m",
+        agencies=agencies,
+        regional_csv=regional,
+        today=TODAY,
+    )
+    by_link = {row["link"]: row for row in rows}
+    assert by_link[agency]["approve"] == "yes"
+    assert by_link[publisher]["approve"] == ""
+    assert by_link[publisher]["confidence"] == 0.9  # the judge's view is kept for the person deciding
+    assert by_link[publisher]["judge_reason"].endswith("[Review-only source: never pre-approved.]")
+
+
 # --- candidates file and apply ---
 
 

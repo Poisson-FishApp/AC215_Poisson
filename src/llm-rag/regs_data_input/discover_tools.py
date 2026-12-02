@@ -61,26 +61,46 @@ class BlockedByBotProtection(RuntimeError):
     pass
 
 
+def split_domains(value):
+    return [d.strip().lower() for d in value.split(";") if d.strip()]
+
+
 def load_agencies():
-    """Map each state label to its agency, allowed domains and entry URL."""
+    """Map each state label to its agency, allowed domains and entry URL.
+
+    review_domains (the optional review_only_domains column) are sources the agent may also use
+    when nothing official can be read, but whose documents a person must approve: they're included
+    in allowed_domains, and discover_review never pre-approves a document on them."""
     agencies = pd.read_csv(AGENCIES, keep_default_na=False, encoding="utf-8-sig")
-    return {
-        row["state"]: {
+    result = {}
+    for _, row in agencies.iterrows():
+        review = split_domains(row.get("review_only_domains", ""))
+        result[row["state"]] = {
             "agency": row["agency"],
-            "allowed_domains": [d.strip().lower() for d in row["allowed_domains"].split(";") if d.strip()],
+            "allowed_domains": list(dict.fromkeys(split_domains(row["allowed_domains"]) + review)),
+            "review_domains": review,
             "entry_url": row["entry_url"],
         }
-        for _, row in agencies.iterrows()
-    }
+    return result
 
 
 def is_allowed(url, allowed_domains):
-    """True for http(s) URLs on an allowed domain or one of its subdomains."""
+    """True for http(s) URLs on an allowed domain or one of its subdomains.
+
+    An entry with a path, like "eregulations.com/georgia", allows only that part of the site, so a
+    publisher that hosts every state's guide is limited to the state being searched."""
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    return parsed.scheme in ("http", "https") and any(
-        host == domain or host.endswith("." + domain) for domain in allowed_domains
-    )
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host, path = (parsed.hostname or "").lower(), parsed.path.lower()
+    for entry in allowed_domains:
+        domain, _, prefix = entry.lower().partition("/")
+        if not (host == domain or host.endswith("." + domain)):
+            continue
+        prefix = "/" + prefix.strip("/") if prefix.strip("/") else ""
+        if not prefix or path == prefix or path.startswith(prefix + "/"):
+            return True
+    return False
 
 
 def fetch(url, allowed_domains):

@@ -1,62 +1,62 @@
-state,agency,allowed_domains,entry_url
-Alabama,Alabama Department of Conservation and Natural Resources,outdooralabama.com;alabama.gov;admincode.legislature.state.al.us,https://www.outdooralabama.com/fishing
-Alaska,Alaska Department of Fish and Game,alaska.gov,https://www.adfg.alaska.gov/index.cfm?adfg=fishregulations.main
-Arizona,Arizona Game and Fish Department,azgfd.com;azgfd.gov,https://www.azgfd.com/fishing/regulations/
-Arkansas,Arkansas Game and Fish Commission,agfc.com,https://www.agfc.com/fishing/
-California,California Department of Fish and Wildlife,ca.gov,https://wildlife.ca.gov/Fishing
-Colorado,Colorado Parks and Wildlife,state.co.us;colorado.gov,https://cpw.state.co.us/fishing
-Connecticut,Connecticut Department of Energy and Environmental Protection,ct.gov,https://portal.ct.gov/deep/fishing
-Delaware,Delaware Department of Natural Resources and Environmental Control,delaware.gov,https://dnrec.delaware.gov/fish-wildlife/fishing/
-Florida,Florida Fish and Wildlife Conservation Commission,myfwc.com,https://myfwc.com/fishing/
-Georgia,Georgia Department of Natural Resources Wildlife Resources Division,georgiawildlife.com;gadnr.org;coastalgadnr.org;eregulations.com,https://georgiawildlife.com/fishing
-Hawaii,Hawaii Department of Land and Natural Resources Division of Aquatic Resources,hawaii.gov,https://dlnr.hawaii.gov/dar/fishing/fishing-regulations/
-Idaho,Idaho Department of Fish and Game,idaho.gov,https://idfg.idaho.gov/fish
-Illinois,Illinois Department of Natural Resources,illinois.gov;ifishillinois.org,https://ifishillinois.org/
-Indiana,Indiana Department of Natural Resources,in.gov,https://www.in.gov/dnr/fish-and-wildlife/fishing/
-Iowa,Iowa Department of Natural Resources,iowadnr.gov,https://www.iowadnr.gov/things-do/fishing
-Kansas,Kansas Department of Wildlife and Parks,ksoutdoors.com;ksoutdoors.gov,https://ksoutdoors.gov/Fishing
-Kentucky,Kentucky Department of Fish and Wildlife Resources,ky.gov,https://fw.ky.gov/Fish/Pages/default.aspx
-Louisiana,Louisiana Department of Wildlife and Fisheries,louisiana.gov;louisianaoutdoors.com,https://www.wlf.louisiana.gov/page/fishing
-Maine,Maine Department of Inland Fisheries and Wildlife; Maine Department of Marine Resources,maine.gov,https://www.maine.gov/ifw/fishing-boating/fishing/laws-rules/index.html
-Maryland,Maryland Department of Natural Resources,maryland.gov,https://dnr.maryland.gov/fisheries/pages/regulations/index.aspx
-Massachusetts,Massachusetts Division of Fisheries and Wildlife; Massachusetts Division of Marine Fisheries,mass.gov,https://www.mass.gov/topics/fishing
-Michigan,Michigan Department of Natural Resources,michigan.gov,https://www.michigan.gov/dnr/things-to-do/fishing
-Minnesota,Minnesota Department of Natural Resources,state.mn.us;mn.gov,https://www.dnr.state.mn.us/regulations/fishing/index.html
-Mississippi,Mississippi Department of Wildlife Fisheries and Parks; Mississippi Department of Marine Resources,mdwfp.com;ms.gov,https://dmr.ms.gov/recreational-fishing/
-Missouri,Missouri Department of Conservation,mo.gov,https://mdc.mo.gov/fishing
-Montana,Montana Fish Wildlife and Parks,mt.gov,https://fwp.mt.gov/fish/regulations
-Nebraska,Nebraska Game and Parks Commission,outdoornebraska.gov,https://outdoornebraska.gov/fish/
-Nevada,Nevada Department of Wildlife,ndow.org,https://www.ndow.org/fish/
-New Hampshire,New Hampshire Fish and Game Department,nh.gov,https://www.wildlife.nh.gov/fishing-new-hampshire
-New Jersey,New Jersey Division of Fish and Wildlife,nj.gov,https://dep.nj.gov/njfw/fishing/
-New Mexico,New Mexico Department of Game and Fish,nm.gov,https://wildlife.dgf.nm.gov/fishing/
-New York,New York State Department of Environmental Conservation,ny.gov,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations
-North Carolina,North Carolina Wildlife Resources Commission; North Carolina Division of Marine Fisheries,ncwildlife.gov;ncwildlife.org;nc.gov,https://www.ncwildlife.gov/fishing
-North Dakota,North Dakota Game and Fish Department,nd.gov,https://gf.nd.gov/fishing
-Ohio,Ohio Department of Natural Resources Division of Wildlife,ohiodnr.gov,
-Oklahoma,Oklahoma Department of Wildlife Conservation,wildlifedepartment.com,https://www.wildlifedepartment.com/fishing
-Oregon,Oregon Department of Fish and Wildlife,myodfw.com;state.or.us;oregon.gov,https://myodfw.com/fishing
-Pennsylvania,Pennsylvania Fish and Boat Commission,pa.gov;fishandboat.com,https://www.pa.gov/agencies/fishandboat/fishing
-Rhode Island,Rhode Island Department of Environmental Management,ri.gov;risos-apa-production-public.s3.amazonaws.com,https://dem.ri.gov/natural-resources-bureau/fish-wildlife
-South Carolina,South Carolina Department of Natural Resources,sc.gov;scstatehouse.gov,https://www.dnr.sc.gov/fishing.html
-South Dakota,South Dakota Game Fish and Parks,sd.gov,https://gfp.sd.gov/fish/
-Tennessee,Tennessee Wildlife Resources Agency,tn.gov,https://www.tn.gov/twra/fishing.html
-Texas,Texas Parks and Wildlife Department,texas.gov,https://tpwd.texas.gov/regulations/outdoor-annual/fishing
-Utah,Utah Division of Wildlife Resources,utah.gov,https://wildlife.utah.gov/fishing
-Vermont,Vermont Fish and Wildlife Department,vtfishandwildlife.com;vermont.gov,https://vtfishandwildlife.com/fish
-Virginia,Virginia Department of Wildlife Resources; Virginia Marine Resources Commission,virginia.gov,https://dwr.virginia.gov/fishing/regulations/
-Washington,Washington Department of Fish and Wildlife,wa.gov,https://wdfw.wa.gov/fishing/regulations
-West Virginia,West Virginia Division of Natural Resources,wvdnr.gov,https://wvdnr.gov/fishing/
-Wisconsin,Wisconsin Department of Natural Resources,wisconsin.gov,https://dnr.wisconsin.gov/topic/Fishing
-Wyoming,Wyoming Game and Fish Department,wyo.gov,https://wgfd.wyo.gov/fishing-boating
-Puerto Rico,Puerto Rico Department of Natural and Environmental Resources,pr.gov,
-U.S. Virgin Islands,U.S. Virgin Islands Department of Planning and Natural Resources,vi.gov,
-Guam,Guam Department of Agriculture Division of Aquatic and Wildlife Resources,guam.gov,
-American Samoa,American Samoa Department of Marine and Wildlife Resources,as.gov,
-Northern Mariana Islands,CNMI Department of Lands and Natural Resources Division of Fish and Wildlife,gov.mp,
-Federal - Atlantic,NOAA Fisheries Atlantic Highly Migratory Species Management Division,noaa.gov,https://www.fisheries.noaa.gov/topic/atlantic-highly-migratory-species
-Federal - Northeast and Mid-Atlantic,NOAA Fisheries Greater Atlantic Regional Fisheries Office,noaa.gov,https://www.fisheries.noaa.gov/new-england-mid-atlantic/recreational-fishing/recreational-fishing-regulations-species
-Federal - Southeast,NOAA Fisheries Southeast Regional Office,noaa.gov,https://www.fisheries.noaa.gov/region/southeast
-Federal - West Coast,NOAA Fisheries West Coast Regional Office,noaa.gov,https://www.fisheries.noaa.gov/west-coast/recreational-fishing/recreational-fisheries-west-coast
-Federal - Alaska,NOAA Fisheries Alaska Regional Office,noaa.gov,https://www.fisheries.noaa.gov/region/alaska
-Federal - Pacific Islands,NOAA Fisheries Pacific Islands Regional Office,noaa.gov,https://www.fisheries.noaa.gov/pacific-islands/resources-fishing/recreational-and-non-commercial-fishing-pacific-islands
+state,agency,allowed_domains,entry_url,review_only_domains
+Alabama,Alabama Department of Conservation and Natural Resources,outdooralabama.com;alabama.gov;admincode.legislature.state.al.us;eregulations.com/alabama;eregulations.com/assets/docs/guides,https://www.outdooralabama.com/fishing,
+Alaska,Alaska Department of Fish and Game,alaska.gov,https://www.adfg.alaska.gov/index.cfm?adfg=fishregulations.main,
+Arizona,Arizona Game and Fish Department,azgfd.com;azgfd.gov,https://www.eregulations.com/arizona/fishing,eregulations.com/arizona;eregulations.com/assets/docs/guides
+Arkansas,Arkansas Game and Fish Commission,agfc.com,https://www.agfc.com/fishing/,
+California,California Department of Fish and Wildlife,ca.gov,https://wildlife.ca.gov/Fishing,
+Colorado,Colorado Parks and Wildlife,state.co.us;colorado.gov,https://cpw.state.co.us/fishing,
+Connecticut,Connecticut Department of Energy and Environmental Protection,ct.gov,https://portal.ct.gov/deep/fishing,
+Delaware,Delaware Department of Natural Resources and Environmental Control,delaware.gov;eregulations.com/delaware;eregulations.com/assets/docs/guides,https://dnrec.delaware.gov/fish-wildlife/fishing/,
+Florida,Florida Fish and Wildlife Conservation Commission,myfwc.com,https://myfwc.com/fishing/,
+Georgia,Georgia Department of Natural Resources Wildlife Resources Division,georgiawildlife.com;gadnr.org;coastalgadnr.org;eregulations.com/georgia;eregulations.com/assets/docs/guides,https://georgiawildlife.com/fishing,
+Hawaii,Hawaii Department of Land and Natural Resources Division of Aquatic Resources,hawaii.gov,https://dlnr.hawaii.gov/dar/fishing/fishing-regulations/,
+Idaho,Idaho Department of Fish and Game,idaho.gov,https://idfg.idaho.gov/fish,
+Illinois,Illinois Department of Natural Resources,illinois.gov;ifishillinois.org,https://ifishillinois.org/,
+Indiana,Indiana Department of Natural Resources,in.gov;eregulations.com/indiana;eregulations.com/assets/docs/guides,https://www.in.gov/dnr/fish-and-wildlife/fishing/,
+Iowa,Iowa Department of Natural Resources,iowadnr.gov,https://www.iowadnr.gov/things-do/fishing,
+Kansas,Kansas Department of Wildlife and Parks,ksoutdoors.com;ksoutdoors.gov;sos.ks.gov,https://www.sos.ks.gov/publications/pubs_kar.aspx,
+Kentucky,Kentucky Department of Fish and Wildlife Resources,ky.gov,https://fw.ky.gov/Fish/Pages/default.aspx,
+Louisiana,Louisiana Department of Wildlife and Fisheries,louisiana.gov;louisianaoutdoors.com;doa.la.gov;eregulations.com/louisiana;eregulations.com/assets/docs/guides,https://www.eregulations.com/louisiana/fishing,
+Maine,Maine Department of Inland Fisheries and Wildlife; Maine Department of Marine Resources,maine.gov,https://www.eregulations.com/maine/fishing,eregulations.com/maine;eregulations.com/assets/docs/guides
+Maryland,Maryland Department of Natural Resources,maryland.gov;eregulations.com/maryland;eregulations.com/assets/docs/guides,https://dnr.maryland.gov/fisheries/pages/regulations/index.aspx,
+Massachusetts,Massachusetts Division of Fisheries and Wildlife; Massachusetts Division of Marine Fisheries,mass.gov,https://www.eregulations.com/massachusetts/fishing,eregulations.com/massachusetts;eregulations.com/assets/docs/guides
+Michigan,Michigan Department of Natural Resources,michigan.gov,https://www.michigan.gov/dnr/things-to-do/fishing,
+Minnesota,Minnesota Department of Natural Resources,state.mn.us;mn.gov,https://www.dnr.state.mn.us/regulations/fishing/index.html,
+Mississippi,Mississippi Department of Wildlife Fisheries and Parks; Mississippi Department of Marine Resources,mdwfp.com;ms.gov,https://dmr.ms.gov/recreational-fishing/,
+Missouri,Missouri Department of Conservation,mo.gov,https://mdc.mo.gov/fishing,
+Montana,Montana Fish Wildlife and Parks,mt.gov,https://fwp.mt.gov/fish/regulations,
+Nebraska,Nebraska Game and Parks Commission,outdoornebraska.gov,https://www.eregulations.com/nebraska/fishing,eregulations.com/nebraska;eregulations.com/assets/docs/guides
+Nevada,Nevada Department of Wildlife,ndow.org;eregulations.com/nevada;eregulations.com/assets/docs/guides,https://www.ndow.org/fish/,
+New Hampshire,New Hampshire Fish and Game Department,nh.gov;gencourt.state.nh.us,https://gc.nh.gov/rules/state_agencies/fis.html,
+New Jersey,New Jersey Division of Fish and Wildlife,nj.gov,https://www.eregulations.com/newjersey/fishing,eregulations.com/newjersey;eregulations.com/assets/docs/guides
+New Mexico,New Mexico Department of Game and Fish,nm.gov,https://wildlife.dgf.nm.gov/fishing/,
+New York,New York State Department of Environmental Conservation,ny.gov;eregulations.com/newyork;eregulations.com/assets/docs/guides,https://dec.ny.gov/things-to-do/freshwater-fishing/regulations,
+North Carolina,North Carolina Wildlife Resources Commission; North Carolina Division of Marine Fisheries,ncwildlife.gov;ncwildlife.org;nc.gov;eregulations.com/northcarolina;eregulations.com/assets/docs/guides,https://www.ncwildlife.gov/fishing,
+North Dakota,North Dakota Game and Fish Department,nd.gov,https://gf.nd.gov/fishing,
+Ohio,Ohio Department of Natural Resources Division of Wildlife,ohiodnr.gov,https://www.eregulations.com/ohio/fishing,eregulations.com/ohio;eregulations.com/assets/docs/guides
+Oklahoma,Oklahoma Department of Wildlife Conservation,wildlifedepartment.com;eregulations.com/oklahoma;eregulations.com/assets/docs/guides,https://www.wildlifedepartment.com/fishing,
+Oregon,Oregon Department of Fish and Wildlife,myodfw.com;state.or.us;oregon.gov;eregulations.com/oregon;eregulations.com/assets/docs/guides,https://myodfw.com/fishing,
+Pennsylvania,Pennsylvania Fish and Boat Commission,pa.gov;fishandboat.com,https://www.pa.gov/agencies/fishandboat/fishing,
+Rhode Island,Rhode Island Department of Environmental Management,ri.gov;risos-apa-production-public.s3.amazonaws.com,https://dem.ri.gov/natural-resources-bureau/fish-wildlife,
+South Carolina,South Carolina Department of Natural Resources,sc.gov;scstatehouse.gov;eregulations.com/southcarolina;eregulations.com/assets/docs/guides,https://www.dnr.sc.gov/fishing.html,
+South Dakota,South Dakota Game Fish and Parks,sd.gov,https://gfp.sd.gov/fish/,
+Tennessee,Tennessee Wildlife Resources Agency,tn.gov;eregulations.com/tennessee;eregulations.com/assets/docs/guides,https://www.eregulations.com/tennessee/fishing,
+Texas,Texas Parks and Wildlife Department,texas.gov,https://tpwd.texas.gov/regulations/outdoor-annual/fishing,
+Utah,Utah Division of Wildlife Resources,utah.gov,https://wildlife.utah.gov/fishing,
+Vermont,Vermont Fish and Wildlife Department,vtfishandwildlife.com;vermont.gov;eregulations.com/vermont;eregulations.com/assets/docs/guides,https://vtfishandwildlife.com/fish,
+Virginia,Virginia Department of Wildlife Resources; Virginia Marine Resources Commission,virginia.gov;eregulations.com/virginia;eregulations.com/assets/docs/guides,https://dwr.virginia.gov/fishing/regulations/,
+Washington,Washington Department of Fish and Wildlife,wa.gov;eregulations.com/washington;eregulations.com/assets/docs/guides,https://wdfw.wa.gov/fishing/regulations,
+West Virginia,West Virginia Division of Natural Resources,wvdnr.gov,https://wvdnr.gov/fishing/,
+Wisconsin,Wisconsin Department of Natural Resources,wisconsin.gov,https://dnr.wisconsin.gov/topic/Fishing,
+Wyoming,Wyoming Game and Fish Department,wyo.gov,https://wgfd.wyo.gov/fishing-boating,
+Puerto Rico,Puerto Rico Department of Natural and Environmental Resources,pr.gov,https://www.drna.pr.gov/,
+U.S. Virgin Islands,U.S. Virgin Islands Department of Planning and Natural Resources,vi.gov,https://dpnr.vi.gov/fish-and-wildlife/,
+Guam,Guam Department of Agriculture Division of Aquatic and Wildlife Resources,guam.gov,https://doag.guam.gov/dawr/,
+American Samoa,American Samoa Department of Marine and Wildlife Resources,as.gov,https://dmwr.as.gov/,
+Northern Mariana Islands,CNMI Department of Lands and Natural Resources Division of Fish and Wildlife,gov.mp,,
+Federal - Atlantic,NOAA Fisheries Atlantic Highly Migratory Species Management Division,noaa.gov,https://www.fisheries.noaa.gov/topic/atlantic-highly-migratory-species,
+Federal - Northeast and Mid-Atlantic,NOAA Fisheries Greater Atlantic Regional Fisheries Office,noaa.gov,https://www.fisheries.noaa.gov/new-england-mid-atlantic/recreational-fishing/recreational-fishing-regulations-species,
+Federal - Southeast,NOAA Fisheries Southeast Regional Office,noaa.gov,https://www.fisheries.noaa.gov/region/southeast,
+Federal - West Coast,NOAA Fisheries West Coast Regional Office,noaa.gov,https://www.fisheries.noaa.gov/west-coast/recreational-fishing/recreational-fisheries-west-coast,
+Federal - Alaska,NOAA Fisheries Alaska Regional Office,noaa.gov,https://www.fisheries.noaa.gov/region/alaska,
+Federal - Pacific Islands,NOAA Fisheries Pacific Islands Regional Office,noaa.gov,https://www.fisheries.noaa.gov/pacific-islands/resources-fishing/recreational-and-non-commercial-fishing-pacific-islands,

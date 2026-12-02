@@ -14,7 +14,8 @@ to candidates.csv, one row per change:
   dead       a curated row whose link no longer works
 
 Review candidates.csv, set approve to "yes" on each change to make (valid, confident
-changes come pre-approved, missing and dead rows never do), then run apply().
+changes come pre-approved; missing and dead rows, and documents from a state's
+review_only_domains in state_agencies.csv, never do), then run apply().
 """
 
 import datetime
@@ -36,12 +37,21 @@ try:
         BlockedByBotProtection,
         extract_html,
         fetch,
+        is_allowed,
         is_pdf_response,
         load_agencies,
     )
 except ImportError:
     from discover_agent import generate_with_retry
-    from discover_tools import YEAR_RE, BlockedByBotProtection, extract_html, fetch, is_pdf_response, load_agencies
+    from discover_tools import (
+        YEAR_RE,
+        BlockedByBotProtection,
+        extract_html,
+        fetch,
+        is_allowed,
+        is_pdf_response,
+        load_agencies,
+    )
 
 REGIONAL_CSV = Path(__file__).parent / "regional_regulations.csv"
 CANDIDATES_CSV = Path(__file__).parent / "candidates.csv"
@@ -189,6 +199,8 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
     """Candidate rows for one state: the agent's submissions plus curated rows it did not find."""
     agencies = agencies or load_agencies()
     allowed = agencies[state]["allowed_domains"]
+    # Sources without a stated tie to the agency: usable, but a person approves what comes from them
+    review_only = agencies[state].get("review_domains", [])
     today = today or datetime.date.today()
     regional = read_regional(regional_csv)
     curated = regional[regional["state"] == state].to_dict("records")
@@ -203,6 +215,9 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
             status = "duplicate of another submission"
         hashes.add(digest)
         confidence, reason = judge(client, model, state, submission, text, today) if status == "ok" else (0.0, "")
+        needs_person = bool(review_only) and is_allowed(submission["url"], review_only)
+        if needs_person:
+            reason = f"{reason} [Review-only source: never pre-approved.]".strip()
         candidates.append(
             {
                 "state": state,
@@ -216,6 +231,7 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
                 "rationale": submission.get("rationale", ""),
                 "characters": len(text),
                 "content_hash": digest,
+                "needs_person": needs_person,
             }
         )
 
@@ -274,7 +290,7 @@ def review_state(state, submissions, client, model, agencies=None, regional_csv=
     rows = []
     for ci, candidate in enumerate(candidates):
         valid = candidate["validation"] == "ok"
-        confident = valid and candidate["confidence"] >= AUTO_APPROVE_CONFIDENCE
+        confident = valid and candidate["confidence"] >= AUTO_APPROVE_CONFIDENCE and not candidate["needs_person"]
         if ci not in matches:
             rows.append({**candidate, "change": "new", "match": "", "approve": "yes" if confident else ""})
             continue
