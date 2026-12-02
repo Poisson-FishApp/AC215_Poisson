@@ -57,10 +57,6 @@ COMMITTED_FILES = [
 CHANGES = ("unchanged", "moved", "replaced", "new", "missing", "dead")
 
 
-class GateFailed(RuntimeError):
-    pass
-
-
 # ----------------------------------------------------------------------------------- the gate
 
 

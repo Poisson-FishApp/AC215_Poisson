@@ -225,7 +225,7 @@ flowchart LR
 | Frontend | React 18, Vite 5, plain CSS (custom properties), Fontsource fonts; served by `http-server` in production |
 | API and services | Python 3.12, FastAPI, Pydantic v2, Uvicorn, httpx (async calls between services), uv (dependencies and lockfiles) |
 | Fish identification | BioCLIP 2 (open_clip, PyTorch) zero-shot classifier; pre-computed text features per release; CPU image for Cloud Run, GPU image for VMs |
-| Fish detection | YOLOv8 (Ultralytics) trained on FishNet + iNaturalist pseudo-labelled with YOLO-World; served with ONNX Runtime (CPU) |
+| Fish detection | YOLO11n (Ultralytics) fine-tuned on FishNet + iNaturalist pseudo-labelled with YOLO-World (YOLOv8); served with ONNX Runtime (CPU) |
 | Location | Shapely point-in-polygon over state waters and federal fishery regions; Pillow + pillow-heif for EXIF (JPEG, HEIC) |
 | Regulations RAG | Gemini (`gemini-3.1-flash-lite`) on Vertex AI for answers and species extraction; `gemini-embedding-001` (256 dimensions); ChromaDB 1.1 (server locally, embedded in production); LangChain text splitters; PyMuPDF, trafilatura |
 | Data and versioning | Google Cloud Storage; DVC with GCS remotes; Git tags per data version |
@@ -326,16 +326,17 @@ flowchart LR
 |---|---|---|---|---|
 | **Ingestion** | `cli.py --download`: eCFR Title 50 sections and state documents into `gs://rag-regulation-docs/docs/`; the discovery agent proposes new documents for review | GBIF species lists per state and federal region; FishBase lengths and names; ITIS lineage | Census state outlines, Natural Earth land and lakes, federal fishery regions | FishNet boxes; iNaturalist photos |
 | **Preprocessing** | Chunking by section; Gemini lists the species each chunk names, resolved against ITIS into a versioned species list; chunks tagged with the classifier's class keys | Classes = the regulations' species + species GBIF records near anglers, with home and nearby jurisdictions | State waters (3 or 9 nm) and federal regions as one GeoJSON | Pseudo-labelling iNaturalist photos with YOLO-World; train/val split |
-| **Model / index** | Embeddings → ChromaDB; `--publish-index` uploads `index_<timestamp>` | BioCLIP 2 text features for every class; `--publish` uploads `release_<timestamp>` | Boundaries ship inside the zero-shot release | YOLOv8 training on Vertex AI (W&B tracked) → ONNX |
-| **Runtime** | rag-service loads the pinned index; per question: filter by state and species → retrieve 10 chunks → Gemini → answer with cited sources | zero-shot-deploy loads the pinned release; per photo: image embedding vs. class text features, re-weighted by jurisdiction tier | location-service loads the boundaries; per request: EXIF GPS / device GPS / choice → `LocationContext` | detector-service loads the model; per photo: letterbox → ONNX → best box + margin |
+| **Model / index** | Embeddings → ChromaDB; `--publish-index` uploads `index_<timestamp>` | BioCLIP 2 text features for every class; `--publish` uploads `release_<timestamp>` | Boundaries ship inside the zero-shot release | YOLO11n training on Vertex AI (W&B tracked) → ONNX |
+| **Runtime** | rag-service loads the pinned index; per question: filter by state and species → retrieve 10 chunks → Gemini → answer with cited sources | zero-shot-deploy loads the pinned release; per photo: image embedding vs. class text features, re-weighted by jurisdiction tier | location-service loads the boundaries; per request: EXIF GPS / device GPS / choice → `LocationContext` | detector-service loads the model; per photo: letterbox → ONNX → every fish box (duplicates merged, at most 5) + margin |
 
 **At runtime, one photo's data path:** the original photo (with EXIF) goes from the browser to the API,
 which sends it to location-service (GPS and date → jurisdiction and catch date) and detector-service (crop
 box). The browser crops locally if the angler confirms, and sends the crop with the jurisdiction to
 `/predict`; the API forwards it to zero-shot-deploy (species, confidence, `rag_keys`). The browser then sends
 the species, its `rag_keys`, the location and the conversation to `/chat`; the API forwards them to
-rag-service, which returns the answer and its sources. Nothing is stored server-side: the photo, location
-and conversation live only in the browser session.
+rag-service, which returns the answer and its sources. The photo, location and conversation live only in
+the browser session; the one exception is a species correction ("Wrong species?"), whose photo and labels
+the angler sends to `/feedback` to be kept.
 
 ---
 
@@ -364,7 +365,7 @@ sequenceDiagram
 
     FE->>API: POST /detect (file)
     API->>DET: POST /detect
-    DET-->>API: {found: true, box, confidence}
+    DET-->>API: {found: true, boxes, box, confidence}
     API-->>FE: Detection
     FE-->>A: "Is this the one you want identified?"
     A->>FE: Confirm crop
@@ -531,7 +532,8 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 - **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally, and Cloud Run
   uses service accounts instead of keys. CI needs no credentials.
 - **Abuse limits.** Size limits and a per-client rate limit on `/chat`, capped instances per service.
-- **Privacy.** Nothing the angler sends is stored. Logs never contain the question's text, the photo or the
+- **Privacy.** Nothing the angler sends is stored, except the photo and labels of a species correction they
+  choose to send (`/feedback`). Logs never contain the question's text, the photo or the
   caller's IP; coordinates returned to the browser are rounded to ~1 km.
 
 ## 9. Known limitations

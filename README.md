@@ -1,7 +1,7 @@
 # Poisson
 Fishing species identification and regulations guidance
 
-[![CI](https://github.com/Poisson-FishApp/Poisson/actions/workflows/ci.yml/badge.svg)](https://github.com/Poisson-FishApp/Poisson/actions/workflows/ci.yml)
+[![CI](https://github.com/Poisson-FishApp/AC215_Poisson/actions/workflows/ci.yml/badge.svg)](https://github.com/Poisson-FishApp/AC215_Poisson/actions/workflows/ci.yml)
 
 **Authors:** Emily Weng, Katelyn Power, & Adriana Manjon
 
@@ -35,7 +35,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 **Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 50% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
 
-**Automated tests** ([docs/testing.md](docs/testing.md)): unit and integration tests for every backend service (api-service, location-service, detector-service, zero-shot-deploy, rag-service; 71–96% line coverage), system tests of the user flows against the running app with stand-in models (`docker-compose.ci.yml`, no GCP credentials needed), and frontend tests at two levels: the app's flows with the API mocked, and components on their own.
+**Automated tests** ([docs/testing.md](docs/testing.md)): unit and integration tests for every backend service (api-service 97%, zero-shot-deploy 85%, location-service 83%, detector-service 83%, rag-service 76% line coverage), system tests of the user flows against the running app with stand-in models (`docker-compose.ci.yml`, no GCP credentials needed), and frontend tests at two levels: the app's flows with the API mocked, and components on their own.
 
 **Frontend.** A refined UI (logo, spacing, a disclaimer) and three features around the fish detector:
 - **Adjustable crop:** the detector's box is drawn on the photo and can be dragged before confirming, instead of a fixed crop preview.
@@ -43,6 +43,14 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - **Wrong species?** The angler names the fish; the photo as classified, the prediction and the correction are stored by the API's new `/feedback` endpoint as labelled examples (`FEEDBACK_DIR`, optionally a bucket), and the questions switch to the corrected species. Scoring a release against these corrections is the next step.
 
 **API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).
+
+**Regulation refresh job.** A Cloud Run Job, run monthly by Cloud Scheduler, keeps the regulation documents current and extends them to more states ([Regulation refresh](#regulation-refresh-cloud-run-job)):
+- the discovery agent searches every state's official sites, plus eRegulations where an agency publishes through it;
+- confident changes are applied; the documents are downloaded and versioned with DVC;
+- a new index is built and checked by a gate (no lost states, chunks or species tags) before it's published;
+- a pull request carries the new `.dvc` files and a report for review.
+
+Users only see the new index once it's merged and deployed.
 
 ## Changes since Milestone 2
 
@@ -76,9 +84,9 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 | Component | Folder | What it does |
 |---|---|---|
 | Web app | [`src/frontend`](src/frontend/README.md) | Photo upload or skip → where and when it was caught (the photo's GPS, the device, or a list) → optional crop → species → chat with cited sources. React + Vite |
-| API | [`src/api-service`](src/api-service/README.md) | FastAPI backend the web app calls: `/predict`, `/detect`, `/chat`, `/locate`, `/locate/photo`, `/jurisdictions`. Forwards to the services below; size and rate limits on `/chat`; structured request logs |
+| API | [`src/api-service`](src/api-service/README.md) | FastAPI backend the web app calls: `/predict`, `/detect`, `/chat`, `/feedback`, `/locate`, `/locate/photo`, `/jurisdictions`. Forwards to the services below; size and rate limits on `/chat`; structured request logs |
 | Fish identifier | [`src/zero-shot-deploy`](src/zero-shot-deploy/README.md) | Serves a zero-shot release: BioCLIP 2 choosing between ~1,970 species, weighed by the jurisdiction. GPU on the VM, CPU on Cloud Run (~2 s a photo) |
-| Zero-shot pipeline | [`src/zero-shot`](src/zero-shot/README.md) | Builds the classes (the regulations' species plus GBIF records near anglers), location tiers and evaluation; data versioned with DVC; publishes releases. **77.5% on iNaturalist test photos at their real location** (68.9% without) |
+| Zero-shot pipeline | [`src/zero-shot`](src/zero-shot/README.md) | Builds the classes (the regulations' species plus GBIF records near anglers), location tiers and evaluation; data versioned with DVC; publishes releases. **77.5% on iNaturalist test photos at their real location** (70.7% for the same photos without it) |
 | Location service | [`src/location-service`](src/location-service/README.md) | Jurisdiction (state, federal-waters region, outside US waters) and catch date, from the photo's GPS, the device's GPS or the angler's choice |
 | Detector | [`src/detector-service`](src/detector-service/README.md), [`src/fish-detection`](src/fish-detection/README.md) | ONNX YOLO fish detector for the auto-crop step, and its training: locally, or as a Vertex AI pipeline, tracked in W&B |
 | Regulation RAG | [`src/llm-rag`](src/llm-rag/README.md) | Downloads federal (eCFR Title 50) and state regulations, chunks, tags species, embeds with Gemini into ChromaDB; `rag-service` answers with state and species filtering and citations |
@@ -206,8 +214,8 @@ Pipeline containers are in the `pipelines` compose profile, so `docker compose u
 |---|---|---|
 | Regulation RAG | `sh src/llm-rag/docker-shell.sh` | Shell with the bucket's `docs/` mounted (gcsfuse, so the container is privileged). `python cli.py --pipeline`: chunk → embed → load ChromaDB; `--publish-index` for Cloud Run; `--chat` to ask questions |
 | Zero-shot | `sh src/zero-shot/docker-shell.sh --pipeline` | Weights, versioned data, classes and evaluation; publishing a release (`--publish`) is a separate step |
-| Detector training | `uv run --group vertex python vertex_pipeline.py --submit` in `src/fish-detection` | The Vertex AI pipeline (prep → pseudo-label → train → evaluate), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
-| Image dataset (CNN) | `sh src/image-preprocessing/docker-shell.sh --pipeline` | download → crop → audit → combine → upload (~15 GB disk) |
+| Detector training | `ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish` in `src/fish-detection` (`--smoke` for a small CPU run) | The Vertex AI pipeline (prep → pseudo-label → train → evaluate), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
+| Image dataset (CNN) | `sh src/image-preprocessing/docker-shell.sh --pipeline` | download → crop → audit → combine → upload (the combined set alone is ~13 GB; with iNaturalist, plan for considerably more disk) |
 | CNN training | `docker compose run --rm cnn-training` | Head + fine-tuning, logged to W&B, uploaded to `gs://poisson-app/models/` |
 
 **End-to-end pipeline:** one command rebuilds the RAG index, runs the zero-shot pipeline, starts the app and sends a sample photo and questions through it as the web app does, checking each answer ([pipeline/README.md](pipeline/README.md)):
@@ -254,7 +262,7 @@ Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http
 | `detector-service` | `src/detector-service/Dockerfile` | 1 CPU, 1 GiB | private |
 
 - **Access:** each service runs as its own service account. The private ones only read their bucket (rag-service also uses Vertex AI); api-service may invoke them and sends an ID token with each request.
-- **Pinned data:** rag-service serves `RAG_INDEX` and the zero-shot services `ZERO_SHOT_RELEASE` (default: the newest at deploy time), so publishing a new index or release changes nothing until it's deployed (e.g. `RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`).
+- **Pinned data:** rag-service serves `RAG_INDEX` (default: the index named in `deploy.sh`) and the zero-shot services `ZERO_SHOT_RELEASE` (default: the newest release at deploy time, then pinned), so publishing a new index or release changes nothing until it's deployed (e.g. `RAG_INDEX=index_<timestamp> ./deploy.sh rag-service`).
 - **Scaling:** every service scales to zero and is capped at 2–3 instances. After idling, the first photo waits up to a couple of minutes while zero-shot-deploy downloads and loads BioCLIP 2 (the API waits up to 180 s; Cloud Run's request timeout is 300 s), and the first question up to a minute. For a demo, keep one classifier warm with `gcloud run services update zero-shot-deploy --min-instances 1 --project ac215-poisson --region us-central1` (set it back to `0` afterwards).
 - **Checking a private service:** `curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" <service URL>/health`.
 
@@ -300,7 +308,7 @@ Cloud Run sends everything the services print to **Cloud Logging**, and records 
 
 | What | Source | Contents |
 |---|---|---|
-| **Every API request** (not `/health`) | `src/api-service/api/monitoring.py`, one JSON line each (a structured entry) | `request_id` (also returned as the `X-Request-ID` header), `method`, `path`, `status`, `latency_ms`; `calls`: each downstream service with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `jurisdiction`, `model` (the release and BioCLIP 2 version that answered); `/detect`: `found`, `confidence` (an unreachable detector degrades to `enabled: false`); `/chat`: `species`, `jurisdiction`, `question_chars`, `sources`. Severity `ERROR` for 5xx, `WARNING` for 429. Never the question's text, the photo or the caller's IP |
+| **Every API request** (not `/health`) | `src/api-service/api/monitoring.py`, one JSON line each (a structured entry) | `request_id` (also returned as the `X-Request-ID` header), `method`, `path`, `status`, `latency_ms`; `calls`: each downstream service with its `status` (or `unreachable`) and `latency_ms`; `/predict`: `species`, `confidence`, `confirmed`, `tier`, `jurisdiction`, `model` (the release and BioCLIP 2 version that answered); `/detect`: `found`, `confidence`, `fish` (how many boxes; an unreachable detector degrades to `enabled: false`); `/feedback`: `feedback`, `predicted`, `correct`, `jurisdiction`, `model` (`jsonPayload.feedback=true` lists every correction); `/chat`: `species`, `jurisdiction`, `question_chars`, `sources`. Severity `ERROR` for 5xx, `WARNING` for 429. Never the question's text, the photo or the caller's IP |
 | **Unexpected errors** | the same entries, with the stack trace | grouped in **Error Reporting** |
 | Each chat answer | rag-service | the states searched, species, chunks retrieved and cited |
 | Startup | every service | the model, release or index loaded |
@@ -376,7 +384,7 @@ Tags made before the move into `src/` (`dataset_v1`, `dataset_v2`, `rag_docs_v2`
 
 ## Testing and CI
 
-Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 50% for each backend service; currently 71–98%). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
+Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 50% for each backend service; currently 76–97%, per service in [docs/testing.md](docs/testing.md#coverage)). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
 
 | Tests | Where | Run (from the repo root) |
 |---|---|---|
@@ -396,7 +404,7 @@ None of these need GCP keys: the services they don't run are stubbed. The real m
 - **The chat says "Sorry, something went wrong"**: the API isn't running, or the page's address isn't in `ALLOWED_ORIGINS`. The browser's developer console shows the exact error.
 - **Photos get "The fish identifier is not available right now"**: `zero-shot-deploy` is still loading or stopped; check `docker compose logs zero-shot-deploy` (a missing key or no published release stops it). On Cloud Run, see the scaling note in [Deploying to Cloud Run](#deploying-to-cloud-run).
 - **`could not mount gs://rag-regulation-docs/docs`** in the llm-rag container: the key is missing from `../secrets` or can't access the bucket.
-- **On a VM: `could not select device driver "nvidia"`**: Docker can't use a GPU there. Override the GPU request with a file containing `services: {zero-shot-cli: {deploy: !reset {}}}` (`-f nogpu.yml`).
+- **On a VM: `could not select device driver "nvidia"`**: Docker can't use a GPU there. Override the GPU requests with a file containing `services: {zero-shot-cli: {deploy: !reset {}}, zero-shot-deploy: {deploy: !reset {}}, pipeline-zero-shot: {deploy: !reset {}}}` (`-f nogpu.yml`).
 - **On a VM: `Permission denied` writing to the repo from a container**: the containers run as user ID 1000; if your account has another ID, add `--user root` to `docker compose run` and `sudo chown -R $USER:$USER ~/Poisson` afterwards.
 - **`$'\r': command not found`** in a `.sh` script: Windows line endings. Fix with `sed -i 's/\r$//' <script>`; to stop it, add `*.sh text eol=lf` to `.git/info/attributes`.
 

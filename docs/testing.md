@@ -31,7 +31,8 @@ Three principles hold throughout:
    so it runs the same on a laptop, on a fork and in CI, and never costs money. Cloud calls (GCS, Vertex AI,
    Gemini) are replaced by in-memory stand-ins; location-service uses a small copy of the boundaries file
    (`src/location-service/tests/fixtures/jurisdictions_small.geojson`, 384 KB instead of 10 MB).
-2. **Tests run in the image that ships.** Each Python service's `Dockerfile` has a `test` stage: the served
+2. **Tests run in the image that ships.** Each deployed Python service's Dockerfile (for zero-shot-deploy,
+   `Dockerfile.cpu`, the image Cloud Run serves; for rag-service, `Dockerfile.rag-service`) has a `test` stage: the served
    image plus pytest and `tests/`. CI builds it and runs the tests inside, so a missing dependency or a file
    left out of the image fails CI rather than production.
 3. **Stand-ins answer in the real shapes.** The system test's stand-in model server
@@ -98,11 +99,11 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 28 | 55 | 5 | 96% |
+| api-service | 28 | 52 | 5 | 97% |
 | location-service | 43 | 6 | — | 83% |
-| detector-service | 15 | 7 | — | 82% |
+| detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
-| llm-rag (rag-service) | 71 | 21 (+56 live, opt-in) | — | 71% |
+| llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 76% |
 | frontend | 55 (Vitest) | | | 82% |
 
 - **api-service.**
@@ -119,8 +120,8 @@ Counts as of this writing; CI's run page shows the current ones.
   - *Unit:* each class's tier (home / nearby / elsewhere) for a state, `non_fish` home everywhere, unknown states refused; the tier weights as log-priors, computed once per state; the answer: the class the model sees, confidences as a softmax, `top_k` sorted and capped, `confirmed` only at or above the threshold and never for `non_fish`, the RAG keys; that a state multiplies each class's probability by its tier's weight and can change the answer; decoding (RGB, PNG with alpha, the EXIF rotation, non-images refused); finding the newest complete release in the bucket, downloading the release and the BioCLIP weights it names once (cached files skipped, a pinned release never lists the bucket); loading a release from disk, the `CONFIDENCE_THRESHOLD` override, and refusing a release whose features don't match its classes.
   - *Integration:* `/health`; `/predict` with `state` and `top_k`; `400` for an unknown state, an empty or unreadable upload; `422` without a file.
 - **llm-rag.**
-  - *Unit:* citation renumbering, state detection in questions, location handling, recent-history trimming; species-tag fingerprints; the regulation-discovery agent, its tools (allowed domains, bot-protection detection, link listing, PDF inspection) and the review and apply steps; change detection in the regional download.
-  - *Integration:* rag-service's `/chat` and `/health` with a fake index and Gemini (`200`, `400`, `502`, `503`, size limits); publishing and fetching the index with a real in-process ChromaDB, refusing mismatched versions and unsafe archives.
+  - *Unit:* citation renumbering, state detection in questions, location handling, recent-history trimming; species-tag fingerprints; the regulation-discovery agent, its tools (allowed domains, path-limited publisher domains, bot-protection detection, link listing, PDF inspection) and the review and apply steps (review-only sources never pre-approved); change detection in the regional download; the refresh job (`refresh.py`): its gate, bucket sync, report and GitHub calls, and whole runs with stand-ins (a published run with its PR, a failed gate, a dry run, a crash).
+  - *Integration:* rag-service's `/chat` and `/health` with a fake index and Gemini (`200`, `400`, `502`, `503`, size limits); publishing and fetching the index with a real in-process ChromaDB, refusing mismatched versions and unsafe archives; the species lists packed with an index and used by rag-service.
   - *Live (opt-in):* every state agency's entry URL against the real websites.
 - **System (the running app).**
   - The page is served and knows where the API is.
@@ -165,6 +166,7 @@ docker run --rm poisson-api-service:test pytest tests/unit -v             # one 
 | location-service | `docker build --target test -t poisson-location-service:test src/location-service` |
 | detector-service | `docker build --target test -t poisson-detector-service:test src/detector-service` |
 | rag-service | `docker build -f src/llm-rag/Dockerfile.rag-service --target test -t poisson-rag-service:test src/llm-rag` |
+| zero-shot-deploy | `docker build -f src/zero-shot-deploy/Dockerfile.cpu --target test -t poisson-zero-shot-deploy:test src/zero-shot-deploy` |
 
 ### System tests: the running app
 
@@ -248,7 +250,7 @@ build ─┬─ unit-tests ──┤
 |---|---|
 | **lint** | `ruff check` and `ruff format --check` on all Python code |
 | **frontend** | `npm ci`, ESLint (no warnings allowed), Vitest with coverage, `npm run build` |
-| **build** | Builds each Python service's `test` image once (api-service, location-service, detector-service, rag-service), with layer caching, and shares it with the next jobs |
+| **build** | Builds each Python service's `test` image once (api-service, location-service, detector-service, rag-service, zero-shot-deploy), with layer caching, and shares it with the next jobs |
 | **unit-tests** | `pytest tests/unit` in each service's image |
 | **integration-tests** | `pytest tests/integration` in each service's image |
 | **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=50` in each image; HTML report saved |

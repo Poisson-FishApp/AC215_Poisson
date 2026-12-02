@@ -124,8 +124,9 @@ inert until `DETECTOR_MODEL` points at them.
 `detector-service` (port 8004) is on by default and serves
 `models/fish-detector/run_1794104166/best.onnx`. To serve a new run, set
 `DETECTOR_MODEL` to the printed value; `DETECTOR_ENABLED=false` turns the
-feature off. It returns the most confident fish box above `DETECTOR_CONF`
-(0.30), expanded by `DETECTOR_MARGIN` (0.15) on each side because FishNet
+feature off. It returns every fish box above `DETECTOR_CONF` (0.30), with
+duplicates merged (NMS) and at most `DETECTOR_MAX_BOXES` (5), most confident
+first, each expanded by `DETECTOR_MARGIN` (0.15) on each side because FishNet
 boxes are loose. Details are in its [README](../detector-service/README.md).
 
 `cnn-deploy` has its own copy of the detector for server-side cropping on its

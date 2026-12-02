@@ -105,9 +105,11 @@ The services it calls are stubbed, so no other server is needed.
 | `tests/unit/test_service_auth.py` | ID tokens for `https://` services only, reused, refreshed when expired |
 | `tests/unit/test_monitoring.py` | The Cloud Logging JSON format; log severity by status |
 | `tests/unit/test_models.py` | What the request and response models accept and refuse |
+| `tests/unit/test_feedback_store.py` | Feedback ids under a date folder; the local photo and record; the bucket upload's two objects and token; a refused upload raising |
 | `tests/integration/test_api.py` | Each endpoint's response shape; what `/chat` and `/predict` forward (the jurisdiction only when known); error mapping (`400`, `502`, `503` when a service is down); input validation; CORS |
 | `tests/integration/test_chat_limits.py` | Each size limit (`422`, and the largest allowed request still goes through); the per-client rate limit through `/chat` (`429`, the one-minute window) |
 | `tests/integration/test_chat_auth.py` | `/chat` sends an ID token to a Cloud Run rag-service; `503` without one |
+| `tests/integration/test_feedback_api.py` | `/feedback` stores the photo and record, with and without a bucket; a failed upload still succeeds; nothing storable is reported; bad input refused; rate-limited |
 | `tests/integration/test_request_logging.py` | One log entry per request with its calls and fields (never the question's text), the model version, and a request ID matching the `X-Request-ID` header; `ERROR` for an unreachable service; the stack trace for unexpected errors; the trace ID; nothing for `/health` |
 | `tests/system/test_user_flows.py` | The app's user flows across the running containers ([tests/system/README.md](tests/system/README.md)) |
 

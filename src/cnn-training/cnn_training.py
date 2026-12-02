@@ -29,13 +29,11 @@ from sklearn.metrics import classification_report, confusion_matrix
 # sklearn
 from tensorflow import keras
 from tensorflow.keras.utils import to_categorical
-
-# from wandb.keras import WandbCallback  # Import WandbCallback
 from wandb.integration.keras import WandbMetricsLogger
 
 # -- CONFIG -----------------------------------------------
-PROJECT_ID = "ac215-poisson"
-BUCKET = "poisson-app"
+PROJECT_ID = os.environ.get("GCP_PROJECT", "ac215-poisson")
+BUCKET = os.environ.get("GCS_BUCKET", "poisson-app")
 MODEL_OUTPUT_PREFIX = os.environ.get("MODEL_OUTPUT_PREFIX", "models")  # new folder for experiments
 DATA_DIR = os.environ.get("DATA_DIR", "/mnt/data")  # where gcsfuse mounts the bucket
 DATASET_ROOT = os.environ.get("DATASET_ROOT", os.path.join(DATA_DIR, "combined"))
@@ -54,9 +52,6 @@ WANDB_SECRETS = os.environ.get(
 
 IMAGE_SIZE = 224
 NUM_CHANNELS = 3
-BATCH_SIZE = 32
-EPOCHS = 15
-LR = 1e-3
 OPTIMIZER = "Adam"
 LOSS_FUNC = "categorical_crossentropy"
 METRICS = ["accuracy"]
@@ -188,7 +183,6 @@ def upload_experiment(data_details):
 
 def save_model(model, model_name="model01"):
     # Save the entire model (structure + weights)
-    # print(experiment_name, model_name)
     model.save(os.path.join(experiment_name, model_name + ".keras"))
 
     # Save only the weights
@@ -203,19 +197,6 @@ def save_model(model, model_name="model01"):
 def get_model_size(model_name="model01"):
     model_size = os.stat(os.path.join(experiment_name, model_name + ".keras")).st_size
     return model_size
-
-
-# def append_training_history(new_history, prev_history):
-#     return {k: list(prev_history.get(k, [])) + list(v) for k, v in new_history.items()}
-
-
-# def load_previous(name):
-#     model = keras.models.load_model(os.path.join(PREV_EXPERIMENT, name + ".keras"))
-#     with open(os.path.join(PREV_EXPERIMENT, name + "_train_history.json")) as f:
-#         history = json.load(f)
-#     with open(os.path.join(PREV_EXPERIMENT, name + "_model_metrics.json")) as f:
-#         metrics = json.load(f)
-#     return model, history, metrics
 
 
 def evaluate_save_model(
@@ -613,7 +594,6 @@ def build_mobilenet_model(image_height, image_width, num_channels, num_classes, 
         include_top=False, weights="imagenet", input_shape=(image_height, image_width, num_channels)
     )
     base_model.trainable = train_base
-    # base_model.summary(show_trainable=True, expand_nested=True)
 
     # Model input: pixels in [0, 1] (see PREPROCESSING)
     input = tf.keras.Input(shape=(image_height, image_width, num_channels), name="input")

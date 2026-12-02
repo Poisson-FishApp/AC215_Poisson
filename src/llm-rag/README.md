@@ -10,7 +10,7 @@ Every tunable setting is in [`rag_config.py`](rag_config.py): the Gemini models 
 |---|---|
 | Chunking (`CHUNK_CHARS`, `OVERLAP_CHARS`, `MIN_CHARS`, `TABLE_ROWS`, `SECTION_LEVELS`, `SEPARATORS`) | `python cli.py --pipeline`; only chunks that changed are re-embedded |
 | `EMBEDDING_MODEL`, `EMBEDDING_DIMENSION`, `DOCUMENT_TASK_TYPE` / `QUERY_TASK_TYPE` | `python cli.py --embed --load`; every file is re-embedded (Vertex AI cost) |
-| Anything that changes the index (chunking, embedding, new documents or species tags) | Also `python cli.py --publish-index`, so the deployed `rag-service` picks it up on its next start |
+| Anything that changes the index (chunking, embedding, new documents or species tags) | Also `python cli.py --publish-index`, then deploy it: the deployed `rag-service` is pinned to `RAG_INDEX`, so set it to the new index and run `./deploy.sh rag-service` |
 | Retrieval (`QUERY_N_RESULTS`, `CHAT_N_RESULTS`, `SPECIES_FRACTION`), conversation (`HISTORY_TURNS`, `HISTORY_TURN_CHARS`) or generation (`GENERATIVE_MODEL`, `TEMPERATURE`, `SYSTEM_INSTRUCTION`) | Nothing: used on the next `--query` / `--chat`. `rag-service` runs with `--reload`, so it restarts itself when the file is saved |
 
 Download settings stay with their downloaders (e.g. `TITLE50_PARTS` in `regs_data_input/title50download.py`), and the discovery agent's limits in `regs_data_input/discover_*.py`.

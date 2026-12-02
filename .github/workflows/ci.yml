@@ -106,7 +106,7 @@ jobs:
             dockerfile: src/llm-rag/Dockerfile.rag-service
           - service: zero-shot-deploy
             context: src/zero-shot-deploy
-            dockerfile: src/zero-shot-deploy/Dockerfile.cpu  # the CPU image: the CUDA one is ~15 GB
+            dockerfile: src/zero-shot-deploy/Dockerfile.cpu  # the CPU image: the CUDA one is ~18 GB
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4

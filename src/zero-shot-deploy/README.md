@@ -185,7 +185,7 @@ uv run python zero_shot_deploy.py predict path/to/fish.jpg --state Florida    # 
 ## 6. Tests
 
 ```bash
-uv run pytest                     # or, as CI does (the CPU image; the CUDA one is ~15 GB):
+uv run pytest                     # or, as CI does (the CPU image; the CUDA one is ~18 GB):
 docker build -f Dockerfile.cpu --target test -t poisson-zero-shot-deploy:test . && docker run --rm poisson-zero-shot-deploy:test
 ```
 

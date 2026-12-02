@@ -168,8 +168,8 @@ services:
         image: poisson-location-service
         build: ./src/location-service
         container_name: poisson-location-service
-        # Where and when a fish was caught, for api-service (which passes it on to the classifier and,
-        # later, llm-rag). Downloads jurisdictions.geojson from the same zero-shot release as
+        # Where and when a fish was caught, for api-service (which passes it on to the classifier and
+        # the regulations chat). Downloads jurisdictions.geojson from the same zero-shot release as
         # zero-shot-deploy (needs the key in ../secrets and a published release in the bucket)
         ports:
             - 8003:8003
