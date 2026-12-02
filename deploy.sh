@@ -31,7 +31,7 @@ REGISTRY="$REGION-docker.pkg.dev/$PROJECT/$REPO"
 # rag-service: the index is pinned, so publishing a new one (cli.py --publish-index) changes nothing
 # until it's deployed on purpose; "latest" follows gs://rag-regulation-docs/chromadb/LATEST
 RAG_BUCKET=${RAG_BUCKET:-rag-regulation-docs}
-RAG_INDEX=${RAG_INDEX:-index_20261111T234004Z}
+RAG_INDEX=${RAG_INDEX:-index_20261202T063449Z}  # refresh 20261202T044159Z (rag_docs_v5, species_v2)
 RAG_SA="rag-service@$PROJECT.iam.gserviceaccount.com"
 
 # The zero-shot release (gs://poisson-app/models/zero-shot/release_<timestamp>/): location-service
