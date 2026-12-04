@@ -8,10 +8,11 @@
 #          ├─ coverage ───────────┤
 #          └─ system-tests ───────┘
 #
-# The Python tests run inside each service's Docker image (its `test` stage), built once by `build` and shared
-# with the test jobs as artifacts, so CI tests exactly what the Dockerfiles produce. No GCP credentials are
-# used: services that need GCP are stubbed in the tests, and the system test runs the app with stand-ins for
-# the model services (docker-compose.ci.yml).
+# The Python tests run inside each service's Docker image (its `test` stage), so CI tests exactly what the
+# Dockerfiles produce. `build` builds each image once into the GitHub Actions cache, and each test job loads it
+# from there (.github/actions/test-image): images are GBs, too big to pass between jobs as artifacts.
+# No GCP credentials are used: services that need GCP are stubbed in the tests, and the system test runs the app
+# with stand-ins for the model services (docker-compose.ci.yml).
 
 name: CI
 
@@ -77,12 +78,14 @@ jobs:
           src/frontend/test-results/junit.xml src/frontend/coverage/cobertura-coverage.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
+        continue-on-error: true  # a full artifact quota shouldn't fail the tests
         with:
           name: reports-frontend
           path: |
             src/frontend/test-results/
             src/frontend/coverage/
           if-no-files-found: ignore
+          retention-days: 7
 
   # ------------------------------------------------------------------ images
   build:
@@ -118,14 +121,10 @@ jobs:
           file: ${{ matrix.dockerfile }}
           target: test
           tags: poisson-${{ matrix.service }}:test
-          outputs: type=docker,dest=${{ runner.temp }}/image.tar
+          # Only fills the layer cache; the test jobs load the image from it (.github/actions/test-image)
+          outputs: type=cacheonly
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: image-${{ matrix.service }}
-          path: ${{ runner.temp }}/image.tar
-          retention-days: 1
 
   # ------------------------------------------------------------------ tests
   unit-tests:
@@ -138,11 +137,9 @@ jobs:
         service: [api-service, location-service, detector-service, rag-service, zero-shot-deploy]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/test-image
         with:
-          name: image-${{ matrix.service }}
-          path: ${{ runner.temp }}
-      - run: docker load --input "${{ runner.temp }}/image.tar"
+          service: ${{ matrix.service }}
       - run: mkdir -p reports && chmod 777 reports  # the containers run as a non-root user
       - name: pytest tests/unit
         run: >
@@ -155,10 +152,12 @@ jobs:
           reports/unit-${{ matrix.service }}.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
+        continue-on-error: true  # a full artifact quota shouldn't fail the tests
         with:
           name: reports-unit-${{ matrix.service }}
           path: reports/
           if-no-files-found: ignore
+          retention-days: 7
 
   integration-tests:
     name: Integration tests (${{ matrix.service }})
@@ -170,11 +169,9 @@ jobs:
         service: [api-service, location-service, detector-service, rag-service, zero-shot-deploy]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/test-image
         with:
-          name: image-${{ matrix.service }}
-          path: ${{ runner.temp }}
-      - run: docker load --input "${{ runner.temp }}/image.tar"
+          service: ${{ matrix.service }}
       - run: mkdir -p reports && chmod 777 reports
       - name: pytest tests/integration
         run: >
@@ -187,10 +184,12 @@ jobs:
           reports/integration-${{ matrix.service }}.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
+        continue-on-error: true  # a full artifact quota shouldn't fail the tests
         with:
           name: reports-integration-${{ matrix.service }}
           path: reports/
           if-no-files-found: ignore
+          retention-days: 7
 
   coverage:
     name: Coverage (${{ matrix.service }})
@@ -202,11 +201,9 @@ jobs:
         service: [api-service, location-service, detector-service, rag-service, zero-shot-deploy]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/test-image
         with:
-          name: image-${{ matrix.service }}
-          path: ${{ runner.temp }}
-      - run: docker load --input "${{ runner.temp }}/image.tar"
+          service: ${{ matrix.service }}
       - run: mkdir -p reports && chmod 777 reports
       # Unit + integration together; what's measured is set in each service's pyproject.toml ([tool.coverage.run])
       - name: pytest --cov (fails below 50%)
@@ -222,10 +219,12 @@ jobs:
           reports/coverage-${{ matrix.service }}.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
+        continue-on-error: true  # a full artifact quota shouldn't fail the tests
         with:
           name: coverage-${{ matrix.service }}
           path: reports/
           if-no-files-found: ignore
+          retention-days: 7
 
   system-tests:
     name: System tests (user flows)
@@ -234,11 +233,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Reuse the api-service test image (it runs the stand-ins and the tests); compose builds the rest
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/test-image
         with:
-          name: image-api-service
-          path: ${{ runner.temp }}
-      - run: docker load --input "${{ runner.temp }}/image.tar"
+          service: api-service
       - name: Start the app (frontend, api-service, location-service, stand-in models)
         run: |
           docker compose -f docker-compose.ci.yml build location-service api-service frontend
@@ -261,10 +258,12 @@ jobs:
         run: docker compose -f docker-compose.ci.yml down
       - uses: actions/upload-artifact@v7
         if: always()
+        continue-on-error: true  # a full artifact quota shouldn't fail the tests
         with:
           name: reports-system
           path: test-results/
           if-no-files-found: ignore
+          retention-days: 7
 
   # ------------------------------------------------------------------ result
   test-summary:
