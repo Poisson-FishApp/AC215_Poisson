@@ -1,0 +1,33 @@
+name: Test image
+description: >
+  Build a service's `test` image into the local Docker daemon from the layers the CI `build` job cached
+  (GitHub Actions cache, not artifacts, so it doesn't use the repository's artifact storage).
+inputs:
+  service:
+    description: api-service, location-service, detector-service, rag-service or zero-shot-deploy
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Find the service's Dockerfile
+      id: paths
+      shell: bash
+      run: |
+        case "${{ inputs.service }}" in
+          api-service)       echo "context=src/api-service"      >> "$GITHUB_OUTPUT"; echo "file=src/api-service/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          location-service)  echo "context=src/location-service" >> "$GITHUB_OUTPUT"; echo "file=src/location-service/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          detector-service)  echo "context=src/detector-service" >> "$GITHUB_OUTPUT"; echo "file=src/detector-service/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          rag-service)       echo "context=src/llm-rag"          >> "$GITHUB_OUTPUT"; echo "file=src/llm-rag/Dockerfile.rag-service" >> "$GITHUB_OUTPUT" ;;
+          zero-shot-deploy)  echo "context=src/zero-shot-deploy" >> "$GITHUB_OUTPUT"; echo "file=src/zero-shot-deploy/Dockerfile.cpu" >> "$GITHUB_OUTPUT" ;;
+          *) echo "Unknown service: ${{ inputs.service }}" >&2; exit 1 ;;
+        esac
+    - uses: docker/setup-buildx-action@v4
+    - name: Build the test image (from the build job's cache)
+      uses: docker/build-push-action@v7
+      with:
+        context: ${{ steps.paths.outputs.context }}
+        file: ${{ steps.paths.outputs.file }}
+        target: test
+        tags: poisson-${{ inputs.service }}:test
+        load: true
+        cache-from: type=gha,scope=${{ inputs.service }}
