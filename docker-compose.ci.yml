@@ -37,6 +37,7 @@ services:
         build: ./src/location-service
         environment:
             JURISDICTIONS_FILE: /fixtures/jurisdictions_small.geojson
+            SPECIES_FILE: /fixtures/classes_small.csv
         volumes:
             - ./src/location-service/tests/fixtures:/fixtures:ro
         ports:

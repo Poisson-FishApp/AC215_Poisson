@@ -83,3 +83,17 @@ export const AddPhotoIcon = (p) => (
         <path d="M19.5 3v6M16.5 6h6" />
     </Icon>
 );
+
+export const MapIcon = (p) => (
+    <Icon {...p}>
+        <path d="M9 4 3 6.5v13.5L9 17.5l6 2.5 6-2.5V4l-6 2.5L9 4z" />
+        <path d="M9 4v13.5M15 6.5V20" />
+    </Icon>
+);
+
+export const BookIcon = (p) => (
+    <Icon {...p}>
+        <path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z" />
+        <path d="M5 17a3 3 0 0 1 3-3h10M9 8h5" />
+    </Icon>
+);

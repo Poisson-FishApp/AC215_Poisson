@@ -14,6 +14,7 @@ Endpoints:
 - POST /locate/photo   where and when the fish was caught, from the photo's GPS and date
 - POST /locate         ... from the device's GPS, or the angler's own choice
 - GET  /jurisdictions  the choices for picking a location by hand
+- GET  /species        the species that may be around a jurisdiction (the explore map)
   (the /locate endpoints forward to the location-service)
 
 Response shapes are the ones the frontend expects (see src/frontend/src/api.js).
@@ -29,8 +30,9 @@ import time
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
 from api import feedback, limits, monitoring
@@ -72,6 +74,8 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-Request-ID"],  # monitoring.py's ID for the request, readable by the app
 )
+# Compress large responses (a state's species list is ~160 KB of JSON, ~20 KB compressed)
+app.add_middleware(GZipMiddleware, minimum_size=2048)
 # Added last, so it's the outermost: it logs every response, CORS errors included
 app.middleware("http")(monitoring.log_requests)
 
@@ -367,3 +371,12 @@ async def locate(request: dict[str, Any] = Body(...)):
 @app.get("/jurisdictions")
 async def jurisdictions():
     return await location_service("GET", "/jurisdictions")
+
+
+@app.get("/species")
+async def species(jurisdiction: str = Query(..., max_length=100)):
+    """The species that may be around a jurisdiction (a state, "Federal - <region>" or "none"): the
+    classifier's classes that are home there and nearby, regulated ones first. From location-service,
+    which reads them from the same zero-shot release as the boundaries."""
+    monitoring.note(jurisdiction=jurisdiction)
+    return await location_service("GET", "/species", params={"jurisdiction": jurisdiction})

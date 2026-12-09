@@ -58,6 +58,8 @@ npm run build                              # production bundle in dist/
    - `[1]` citations are buttons that highlight the matching entry in the linked **Sources** list.
    - Suggested questions appear above the input box.
    - The box grows as you type. Enter sends; Shift+Enter starts a new line.
+7. **Explore** (tab in the top bar): an OpenStreetMap map (Leaflet, loaded only when the tab opens). Tap where you're fishing, **Use my location**, or choose a state or federal waters. The panel lists the species recorded there, regulated ones first, with search and filters (with rules only, nearby waters, fish or shellfish), 40 at a time. Near a boundary it offers the other side. **Rules** opens the chat with that place set and asks about that species.
+8. **My log** (tab in the top bar): **Add to my log** in the catch panel saves an identified catch with a 320 px copy of the photo, the place and the date. The log lists them newest first with a note per catch, **Rules**, delete with undo, and **Download CSV**. It's kept in `localStorage`, so it stays in that browser on that device, with no account; up to 300 catches.
 
 **Loading and errors:**
 - Long calls show animated "typing" dots with what is happening ("Identifying your fish…"), plus a light sweeping over the photo while it's identified.

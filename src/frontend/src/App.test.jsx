@@ -13,6 +13,11 @@ vi.mock('./api.js', () => ({
     locatePhoto: vi.fn(),
     locate: vi.fn(),
     getJurisdictions: vi.fn(),
+    getSpecies: vi.fn(),
+}));
+// Leaflet needs a real browser; the explore tests use a stand-in map that "taps" Tampa
+vi.mock('./components/MapView.jsx', () => ({
+    default: ({ onPick }) => <button type="button" onClick={() => onPick(27.95, -82.46)}>tap the map</button>,
 }));
 
 const FLORIDA = { found: true, jurisdiction: 'Florida', kind: 'state', label: 'Florida', catch_date: '2026-11-08',
@@ -262,5 +267,90 @@ describe('correcting the species', () => {
         await user.click(screen.getByRole('button', { name: 'Send correction' }));
         await screen.findByText(/didn't send/i);
         expect(screen.getByRole('heading', { name: 'Scup' })).toBeInTheDocument();
+    });
+});
+
+describe('the catch log', () => {
+    beforeEach(() => localStorage.clear());
+
+    it('logs an identified catch, lists it under My log, and asks about it from there', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue({ species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus',
+                                            confidence: 0.92, confirmed: true, rag_keys: ['red_drum'] });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await screen.findByRole('heading', { name: 'Red drum' });
+        await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+
+        await user.click(screen.getByRole('button', { name: 'Add to my log' }));
+        expect(await screen.findByText('Saved to your log.')).toBeInTheDocument();
+        const saved = JSON.parse(localStorage.getItem('poisson-catch-log-v1'));
+        expect(saved).toHaveLength(1);
+        expect(saved[0]).toMatchObject({ species: 'Red drum', jurisdiction: 'Florida', date: '2026-11-08', confidence: 0.92 });
+
+        // The log is reached from the start screen, under the card
+        await user.click(screen.getByRole('button', { name: 'Start over' }));
+        expect(screen.getByRole('button', { name: /my log.*1 catch saved/i })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(screen.getByRole('heading', { name: '1 catch, 1 species' })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Rules' }));
+        await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(2));
+        expect(api.sendChatMessage.mock.calls[1][0]).toMatchObject({
+            message: 'What are the regulations for Red drum?', species: 'Red drum', ragKeys: ['red_drum'],
+            location: expect.objectContaining({ jurisdiction: 'Florida' }),
+        });
+        expect(screen.getByText('What are the regulations for Red drum?')).toBeInTheDocument();
+    });
+
+    it('keeps the log after a reload', () => {
+        localStorage.setItem('poisson-catch-log-v1', JSON.stringify([{ id: 'x', species: 'Scup', date: '2026-10-01' }]));
+        render(<App />);
+        expect(screen.getByRole('button', { name: /my log/i })).toHaveTextContent('1 catch saved');
+    });
+});
+
+describe('explore', () => {
+    it('finds the species around a tapped spot and asks about one in the chat', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue(FLORIDA);
+        api.getSpecies.mockResolvedValue({ jurisdiction: 'Florida', label: 'Florida', nearby: [], home: [
+            { species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus', kind: 'fish',
+              rag_keys: ['red_drum', 'drums'], regulated: true },
+        ] });
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /explore/i }));
+        await user.click(await screen.findByRole('button', { name: 'tap the map' }));
+        await user.click(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' }));
+        await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+        expect(api.sendChatMessage.mock.calls[0][0]).toMatchObject({
+            message: 'What are the regulations for Red drum?', species: 'Red drum', ragKeys: ['red_drum', 'drums'],
+            location: expect.objectContaining({ jurisdiction: 'Florida' }),
+        });
+        expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument();   // in the chat
+    });
+});
+
+describe('the start screen as the hub', () => {
+    it('offers Explore and My log under the card, and Home brings you back', async () => {
+        const user = userEvent.setup();
+        localStorage.clear();
+        api.getJurisdictions.mockResolvedValue({ states: ['Florida'], federal: [], outside: 'Outside US waters' });
+        render(<App />);
+        const more = screen.getByRole('navigation', { name: 'More' });
+        expect(within(more).getByRole('button', { name: /explore/i })).toBeInTheDocument();
+        expect(within(more).getByRole('button', { name: /my log.*catches you save/i })).toBeInTheDocument();
+
+        await user.click(within(more).getByRole('button', { name: /explore/i }));
+        expect(await screen.findByRole('heading', { name: /what’s biting/i })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Home' }));
+        expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(screen.getByRole('heading', { name: 'Nothing logged yet' })).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Home' }));
+        expect(screen.getByRole('navigation', { name: 'More' })).toBeInTheDocument();
     });
 });

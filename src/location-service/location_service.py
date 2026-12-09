@@ -9,17 +9,21 @@ or federal rules, and which season).
   2. Locate the catch from the photo's GPS (EXIF), the device's GPS, or the angler's manual choice
   3. Pick the catch date: the photo's date, else the client's local date, unless the angler sets it
   4. Return a LocationContext: jurisdiction, kind, nearest state, catch date, whether to confirm it
+  5. List the species that may be around a jurisdiction (the explore map): the release's classes.csv
+     says, for each class the classifier knows, the states and waters where it is home or nearby
 
 Coordinates are never logged or stored; responses carry them rounded to ~1 km.
 
 Usage:
   python location_service.py photo path/to/fish.jpg
   python location_service.py point 27.98 -83.60 [--accuracy-m 30]
-  python location_service.py serve [--port 8003]    # POST /locate/photo, POST /locate, GET /jurisdictions, GET /health
+  python location_service.py serve [--port 8003]    # POST /locate/photo, POST /locate, GET /jurisdictions,
+                                                    # GET /species?jurisdiction=, GET /health
 """
 
 # -- IMPORTS ----------------------------------------------
 import argparse
+import csv
 import datetime as dt
 import io
 import json
@@ -43,6 +47,8 @@ MODEL_RELEASE = os.environ.get("MODEL_RELEASE", "latest")  # keep the same as ze
 MODEL_DIR = os.environ.get("MODEL_DIR", os.path.join(tempfile.gettempdir(), "poisson-location"))
 # A local jurisdictions.geojson instead of the bucket (development and tests)
 JURISDICTIONS_FILE = os.environ.get("JURISDICTIONS_FILE")
+# A local classes.csv instead of the release's (development and tests); the species list for the map
+SPECIES_FILE = os.environ.get("SPECIES_FILE")
 PORT = int(os.environ.get("PORT", "8003"))
 
 OUTSIDE = "Outside US waters"
@@ -110,14 +116,38 @@ class LocateRequest(BaseModel):
         return self
 
 
-# -- BOUNDARIES -------------------------------------------
+# -- BOUNDARIES AND SPECIES ------------------------------
+_bucket = None
+
+
+def get_bucket():
+    global _bucket
+    if _bucket is None:
+        from google.cloud import storage
+
+        _bucket = storage.Client(project=PROJECT_ID).bucket(BUCKET)
+    return _bucket
+
+
+def download_release_file(release, filename):
+    """gs://<BUCKET>/<RELEASE_PREFIX>/<release>/<filename>, cached under MODEL_DIR; returns its path."""
+    path = os.path.join(MODEL_DIR, release, filename)
+    if not os.path.exists(path):  # cached from an earlier start
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        blob = get_bucket().blob(f"{RELEASE_PREFIX}/{release}/{filename}")
+        if not blob.exists():
+            raise FileNotFoundError(f"{release} has no {filename}: publish a newer zero-shot release")
+        print(f"Downloading gs://{BUCKET}/{blob.name}")
+        blob.download_to_filename(path + ".part")
+        os.replace(path + ".part", path)
+    return path
+
+
 def download_jurisdictions():
     """jurisdictions.geojson from the release (latest, or MODEL_RELEASE); returns (path, release)."""
     if JURISDICTIONS_FILE:
         return JURISDICTIONS_FILE, "local file"
-    from google.cloud import storage
-
-    bucket = storage.Client(project=PROJECT_ID).bucket(BUCKET)
+    bucket = get_bucket()
     release = MODEL_RELEASE
     if release == "latest":
         # Newest release_<timestamp> with release.json (uploaded last, so the release is complete)
@@ -130,16 +160,62 @@ def download_jurisdictions():
         if not found:
             raise FileNotFoundError(f"No release under gs://{BUCKET}/{RELEASE_PREFIX}/: has zero-shot published one?")
         release = max(found)[1]
-    path = os.path.join(MODEL_DIR, release, "jurisdictions.geojson")
-    if not os.path.exists(path):  # cached from an earlier start
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        blob = bucket.blob(f"{RELEASE_PREFIX}/{release}/jurisdictions.geojson")
-        if not blob.exists():
-            raise FileNotFoundError(f"{release} has no jurisdictions.geojson: publish a newer zero-shot release")
-        print(f"Downloading gs://{BUCKET}/{blob.name}")
-        blob.download_to_filename(path + ".part")
-        os.replace(path + ".part", path)
-    return path, release
+    return download_release_file(release, "jurisdictions.geojson"), release
+
+
+def download_species(release):
+    """classes.csv: the same release's, so its jurisdiction names are the boundaries'. Returns its path."""
+    if SPECIES_FILE:
+        return SPECIES_FILE
+    if JURISDICTIONS_FILE:  # a local boundaries file and no local species: no species list
+        raise FileNotFoundError("SPECIES_FILE isn't set")
+    return download_release_file(release, "classes.csv")
+
+
+def _split(value):
+    return [part for part in (value or "").split("|") if part]
+
+
+class SpeciesIndex:
+    """For each jurisdiction, the classes that are home there and those that are nearby (zero-shot's
+    tiers: GBIF records in the state and its waters, and in its neighbours). non_fish is left out."""
+
+    def __init__(self, path):
+        self.home, self.nearby = {}, {}
+        count = 0
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if row["class_key"] == "non_fish":
+                    continue
+                count += 1
+                entry = {
+                    "species": row["class_key"],
+                    "common_name": row.get("common_name") or None,
+                    "scientific_name": row.get("scientific_name") or None,
+                    "kind": row.get("kind") or "fish",
+                    "rag_keys": _split(row.get("rag_keys")),  # what the regulations search looks for
+                    "regulated": bool(_split(row.get("rag_keys"))),  # the regulations name it, or its group
+                }
+                home = _split(row.get("home_states"))
+                for place in home:
+                    self.home.setdefault(place, []).append(entry)
+                for place in _split(row.get("nearby_states")):
+                    if place not in home:
+                        self.nearby.setdefault(place, []).append(entry)
+        self.count = count
+
+    @staticmethod
+    def _order(entries):
+        # Regulated first (those the chat can answer about), then by name
+        return sorted(
+            entries, key=lambda e: (not e["regulated"], (e["common_name"] or e["scientific_name"] or "").lower())
+        )
+
+    def around(self, jurisdiction):
+        return {
+            "home": self._order(self.home.get(jurisdiction, [])),
+            "nearby": self._order(self.nearby.get(jurisdiction, [])),
+        }
 
 
 # -- EXIF -------------------------------------------------
@@ -220,6 +296,14 @@ class LocationService:
         print(
             f"Loaded jurisdictions from {self.release}: {len(self.states)} states, {len(self.federal)} federal regions"
         )
+        # The species list is optional: without it (an older release, a local boundaries file) the
+        # rest works and GET /species answers 503
+        try:
+            self.species_index = SpeciesIndex(download_species(self.release))
+            print(f"Loaded {self.species_index.count} species")
+        except FileNotFoundError as e:
+            self.species_index = None
+            print(f"No species list: {e}")
 
     def _at(self, lat, lon, accuracy_m, source, needs_confirmation, dates):
         found = self.locator.locate(lat, lon)
@@ -292,6 +376,19 @@ class LocationService:
     def jurisdictions(self):
         return {"states": self.states, "federal": self.federal, "outside": OUTSIDE}
 
+    def species(self, jurisdiction):
+        """The species that may be around: {jurisdiction, label, home: [...], nearby: [...]}. Each entry
+        {species, common_name, scientific_name, kind, rag_keys, regulated}. Outside US waters: no lists."""
+        if self.species_index is None:
+            raise LookupError("No species list in this release")
+        if jurisdiction in (OUTSIDE, "none"):
+            return {"jurisdiction": "none", "label": OUTSIDE, "home": [], "nearby": []}
+        if jurisdiction not in self.states and jurisdiction not in self.federal:
+            raise ValueError(f"Unknown jurisdiction {jurisdiction!r}: see GET /jurisdictions")
+        kind = "federal" if jurisdiction in self.federal else "state"
+        found = {"jurisdiction": jurisdiction, "kind": kind, "nearest_state": None}
+        return {"jurisdiction": jurisdiction, "label": label(found), **self.species_index.around(jurisdiction)}
+
 
 # -- SERVER -----------------------------------------------
 def create_app(service):
@@ -301,11 +398,25 @@ def create_app(service):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "release": service.release, "jurisdictions": len(service.states) + len(service.federal)}
+        return {
+            "status": "ok",
+            "release": service.release,
+            "jurisdictions": len(service.states) + len(service.federal),
+            "species": service.species_index.count if service.species_index else 0,
+        }
 
     @app.get("/jurisdictions")
     def jurisdictions():
         return service.jurisdictions()
+
+    @app.get("/species")
+    def species(jurisdiction: str):
+        try:
+            return service.species(jurisdiction)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        except LookupError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
 
     @app.post("/locate/photo", response_model=LocationContext)
     async def locate_photo(file: UploadFile = File(...), client_date: str | None = Form(None)):

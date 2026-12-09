@@ -384,3 +384,58 @@ def test_detect_without_boxes_from_an_older_detector(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
     body = client.post("/detect", files={"file": ("fish.jpg", b"fake image bytes", "image/jpeg")}).json()
     assert body["found"] and body["boxes"] == []
+
+
+SPECIES = {
+    "jurisdiction": "Florida",
+    "label": "Florida",
+    "home": [
+        {
+            "species": "red_drum",
+            "common_name": "red drum",
+            "scientific_name": "Sciaenops ocellatus",
+            "kind": "fish",
+            "regulated": True,
+        }
+    ],
+    "nearby": [],
+}
+
+
+def test_species_forwards_the_jurisdiction(monkeypatch):
+    sent = {}
+
+    async def fake_get(self, url, **kwargs):
+        sent.update(url=url, **kwargs)
+        return FakeResponse(200, SPECIES)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    response = client.get("/species", params={"jurisdiction": "Florida"})
+    assert response.status_code == 200 and response.json() == SPECIES
+    assert sent["url"].endswith(":8003/species") and sent["params"] == {"jurisdiction": "Florida"}
+
+
+def test_species_passes_on_an_unknown_jurisdiction(monkeypatch):
+    async def fake_get(self, url, **kwargs):
+        return FakeResponse(400, {"detail": "Unknown jurisdiction 'Atlantis'"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    response = client.get("/species", params={"jurisdiction": "Atlantis"})
+    assert response.status_code == 400 and "Atlantis" in response.json()["detail"]
+
+
+def test_species_needs_a_jurisdiction():
+    assert client.get("/species").status_code == 422
+    assert client.get("/species", params={"jurisdiction": "x" * 101}).status_code == 422
+
+
+def test_large_responses_are_compressed(monkeypatch):
+    big = {**SPECIES, "home": SPECIES["home"] * 200}
+
+    async def fake_get(self, url, **kwargs):
+        return FakeResponse(200, big)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    response = client.get("/species", params={"jurisdiction": "Florida"}, headers={"Accept-Encoding": "gzip"})
+    assert response.headers["content-encoding"] == "gzip"
+    assert len(response.json()["home"]) == 200

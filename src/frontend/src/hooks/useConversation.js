@@ -577,6 +577,22 @@ export default function useConversation() {
                text: c.species ? `Now asking about your ${c.species.toLowerCase()}` : 'Back to this photo' });
     }
 
+    /**
+     * From the explore map or the log: a new conversation with the place set and a question about a
+     * species asked right away. fish: {species (display name), ragKeys}.
+     */
+    function startChatAbout(question, place, fish = {}) {
+        reset();
+        setScreen('chat');
+        const st = s.current;
+        st.species = fish.species || null;
+        st.ragKeys = fish.ragKeys || [];
+        if (place && place.jurisdiction) settlePlace(place, false);
+        else push({ type: 'setLocation' });
+        addUserMessage(question);
+        askQuestion(question);
+    }
+
     /** Flow 2: skip the photo and chat directly. */
     function startChat() {
         reset();
@@ -604,6 +620,6 @@ export default function useConversation() {
     return {
         screen, items, busy, catchInfo, catches, activeKey, suggestions,
         startWithPhoto, addPhoto, selectCatch, startChat, goHome, send, retry, answer, changeLocation,
-        correctSpecies,
+        correctSpecies, startChatAbout,
     };
 }

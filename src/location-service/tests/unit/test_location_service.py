@@ -3,6 +3,7 @@ catch date. Uses tests/fixtures/jurisdictions_small.geojson (see tests/conftest.
 
 import location_service as ls
 import pytest
+from fastapi.testclient import TestClient
 from helpers import photo
 
 # Known points, as in zero-shot's jurisdictions.py
@@ -167,3 +168,81 @@ def test_manual_unknown(service):
 def test_bad_requests(body):
     with pytest.raises(ValueError):
         ls.LocateRequest(**body)
+
+
+# -- the species around a place (the explore map) ---------
+
+
+def test_species_regulated_first_then_by_name(service):
+    found = service.species("Florida")
+    names = [(s["common_name"] or s["scientific_name"]) for s in found["home"]]
+    assert names == ["blue crab", "red drum", "pinfish", "Procambarus clarkii"]
+    assert [s["regulated"] for s in found["home"]] == [True, True, False, False]
+
+
+def test_species_nearby_leaves_out_the_home_ones(service):
+    found = service.species("Georgia")
+    assert found["home"] == []
+    assert [s["species"] for s in found["nearby"]] == ["red_drum", "pinfish"]
+
+
+def test_species_in_federal_waters(service):
+    found = service.species("Federal - Gulf")
+    assert found["label"] == "Federal waters (Gulf)"
+    assert [s["species"] for s in found["home"]] == ["red_drum", "pinfish"]
+
+
+def test_species_never_lists_non_fish(service):
+    for place in ("Florida", "Massachusetts", "Texas"):
+        assert all(s["species"] != "non_fish" for s in service.species(place)["home"])
+
+
+def test_species_outside_us_waters_is_empty(service):
+    for name in (ls.OUTSIDE, "none"):
+        assert service.species(name) == {"jurisdiction": "none", "label": ls.OUTSIDE, "home": [], "nearby": []}
+
+
+def test_species_unknown_place(service):
+    with pytest.raises(ValueError, match="Unknown jurisdiction"):
+        service.species("Atlantis")
+
+
+def test_species_a_known_place_with_none_recorded(service):
+    assert service.species("Ohio")["home"] == []
+
+
+def test_species_list_is_optional(monkeypatch):
+    """No classes.csv (an older release): everything else works, and /species says it's unavailable."""
+    monkeypatch.setattr(ls, "SPECIES_FILE", None)
+    service = ls.LocationService()
+    assert service.species_index is None
+    with pytest.raises(LookupError):
+        service.species("Florida")
+    client = TestClient(ls.create_app(service))
+    assert client.get("/species", params={"jurisdiction": "Florida"}).status_code == 503
+    assert client.get("/health").json()["species"] == 0
+
+
+def test_release_files_are_downloaded_once(monkeypatch, tmp_path):
+    downloads = []
+
+    class Blob:
+        def __init__(self, name):
+            self.name = name
+
+        def exists(self):
+            return not self.name.endswith("missing.csv")
+
+        def download_to_filename(self, path):
+            downloads.append(self.name)
+            with open(path, "w") as f:
+                f.write("x")
+
+    monkeypatch.setattr(ls, "MODEL_DIR", str(tmp_path))
+    monkeypatch.setattr(ls, "_bucket", type("Bucket", (), {"blob": lambda self, name: Blob(name)})())
+    first = ls.download_release_file("release_1", "classes.csv")
+    again = ls.download_release_file("release_1", "classes.csv")
+    assert first == again == str(tmp_path / "release_1" / "classes.csv")
+    assert downloads == ["models/zero-shot/release_1/classes.csv"]
+    with pytest.raises(FileNotFoundError, match="no missing.csv"):
+        ls.download_release_file("release_1", "missing.csv")

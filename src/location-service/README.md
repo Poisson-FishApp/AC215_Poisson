@@ -5,7 +5,7 @@ Turns "where was this fish caught?" into a **regulatory jurisdiction** (a state,
 - [`zero-shot-deploy`](../zero-shot-deploy/README.md) favours the species found in that jurisdiction;
 - `llm-rag` can pick which state's or federal rules apply, and for which season (bag limits and closed seasons change through the year).
 
-It doesn't classify fish or answer regulation questions; `api-service` forwards the frontend's requests to it (`/locate/photo`, `/locate`, `/jurisdictions`) and passes its answer on.
+It doesn't classify fish or answer regulation questions; `api-service` forwards the frontend's requests to it (`/locate/photo`, `/locate`, `/jurisdictions`, `/species`) and passes its answer on.
 
 ```
 photo ─▶ /locate/photo ─┐                    ┌─▶ zero-shot-deploy  (jurisdiction)
@@ -97,6 +97,7 @@ Every endpoint that locates returns this shape, defined in `location_service.py`
 |---|---|---|
 | `GET /health` | | `{"status": "ok", "release": ..., "jurisdictions": 58}` |
 | `GET /jurisdictions` | | `{"states": [51 names], "federal": [7 names], "outside": "Outside US waters"}`, for the manual picker |
+| `GET /species?jurisdiction=` | a name from `/jurisdictions`, or `none` | The species that may be around, for the app's explore map: `home` (recorded in that state or waters) and `nearby` (in a neighbour), each `{species, common_name, scientific_name, kind, rag_keys, regulated}`, regulated first, then by name; `non_fish` left out. From the release's `classes.csv`, the same tiers zero-shot-deploy weighs the classifier by. `400` unknown jurisdiction; `503` when the release has no `classes.csv` |
 | `POST /locate/photo` | form data: `file` (the photo), optional `client_date` | A `LocationContext`. `400` if the file is empty or not an image |
 | `POST /locate` | JSON: `latitude`, `longitude` (and `accuracy_m`), **or** `jurisdiction` (a name from `/jurisdictions`, `Outside US waters` or `none`; optionally `nearest_state` for a federal choice). Optional: `catch_date`, `photo_taken_at`, `client_date` | A `LocationContext`. `422` for impossible coordinates or neither/both kinds of location; `400` for an unknown jurisdiction or a malformed date |
 
@@ -156,7 +157,7 @@ uv run python location_service.py photo path/to/fish.jpg
 uv run python location_service.py serve       # --port to change it
 ```
 
-`JURISDICTIONS_FILE=../zero-shot/geo/jurisdictions.geojson` uses a local file instead of the bucket (no credentials needed).
+`JURISDICTIONS_FILE=../zero-shot/geo/jurisdictions.geojson` uses a local file instead of the bucket (no credentials needed); add `SPECIES_FILE=../zero-shot/classes.csv` for the species list.
 
 ### Tests
 

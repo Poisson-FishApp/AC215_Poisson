@@ -45,7 +45,17 @@ function Feedback({ info, busy, onFeedback }) {
     );
 }
 
-function SpeciesSummary({ info, busy, onFeedback }) {
+/** Save this catch to the log, once; then say it's there. */
+function LogButton({ logged, busy, onLog }) {
+    if (logged) return <p className="feedback-thanks log-saved">Saved to your log.</p>;
+    return (
+        <button type="button" className="btn btn-secondary btn-small log-add" disabled={busy} onClick={onLog}>
+            Add to my log
+        </button>
+    );
+}
+
+function SpeciesSummary({ info, busy, onFeedback, onLog, logged }) {
     if (info.identifying) {
         return (
             <div className="species species-loading" aria-live="polite">
@@ -70,6 +80,7 @@ function SpeciesSummary({ info, busy, onFeedback }) {
                 )}
                 {info.corrected && <p className="species-sci species-help">As you told us.</p>}
                 {onFeedback && !info.corrected && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
+                {onLog && <LogButton logged={logged} busy={busy} onLog={onLog} />}
             </div>
         );
     }
@@ -138,7 +149,8 @@ function CatchList({ catches, activeKey, busy, onSelect }) {
 }
 
 /** The catch at a glance: photo, species, where and when. A side panel on wide screens, a strip on narrow ones. */
-export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect, onFeedback }) {
+export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect, onFeedback,
+                                     onLog, logged = false }) {
     const place = info.place;
     return (
         <aside className="catch panel" aria-label="Your catch">
@@ -156,7 +168,7 @@ export default function CatchPanel({ info, catches = [], activeKey, busy, onChan
             )}
 
             <div className="catch-body">
-                <SpeciesSummary info={info} busy={busy} onFeedback={onFeedback} />
+                <SpeciesSummary info={info} busy={busy} onFeedback={onFeedback} onLog={onLog} logged={logged} />
 
                 <dl className="catch-facts">
                     <div>

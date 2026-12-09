@@ -6,7 +6,8 @@ from helpers import photo
 
 
 def test_health_counts_the_jurisdictions(client):
-    assert client.get("/health").json()["jurisdictions"] == 58
+    body = client.get("/health").json()
+    assert body["jurisdictions"] == 58 and body["species"] == 5  # non_fish left out
 
 
 def test_jurisdictions_lists_the_choices(client):
@@ -38,3 +39,25 @@ def test_locate_rejects_bad_requests(client):
     assert client.post("/locate", json={"latitude": 95, "longitude": 0}).status_code == 422
     assert client.post("/locate", json={"jurisdiction": "Atlantis"}).status_code == 400
     assert client.post("/locate", json={"jurisdiction": "Maine", "catch_date": "May 1"}).status_code == 400
+
+
+def test_species_around_a_state(client):
+    response = client.get("/species", params={"jurisdiction": "Florida"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["jurisdiction"] == "Florida" and body["label"] == "Florida"
+    assert [s["species"] for s in body["home"]] == ["blue_crab", "red_drum", "pinfish", "procambarus_clarkii"]
+    assert [s["species"] for s in body["nearby"]] == ["striped_bass"]
+    assert body["home"][0] == {
+        "species": "blue_crab",
+        "common_name": "blue crab",
+        "scientific_name": "Callinectes sapidus",
+        "kind": "shellfish",
+        "rag_keys": ["blue_crab"],
+        "regulated": True,
+    }
+
+
+def test_species_needs_a_known_jurisdiction(client):
+    assert client.get("/species", params={"jurisdiction": "Atlantis"}).status_code == 400
+    assert client.get("/species").status_code == 422

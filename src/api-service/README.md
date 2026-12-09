@@ -24,6 +24,7 @@ This runs `docker compose up --build api-service` from the root `docker-compose.
 | `POST` | `/locate/photo` | form data: `file` (the original photo), optional `client_date` (`YYYY-MM-DD`) | a `LocationContext` |
 | `POST` | `/locate` | JSON: `{"latitude", "longitude", "accuracy_m"}` (device GPS) or `{"jurisdiction", "nearest_state"}` (the angler's choice); optional `catch_date`, `photo_taken_at`, `client_date` | a `LocationContext` |
 | `GET` | `/jurisdictions` | | `{"states": [...], "federal": [...], "outside": "Outside US waters"}` |
+| `GET` | `/species` | query `jurisdiction`: a state, `Federal - <region>` or `none` | `{jurisdiction, label, home: [...], nearby: [...]}`, each `{species, common_name, scientific_name, kind, rag_keys, regulated}`, regulated first; from location-service. Responses over 2 KB are gzip-compressed |
 
 The request and response models are in `api/main.py`.
 

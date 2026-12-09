@@ -176,6 +176,26 @@ export async function locate(request) {
     return json(response, 'Locate');
 }
 
+/**
+ * The species that may be around a jurisdiction (a state, "Federal - <region>" or "none"): the
+ * classifier's classes that are home there and nearby, regulated ones first.
+ * @param {string} jurisdiction
+ * @returns {Promise<{jurisdiction: string, label: string,
+ *   home: Array<{species: string, common_name: string|null, scientific_name: string|null, kind: string,
+ *                rag_keys: string[], regulated: boolean}>, nearby: Array<object>}>}
+ */
+export async function getSpecies(jurisdiction) {
+    if (USE_PLACEHOLDERS) {
+        await delay(300);
+        return { jurisdiction, label: jurisdiction, nearby: [], home: [
+            { species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus', kind: 'fish',
+              rag_keys: ['red_drum'], regulated: true },
+        ] };
+    }
+    const query = new URLSearchParams({ jurisdiction });
+    return json(await fetch(`${API_BASE_URL}/species?${query}`), 'Species');
+}
+
 /** The choices for picking a location by hand. */
 export async function getJurisdictions() {
     if (USE_PLACEHOLDERS) {

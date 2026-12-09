@@ -138,6 +138,10 @@ and the regulations assistant answers from the documents of the state named in t
 **Add another fish**, drag-and-drop or paste). It runs steps 2–5 again and keeps the conversation; a photo
 without GPS reuses the last catch's location. Earlier fish stay under **Your catches**.
 
+**Flow 4: explore a place.** The **Explore** tab shows an OpenStreetMap map. The angler taps where they're fishing, uses the phone's location, or picks a state or federal waters from a list (`POST /locate`). The panel lists the species recorded there, from the same per-jurisdiction tiers the classifier weighs by (`GET /species`): those with regulations first, searchable, with shellfish and nearby waters as filters. **Rules** on a species opens the chat with that place set and its regulations asked.
+
+**Flow 5: the catch log.** After a species is identified, **Add to my log** in the catch panel saves it with a small copy of the photo, the place and the date. **My log** lists every logged catch with a note field, **Rules** to ask about it again, delete with undo, and a CSV download. The log lives in the browser's `localStorage`: no account and nothing on a server, so it stays on that device.
+
 **When something goes wrong,** the flow degrades instead of stopping: without the location service it goes
 to the list or carries on without a location; without the detector it skips the crop; a failed
 identification still leaves the chat working; a failed answer offers **Try again**; asking too fast gets a
@@ -435,6 +439,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
 | `GET` | `/jurisdictions` | | `{"states": [51], "federal": [7], "outside": "Outside US waters"}` | `503` |
+| `GET` | `/species` | query `jurisdiction` | `{jurisdiction, label, home: [...], nearby: [...]}`, each `{species, common_name, scientific_name, kind, rag_keys, regulated}`, regulated first | `400` unknown jurisdiction; `422` missing; `503` |
 | `POST` | `/detect` | multipart: `file` | `{enabled, found, width, height, box?: [x1, y1, x2, y2], confidence?, boxes: [{box, confidence}]}` (every fish, most confident first; `box` is the first) | `400` not an image; detector down → `200 {enabled: false}` |
 | `POST` | `/feedback` | multipart: `file` (the photo as classified), `correct` (the angler's species name), `predicted?`, `confidence?`, `jurisdiction?`, `model?`, `note?` | `{stored, id}` | `400` not an image / empty; `422` over the size limits; `429` rate limit |
 | `POST` | `/predict` | multipart: `file`, `jurisdiction?`; query `crop` (bool) | `{species, confidence, common_name, scientific_name, confirmed, rag_keys, tier, top_k: [...], model}` | `400` not an image / unknown jurisdiction; `502` identifier error; `503` identifier unavailable or slower than 180 s |
@@ -459,7 +464,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 
 | Service | Endpoint | Request | Response |
 |---|---|---|---|
-| location-service | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions`, `GET /health` | as above | `LocationContext`; `/health`: `{status, release, jurisdictions}` |
+| location-service | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions`, `GET /species`, `GET /health` | as above | `LocationContext`; `/species` from the release's `classes.csv`; `/health`: `{status, release, jurisdictions, species}` |
 | detector-service | `POST /detect`, `GET /health` | multipart `file` | as above (`boxes`: duplicates merged by NMS, at most `DETECTOR_MAX_BOXES`); `/health`: `{status, enabled, model}` |
 | zero-shot-deploy | `POST /predict?state=&top_k=`, `GET /health` | multipart `file` | `{species, common_name, scientific_name, confidence, tier, confirmed, rag_keys, state, top_k, model}` |
 | rag-service | `POST /chat`, `GET /health` | JSON `{question, species, rag_keys, location, history}` | `{answer, sources}`; `/health`: `{status, chromadb, chunks, index}` |

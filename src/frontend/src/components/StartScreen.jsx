@@ -1,5 +1,5 @@
 import PhotoPicker from './PhotoPicker.jsx';
-import { ChatIcon, FishIcon, PinIcon, ScrollIcon } from './Icons.jsx';
+import { BookIcon, ChatIcon, FishIcon, MapIcon, PinIcon, ScrollIcon } from './Icons.jsx';
 
 const STEPS = [
     { icon: FishIcon, title: 'Identify', text: 'A photo of your catch is all it takes to name the species.' },
@@ -7,7 +7,7 @@ const STEPS = [
     { icon: ScrollIcon, title: 'Know the rules', text: 'Ask away! Poisson keeps you informed about size, bag, and other limits, cited from the official regulations.' },
 ];
 
-export default function StartScreen({ onPhoto, onChat }) {
+export default function StartScreen({ onPhoto, onChat, onExplore, onLog, logCount = 0 }) {
     return (
         <main className="start">
             <section className="start-hero">
@@ -53,6 +53,7 @@ export default function StartScreen({ onPhoto, onChat }) {
                 </p>
             </div>
 
+            <div className="start-side">
             <section className="start-card panel" aria-label="Get started">
                 <h2>Start with your catch</h2>
                 <PhotoPicker onPick={onPhoto} dropzone />
@@ -65,6 +66,25 @@ export default function StartScreen({ onPhoto, onChat }) {
                     rules before you keep a fish.
                 </p>
             </section>
+
+            {(onExplore || onLog) && (
+                <nav className="start-more" aria-label="More">
+                    {onExplore && (
+                        <button type="button" className="start-more-btn" onClick={onExplore}>
+                            <MapIcon />
+                            <span><strong>Explore</strong><span>What’s around where you fish</span></span>
+                        </button>
+                    )}
+                    {onLog && (
+                        <button type="button" className="start-more-btn" onClick={onLog}>
+                            <BookIcon />
+                            <span><strong>My log</strong><span>{logCount === 0 ? 'Catches you save'
+                                : `${logCount} ${logCount === 1 ? 'catch' : 'catches'} saved`}</span></span>
+                        </button>
+                    )}
+                </nav>
+            )}
+            </div>
         </main>
     );
 }

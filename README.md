@@ -42,6 +42,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - **Several fish in one photo:** the detector returns every fish it finds (duplicates merged); the app offers to identify the next one, as another catch, without asking the detector again.
 - **Wrong species?** The angler names the fish; the photo as classified, the prediction and the correction are stored by the API's new `/feedback` endpoint as labelled examples (`FEEDBACK_DIR`, optionally a bucket), and the questions switch to the corrected species. Scoring a release against these corrections is the next step.
 
+**Explore and the catch log.** An **Explore** tab with an OpenStreetMap map: tap a spot, use your location or pick a state, and see the species recorded there (from the classifier's own per-state tiers, via a new `GET /species`), regulated ones first, each one a tap from its rules in the chat. A **My log** tab keeps the catches you choose to save, with photo, place, date and notes, in the browser, downloadable as CSV ([src/frontend](src/frontend/README.md#what-it-does)).
+
 **API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).
 
 **Regulation refresh job.** A Cloud Run Job, run monthly by Cloud Scheduler, keeps the regulation documents current and extends them to more states ([Regulation refresh](#regulation-refresh-cloud-run-job)):
