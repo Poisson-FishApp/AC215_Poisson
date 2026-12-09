@@ -171,11 +171,14 @@ build() {  # folder, image[, dockerfile]: build the folder with Cloud Build and 
         return
     fi
     echo "Building $2"
-    if [ -z "${3:-}" ]; then
-        gcloud builds submit "$1" --project "$PROJECT" --tag "$2" --timeout 30m
-    else
+    local dockerfile=${3:-Dockerfile}
+    if grep -q "AS production" "$1/$dockerfile"; then
+        # The served image only: Cloud Build's classic builder would otherwise build every stage,
+        # and the `test` stage copies tests/, which .gcloudignore leaves out of the upload
         gcloud builds submit "$1" --project "$PROJECT" --timeout 30m \
-            --config cloudbuild.dockerfile.yaml --substitutions "_IMAGE=$2,_DOCKERFILE=$3"
+            --config cloudbuild.dockerfile.yaml --substitutions "_IMAGE=$2,_DOCKERFILE=$dockerfile,_TARGET=production"
+    else
+        gcloud builds submit "$1" --project "$PROJECT" --tag "$2" --timeout 30m
     fi
 }
 

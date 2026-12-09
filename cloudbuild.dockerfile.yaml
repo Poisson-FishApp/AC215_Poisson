@@ -1,8 +1,10 @@
-# Cloud Build: build a folder with a Dockerfile other than "Dockerfile" and push the image to
-# Artifact Registry. deploy.sh passes _DOCKERFILE (e.g. Dockerfile.cpu) and _IMAGE; a plain
-# `gcloud builds submit --tag` only builds a file named Dockerfile.
+# Cloud Build: build a folder's Dockerfile up to one stage and push the image to Artifact Registry.
+# deploy.sh passes _DOCKERFILE (Dockerfile, Dockerfile.cpu, ...), _TARGET (the stage to build, e.g.
+# production) and _IMAGE. BuildKit builds only the stages the target needs; the classic builder
+# would also build every stage written before it, including `test`, whose tests/ folder isn't uploaded.
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: ["build", "-f", "${_DOCKERFILE}", "-t", "${_IMAGE}", "."]
+    env: ["DOCKER_BUILDKIT=1"]
+    args: ["build", "-f", "${_DOCKERFILE}", "--target", "${_TARGET}", "-t", "${_IMAGE}", "."]
 images:
   - "${_IMAGE}"
