@@ -432,6 +432,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | Method | Path | Request | Response (200) | Errors |
 |---|---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` | |
+| `GET` | `/me` | | `{signed_in, email?, name?, picture?}` | `401` no or bad token; `403` account not allowed |
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
 | `GET` | `/jurisdictions` | | `{"states": [51], "federal": [7], "outside": "Outside US waters"}` | `503` |
@@ -527,6 +528,11 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 
 - **Exposure.** Only the frontend and api-service are public. The model and data services are private
   Cloud Run services that accept only the API's service account (Google ID tokens).
+- **Sign-in.** With `GOOGLE_CLIENT_ID` set, anglers sign in with Google. Every API call but `/health` carries
+  their Google ID token, which api-service verifies (signature, audience, expiry, verified email, and
+  `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`): `401` without a valid one, `403` for an account not allowed. The
+  token is the session, so no session store is needed and the API stays stateless; the page keeps it in
+  `sessionStorage` and signs out when it expires. Off by default (docker compose, CI).
 - **Least privilege.** Each service runs as its own service account with only the roles it needs (read its
   bucket; rag-service also Vertex AI).
 - **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally, and Cloud Run
@@ -534,7 +540,8 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 - **Abuse limits.** Size limits and a per-client rate limit on `/chat`, capped instances per service.
 - **Privacy.** Nothing the angler sends is stored, except the photo and labels of a species correction they
   choose to send (`/feedback`). Logs never contain the question's text, the photo or the
-  caller's IP; coordinates returned to the browser are rounded to ~1 km.
+  caller's IP, nor the angler's email (only its domain); coordinates returned to the browser are rounded
+  to ~1 km.
 
 ## 9. Known limitations
 

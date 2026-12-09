@@ -51,6 +51,15 @@ DETECTOR_SA="detector-service@$PROJECT.iam.gserviceaccount.com"
 API_SA="api-service@$PROJECT.iam.gserviceaccount.com"
 ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
 
+# Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js). Empty: off.
+# GOOGLE_CLIENT_ID: an OAuth 2.0 "Web application" client from APIs & Services > Credentials, with the
+# frontend's URLs as authorized JavaScript origins. It is public (it's in the page), not a secret.
+# ALLOWED_DOMAINS / ALLOWED_EMAILS: who may sign in, comma-separated; both empty: any Google account.
+# Pass the same values to `./deploy.sh api-service` and `./deploy.sh frontend`.
+GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+ALLOWED_DOMAINS=${ALLOWED_DOMAINS:-}
+ALLOWED_EMAILS=${ALLOWED_EMAILS:-}
+
 # rag-refresh (Cloud Run Job): Gemini, the RAG bucket (documents, DVC remote, indexes) and a GitHub
 # token in Secret Manager, to push a data-refresh branch and open a PR. Create the secret yourself,
 # with a fine-grained token for this repo only (Contents and Pull requests: read and write):
@@ -288,6 +297,12 @@ deploy_api_service() {
     # The variables are separated with @, since ALLOWED_ORIGINS holds commas (gcloud's ^@^ escaping)
     # GCP_PROJECT: monitoring.py links each request's log entry to Cloud Run's log of that request
     local env="ALLOWED_ORIGINS=$origins@GCP_PROJECT=$PROJECT"
+    env="$env@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID@ALLOWED_DOMAINS=$ALLOWED_DOMAINS@ALLOWED_EMAILS=$ALLOWED_EMAILS"
+    if [ -n "$GOOGLE_CLIENT_ID" ]; then
+        echo "Sign-in on; allowed: ${ALLOWED_DOMAINS:-any domain}${ALLOWED_EMAILS:+, plus $ALLOWED_EMAILS}"
+    else
+        echo "Sign-in off (GOOGLE_CLIENT_ID unset)"
+    fi
     local service var url
     for pair in rag-service:RAG_SERVICE_URL zero-shot-deploy:ZERO_SHOT_DEPLOY_URL \
                 location-service:LOCATION_SERVICE_URL detector-service:DETECTOR_URL; do
@@ -329,13 +344,13 @@ deploy_frontend() {
     image="$REGISTRY/frontend:$(tag_for src/frontend)"
     build src/frontend "$image"
 
-    # Static files; public. serve.sh writes API_BASE_URL into config.js at startup
-    echo "Deploying frontend, calling $api"
+    # Static files; public. serve.sh writes API_BASE_URL and GOOGLE_CLIENT_ID into config.js at startup
+    echo "Deploying frontend, calling $api; sign-in ${GOOGLE_CLIENT_ID:+on}${GOOGLE_CLIENT_ID:-off}"
     gcloud run deploy frontend --project "$PROJECT" --region "$REGION" --image "$image" \
         --allow-unauthenticated \
         --memory 256Mi --cpu 1 --concurrency 80 --timeout 30 \
         --min-instances 0 --max-instances 2 \
-        --set-env-vars "API_BASE_URL=$api"
+        --set-env-vars "API_BASE_URL=$api,GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID"
 
     # Let the browser call the API from the frontend's addresses: a new api-service revision with
     # only ALLOWED_ORIGINS changed (no rebuild)

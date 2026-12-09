@@ -17,6 +17,7 @@ This runs `docker compose up --build api-service` from the root `docker-compose.
 | Method | Path | Request | Response |
 |---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` |
+| `GET` | `/me` | | the signed-in angler: `{"signed_in": true, "email", "name", "picture"}`, or `{"signed_in": false}` with sign-in off |
 | `POST` | `/predict` | form data: `file` (the photo), optional `jurisdiction` (a state or `Federal - <region>`; leave it out or send `none` when unknown or outside US waters); query `crop=false` makes the CNN skip its own crop | `{"species", "confidence", "common_name", "scientific_name", "confirmed", "rag_keys", "tier", "top_k", "model"}`; CNN: `{"species", "confidence"}` |
 | `POST` | `/detect` | form data: `file` | `{"enabled", "found", "width", "height", "box", "confidence", "boxes": [{"box", "confidence"}]}` (every fish found, most confident first; `box` is the first); `enabled: false` when the detector is off or down |
 | `POST` | `/feedback` | form data: `file` (the photo as classified), `correct` (the angler's name for the species, ≤ 100 characters); optional `predicted` (the class key), `confidence`, `jurisdiction`, `model`, `note` (≤ 500) | `{"stored": bool, "id": "<date>/<time>-<random>"}`. Rate-limited like `/chat`. The photo and a JSON record go under `FEEDBACK_DIR` and, if set, `gs://FEEDBACK_BUCKET/FEEDBACK_PREFIX/`; the correction is also in the request log |
@@ -81,6 +82,8 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 | `CHAT_RATE_LIMIT` | `10` | Questions per client per minute |
 | `PREDICT_TIMEOUT` | `180` | Seconds `/predict` waits for the identifier (a cold start on Cloud Run can take over a minute); Cloud Run's request timeout is 300 s. `/detect` waits 30 s, then skips the crop step |
 | `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
+| `GOOGLE_CLIENT_ID` | empty | Turns on "Sign in with Google" (`api/user_auth.py`): every endpoint but `/health` then needs the angler's Google ID token as `Authorization: Bearer …` (`401` without a valid one). The OAuth 2.0 web client ID from APIs & Services › Credentials; the frontend gets the same ID in `config.js`. Empty: sign-in off, as in docker compose and CI |
+| `ALLOWED_DOMAINS`, `ALLOWED_EMAILS` | empty | Who may sign in, comma-separated (`g.harvard.edu`, `tutor@gmail.com`); `403` for anyone else. Both empty: any Google account with a verified email |
 | `FEEDBACK_DIR` | `/tmp/poisson-feedback` | Where `/feedback` keeps the photo and record (on Cloud Run, `/tmp` is in memory and gone with the instance) |
 | `FEEDBACK_BUCKET`, `FEEDBACK_PREFIX` | empty, `feedback` | Also upload each correction to `gs://<bucket>/<prefix>/<date>/<id>.{jpg,json}`, with the service account's token. The account needs `roles/storage.objectCreator` on the bucket; a failed upload is logged, not an error |
 | `GCP_PROJECT` | | On Cloud Run: groups each log entry with Cloud Run's log of the request |
@@ -114,3 +117,16 @@ The services it calls are stubbed, so no other server is needed.
 | `tests/system/test_user_flows.py` | The app's user flows across the running containers ([tests/system/README.md](tests/system/README.md)) |
 
 The testing strategy, every way to run the tests and the CI pipeline: [docs/testing.md](../../docs/testing.md).
+
+## Sign-in
+
+With `GOOGLE_CLIENT_ID` set, the app asks the angler to sign in with Google first. The frontend sends Google's ID token with every call; `api/user_auth.py` checks it on every endpoint but `/health`: signed by Google, for this client, not expired, a verified email, and allowed by `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`. A checked token is remembered until it expires, so its signature is verified once. Nothing is stored about the angler: the token is the session, so any instance can check it. The request log gets the account's domain, never the address.
+
+`401` means no token, or an invalid or expired one (the app shows the sign-in screen again); `403` means a valid Google account that isn't allowed. The private services are unaffected: the API still calls them with its own service account's token.
+
+To turn it on: create an OAuth client (APIs & Services › Credentials › Create credentials › OAuth client ID › Web application) with the frontend's URLs as **Authorized JavaScript origins** (both of Cloud Run's addresses, and `http://localhost:8080` to try it locally), then deploy with it:
+
+```bash
+GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ALLOWED_DOMAINS=g.harvard.edu ./deploy.sh api-service
+GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ./deploy.sh frontend
+```

@@ -1535,3 +1535,64 @@
 :root[data-motion='off'] .dots span {
     animation: none !important;
 }
+
+/* sign-in: the account in the top bar, and the sign-in card */
+.account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.account-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.account-initial {
+    display: grid;
+    place-items: center;
+    background: var(--indigo);
+    color: var(--on-water);
+    font-weight: 600;
+    font-size: 14px;
+}
+
+.account-name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--on-sky);
+}
+
+@media (max-width: 640px) {
+    .account-name { display: none; }
+}
+
+.sign-in {
+    gap: 16px;
+}
+
+.sign-in-button {
+    min-height: 44px;
+    display: flex;
+    justify-content: center;
+}
+
+.sign-in-message {
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--amber-soft);
+    color: var(--ink);
+    font-size: 14px;
+}
+
+.sign-in-status {
+    text-align: center;
+    color: var(--ink-soft);
+}

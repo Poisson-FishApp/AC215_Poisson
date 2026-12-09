@@ -89,6 +89,8 @@ src/llm-rag/tests/
 └── integration/             # rag_service over HTTP, the index with a real ChromaDB, live websites (opt-in)
 src/frontend/src/
 ├── App.test.jsx             # the app's screens and flow, with the API mocked
+├── SignIn.test.jsx          # the app with sign-in on: Google's button and the API mocked
+├── hooks/useAuth.test.js    # reading Google's token, and when sign-in is on
 ├── components/*.test.jsx    # one component on its own: the catch panel, the box editor, the crop and more-fish cards
 └── lib/*.test.js            # formatting and rich-text helpers
 ```
@@ -99,16 +101,16 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 28 | 52 | 5 | 97% |
+| api-service | 32 | 75 | 5 | 96% |
 | location-service | 43 | 6 | — | 83% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 76% |
-| frontend | 55 (Vitest) | | | 82% |
+| frontend | 69 (Vitest) | | | 85% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.
-  - *Integration:* each endpoint's response shape; what `/predict` and `/chat` forward; `/detect` passing every fish through (and an older detector's single box); error mapping (`400`, `502`, `503` when a service is down); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never containing the question's text; `/feedback` storing the photo and record, with and without a bucket, a failed upload still succeeding, nothing storable reported, bad input refused, rate-limited.
+  - *Integration:* each endpoint's response shape; what `/predict` and `/chat` forward; `/detect` passing every fish through (and an older detector's single box); error mapping (`400`, `502`, `503` when a service is down); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never containing the question's text; sign-in on (every endpoint but `/health` needs a Google ID token: `401` without one or with a bad, expired or wrongly issued one, `403` for an unverified or disallowed account, a checked token not verified again, a refused one never cached) and off (all open); `/feedback` storing the photo and record, with and without a bucket, a failed upload still succeeding, nothing storable reported, bad input refused, rate-limited.
   - *Unit (feedback.py):* ids under a date folder, the local files, the bucket upload's two objects and token, a refused upload raising.
 - **location-service.**
   - *Unit:* 23 known points (state vs. federal waters at the 3 and 9 nm lines, council boundaries, the Great Lakes, Canada, the Bahamas); photos with GPS and dates in their EXIF (JPEG and HEIC, east of 180°, southern hemisphere, no GPS, a blank fix, a stated GPS error); which date wins; manual choices; bad requests.
@@ -132,6 +134,7 @@ Counts as of this writing; CI's run page shows the current ones.
 - **frontend.** Two levels, like the backend:
   - *Flows* (`App.test.jsx`): the whole app rendered with the API mocked. The start screen, photo and skip paths, the location and crop steps, chat rendering with linked sources, retry, several fish in one conversation; the detector finding two fish (the boxes on the photo, the chosen one identified, the next one offered and identified without asking the detector again, declining the crop); correcting the species (the feedback sent with the photo, prediction and context, then the corrected species' regulations; a failed send reported). These are the frontend's integration tests: they prove the screens chain together, but a failure says "the photo flow broke", not where.
   - *Components* (`components/*.test.jsx`): one component rendered on its own with fake props and callbacks, so every branch is pinned down and a failure names the component and the state. The catch panel: each state of a catch (no photo, identifying, a species with its scientific name and confidence, the top three of the guesses, no fish found), that a scientific name equal to the common name isn't repeated, the picker ignoring a non-image, the location line (place, date, federal-waters label, the Change button calling back once), the catch list with several fish (the active one marked, switching passes its key), which controls freeze while the app is busy, and the "Wrong species?" form (the other guesses as suggestions, the trimmed name sent, cancel, the thanks and failure states). The box editor: the box arithmetic (move, resize from an edge or corner, never smaller than a fish or outside the image), the photo shown unrotated with the chosen box and the other fish, choosing another fish, dragging and resizing in image pixels, nothing once disabled. The crop card (confirm the chosen box, pick another fish, decline, frozen once answered) and the "another fish" card.
+  - *Sign-in* (`SignIn.test.jsx`, `hooks/useAuth.test.js`): with a client ID set, the sign-in screen comes first, with Google's button for our client; the token checked with the API, then the app with the account in the top bar; still signed in after a reload; an account the API refuses turned away; an expired credential rejected without asking the API; signing out (token forgotten, no auto sign-in, a new conversation); back to sign-in when the API refuses the token mid-session; with no client ID, straight to the app. Google's script is faked.
   - *Helpers* (`lib/*.test.js`): the formatting and rich-text functions.
 
 ## Running the tests yourself

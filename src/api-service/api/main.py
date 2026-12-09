@@ -6,6 +6,7 @@ Endpoints:
                        confirmed location; or to cnn-deploy with CLASSIFIER=cnn)
 - POST /detect         find the fish in a photo without classifying (the auto-crop preview,
                        forwarded to the detector-service; enabled is false when it's off or down)
+- GET  /me             the signed-in angler (user_auth.py)
 - POST /feedback       the angler says the species was wrong (and what it was): the photo and the
                        correction are kept for a human-labelled test set (feedback.py)
 - POST /chat           answer a fishing-regulations question with cited sources (forwarded to the
@@ -22,6 +23,9 @@ On Cloud Run the services are private, so every forwarded request carries an ID 
 (service_auth.py); in docker compose they're reached over plain http:// without one.
 
 Every request is logged as one structured entry for Cloud Logging (monitoring.py).
+
+With GOOGLE_CLIENT_ID set, every endpoint but /health needs the angler's Google ID
+token (user_auth.py): 401 without a valid one, 403 for an account that isn't allowed.
 """
 
 import os
@@ -29,11 +33,11 @@ import time
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from api import feedback, limits, monitoring
+from api import feedback, limits, monitoring, user_auth
 from api.service_auth import auth_headers
 
 monitoring.configure()
@@ -167,6 +171,17 @@ def health():
     return {"status": "ok"}
 
 
+# Every endpoint below this needs a signed-in angler when sign-in is on (user_auth.py)
+SIGNED_IN = [Depends(user_auth.require_user)]
+
+
+@app.get("/me", dependencies=SIGNED_IN)
+def me(request: Request):
+    """The signed-in angler ({email, name, picture}), or {"signed_in": false} when sign-in is off."""
+    user = getattr(request.state, "user", None)
+    return {"signed_in": user is not None, **(user or {})}
+
+
 async def _forward_photo(service, url, file, params=None, timeout=PREDICT_TIMEOUT):
     """Validate an uploaded photo and forward it to a model service, returning its JSON response."""
     if not (file.content_type or "").startswith("image/"):
@@ -194,7 +209,7 @@ async def _forward_photo(service, url, file, params=None, timeout=PREDICT_TIMEOU
     return response.json()
 
 
-@app.post("/predict", response_model=Prediction, response_model_exclude_none=True)
+@app.post("/predict", response_model=Prediction, response_model_exclude_none=True, dependencies=SIGNED_IN)
 async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(None), crop: bool = True):
     """jurisdiction: the confirmed location (a state or "Federal - <region>"; leave it out, or send
     "none", when unknown or outside US waters). zero-shot-deploy favours the species found there.
@@ -224,7 +239,7 @@ async def predict(file: UploadFile = File(...), jurisdiction: str | None = Form(
     return result
 
 
-@app.post("/detect", response_model=Detection)
+@app.post("/detect", response_model=Detection, dependencies=SIGNED_IN)
 async def detect(file: UploadFile = File(...)):
     """The auto-crop preview: where the detector would crop, without classifying. When the
     detector-service is disabled (DETECTOR_ENABLED=false) or not reachable, the feature is
@@ -241,7 +256,7 @@ async def detect(file: UploadFile = File(...)):
         raise
 
 
-@app.post("/feedback", response_model=FeedbackReceipt)
+@app.post("/feedback", response_model=FeedbackReceipt, dependencies=SIGNED_IN)
 async def give_feedback(
     http_request: Request,
     file: UploadFile = File(...),
@@ -280,7 +295,7 @@ async def give_feedback(
     return {"stored": stored, "id": feedback_id}
 
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post("/chat", response_model=ChatResponse, dependencies=SIGNED_IN)
 async def chat(request: ChatRequest, http_request: Request):
     """Forward the question, the identified species (and its rag_keys), the location and the
     conversation to rag-service, which answers from the regulation documents with cited sources.
@@ -343,7 +358,7 @@ async def location_service(method: str, path: str, **kwargs) -> Any:
     return response.json()
 
 
-@app.post("/locate/photo")
+@app.post("/locate/photo", dependencies=SIGNED_IN)
 async def locate_photo(file: UploadFile = File(...), client_date: str | None = Form(None)):
     """The photo's GPS and date. No GPS: found is false (ask for the device's GPS or a choice)."""
     if not (file.content_type or "").startswith("image/"):
@@ -357,13 +372,13 @@ async def locate_photo(file: UploadFile = File(...), client_date: str | None = F
     )
 
 
-@app.post("/locate")
+@app.post("/locate", dependencies=SIGNED_IN)
 async def locate(request: dict[str, Any] = Body(...)):
     """The device's GPS ({latitude, longitude, accuracy_m}) or a choice ({jurisdiction}); see
     location-service's README for the fields."""
     return await location_service("POST", "/locate", json=request)
 
 
-@app.get("/jurisdictions")
+@app.get("/jurisdictions", dependencies=SIGNED_IN)
 async def jurisdictions():
     return await location_service("GET", "/jurisdictions")

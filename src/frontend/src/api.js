@@ -23,13 +23,48 @@ const CHAT_HISTORY_TURNS = 20;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Sign-in (hooks/useAuth.js): the angler's Google ID token, sent as a Bearer token on every call.
+// api-service checks it (api/user_auth.py) when sign-in is on. null: not signed in, or sign-in off
+let authToken = null;
+let unauthorized = null;   // called when the API says the token is missing, expired or refused
+
+export function setAuthToken(token) {
+    authToken = token;
+}
+
+export function onUnauthorized(callback) {
+    unauthorized = callback;
+}
+
+/** fetch() with the sign-in token added. */
+function call(url, init = {}) {
+    const headers = { ...(init.headers || {}) };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    return fetch(url, { ...init, headers });
+}
+
 async function json(response, what) {
     if (!response.ok) {
         const error = new Error(`${what} failed: ${response.status}`);
         error.status = response.status;
+        // 401: the token expired or was refused; 403: this account isn't allowed. Back to sign-in
+        if ((response.status === 401 || response.status === 403) && unauthorized) {
+            let detail = '';
+            try { detail = (await response.json()).detail || ''; } catch { /* not JSON */ }
+            unauthorized(response.status, detail);
+        }
         throw error;
     }
     return response.json();
+}
+
+/**
+ * The signed-in angler, as the API sees the token: {signed_in, email, name, picture}.
+ * Fails with status 403 when the account isn't allowed to use the app.
+ */
+export async function getMe() {
+    if (USE_PLACEHOLDERS) return { signed_in: false };
+    return json(await call(`${API_BASE_URL}/me`), 'Sign-in');
 }
 
 /**
@@ -48,7 +83,7 @@ export async function detectFish(imageFile) {
     }
     const form = new FormData();
     form.append('file', imageFile);
-    return json(await fetch(`${API_BASE_URL}/detect`, { method: 'POST', body: form }), 'Detect');
+    return json(await call(`${API_BASE_URL}/detect`, { method: 'POST', body: form }), 'Detect');
 }
 
 /**
@@ -73,7 +108,7 @@ export async function identifyFish(imageFile, location = null, crop = true) {
     form.append('file', imageFile);
     // The classifier favours the species found there; none (outside US waters): no preference
     if (location && location.kind !== 'none') form.append('jurisdiction', location.jurisdiction);
-    return json(await fetch(`${API_BASE_URL}/predict?crop=${crop}`, { method: 'POST', body: form }), 'Identify');
+    return json(await call(`${API_BASE_URL}/predict?crop=${crop}`, { method: 'POST', body: form }), 'Identify');
 }
 
 /**
@@ -96,7 +131,7 @@ export async function sendFeedback({ photo, predicted, correct, confidence, juri
     if (jurisdiction) form.append('jurisdiction', jurisdiction);
     if (model) form.append('model', model);
     if (note) form.append('note', note);
-    return json(await fetch(`${API_BASE_URL}/feedback`, { method: 'POST', body: form }), 'Feedback');
+    return json(await call(`${API_BASE_URL}/feedback`, { method: 'POST', body: form }), 'Feedback');
 }
 
 /**
@@ -121,7 +156,7 @@ export async function sendChatMessage({ message, species, history, location, rag
     } : null;
     // Only the most recent messages: the API takes at most 20 (MAX_HISTORY_TURNS in its limits.py)
     const recent = history.slice(-CHAT_HISTORY_TURNS);
-    const response = await fetch(`${API_BASE_URL}/chat`, {
+    const response = await call(`${API_BASE_URL}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, species, history: recent, location: where, rag_keys: ragKeys }),
@@ -147,7 +182,7 @@ export async function locatePhoto(imageFile) {
     const form = new FormData();
     form.append('file', imageFile);
     form.append('client_date', localDate());
-    return json(await fetch(`${API_BASE_URL}/locate/photo`, { method: 'POST', body: form }), 'Locate');
+    return json(await call(`${API_BASE_URL}/locate/photo`, { method: 'POST', body: form }), 'Locate');
 }
 
 /**
@@ -168,7 +203,7 @@ export async function locate(request) {
                  source: request.jurisdiction ? 'manual' : 'device',
                  needs_confirmation: !request.jurisdiction };
     }
-    const response = await fetch(`${API_BASE_URL}/locate`, {
+    const response = await call(`${API_BASE_URL}/locate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_date: localDate(), ...request }),
@@ -181,7 +216,7 @@ export async function getJurisdictions() {
     if (USE_PLACEHOLDERS) {
         return { states: ['Florida', 'Maine', 'Texas'], federal: ['Federal - Gulf'], outside: 'Outside US waters' };
     }
-    return json(await fetch(`${API_BASE_URL}/jurisdictions`), 'Jurisdictions');
+    return json(await call(`${API_BASE_URL}/jurisdictions`), 'Jurisdictions');
 }
 
 // Placeholder answers: clearly marked, never real regulations

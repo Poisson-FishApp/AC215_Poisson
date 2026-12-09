@@ -80,7 +80,7 @@ npm run build                              # production bundle in dist/
 | `src/lib/` | `format.js` (names, dates, labels), `richText.js` (answer Markdown and citations) |
 | `src/styles/` | `base.css` (palette, type, buttons), `scene.css` (background), `app.css` (layout, panels, chat) |
 | `src/**/*.test.js(x)` | Vitest tests: helpers, and the app's flows against a mocked API |
-| `public/config.js` | The API's URL when it isn't port 9000 of this host (Cloud Run); empty in the repo |
+| `public/config.js` | The API's URL when it isn't port 9000 of this host (Cloud Run), and the Google client ID that turns sign-in on; both empty in the repo |
 | `public/favicon.svg` | The logo's fish |
 | `design/` | Editable SVG drawings (Illustrator, Inkscape, Figma) of the logo (`wordmark.svg`, `fish-mark.svg`) and the background shapes. Not part of the build: after editing one, copy its paths into `src/components/Logo.jsx`, `Scene.jsx` or `public/favicon.svg` |
 | `Dockerfile` | `dev` stage (compose: Vite dev server); default stage runs the tests, builds, and serves `dist/` with `http-server` (`serve.sh`, Cloud Run) |
@@ -104,5 +104,7 @@ A `LocationContext` says where and when the fish was caught. Its fields are in [
 **The API's address** (`API_BASE_URL` in `src/api.js`) is the URL in `config.js`. If that is empty, it is port 9000 of the host the page was opened from, so the same build works at http://localhost:8080 and on a VM.
 
 On Cloud Run, each service has its own address. The image's `serve.sh` writes the `API_BASE_URL` environment variable into `config.js` at startup (`deploy.sh frontend` sets it), so the bundle doesn't need rebuilding for another API.
+
+**Sign-in.** When `config.js` sets `POISSON_GOOGLE_CLIENT_ID` (`serve.sh` writes it from `GOOGLE_CLIENT_ID`), the app opens on a sign-in screen with Google's "Sign in with Google" button (`components/SignInScreen.jsx`, `hooks/useAuth.js`). Google gives the page an ID token, valid for an hour; the app checks it with the API (`GET /me`), keeps it in `sessionStorage` (this tab only), sends it with every call, and shows the account with **Sign out** in the top bar. When it expires, or the API refuses it, the sign-in screen comes back with the reason. Signing out also starts a new conversation. Empty, as in the repo: no sign-in, as before.
 
 The API must allow the page's origin (`ALLOWED_ORIGINS`). `deploy.sh frontend` adds the frontend's addresses.

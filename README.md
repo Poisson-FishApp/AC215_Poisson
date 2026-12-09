@@ -42,6 +42,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - **Several fish in one photo:** the detector returns every fish it finds (duplicates merged); the app offers to identify the next one, as another catch, without asking the detector again.
 - **Wrong species?** The angler names the fish; the photo as classified, the prediction and the correction are stored by the API's new `/feedback` endpoint as labelled examples (`FEEDBACK_DIR`, optionally a bucket), and the questions switch to the corrected species. Scoring a release against these corrections is the next step.
 
+**Sign-in.** "Sign in with Google", off unless `GOOGLE_CLIENT_ID` is set: the API checks the angler's Google ID token on every call, optionally limited to some domains or addresses, and keeps no session or account ([src/api-service](src/api-service/README.md#sign-in)).
+
 **API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).
 
 **Regulation refresh job.** A Cloud Run Job, run monthly by Cloud Scheduler, keeps the regulation documents current and extends them to more states ([Regulation refresh](#regulation-refresh-cloud-run-job)):
@@ -343,6 +345,7 @@ Locally, `docker compose logs api-service` shows the same JSON lines. Vertex AI 
 | `CLASSIFIER` | `zero-shot` | api-service: `zero-shot` or `cnn` (with `--profile cnn`) |
 | `DETECTOR_ENABLED` | `true` | detector-service: `false` turns the auto-crop step off |
 | `ALLOWED_ORIGINS` | `http://localhost:8080,http://127.0.0.1:8080` | api-service with `docker-compose.gcp.yml`: browser origins allowed (CORS) |
+| `GOOGLE_CLIENT_ID`, `ALLOWED_DOMAINS`, `ALLOWED_EMAILS` | empty (sign-in off) | `deploy.sh api-service` and `deploy.sh frontend`: turn on "Sign in with Google" and say who may use the app ([src/api-service](src/api-service/README.md#sign-in)) |
 
 api-service reaches the other services through `ZERO_SHOT_DEPLOY_URL`, `CNN_DEPLOY_URL`, `DETECTOR_URL`, `LOCATION_SERVICE_URL` and `RAG_SERVICE_URL` (compose: `http://<service>:<port>`; Cloud Run: set by `deploy.sh`); its other settings are in [its README](src/api-service/README.md#configuration). Chat settings (models, prompt, chunking, retrieval) are in `src/llm-rag/rag_config.py` ([Tuning the RAG](src/llm-rag/README.md#tuning-the-rag)); `deploy.sh`'s settings are at its top.
 
