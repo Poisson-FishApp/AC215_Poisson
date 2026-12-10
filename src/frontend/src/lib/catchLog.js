@@ -21,8 +21,10 @@ export function saveLog(entries) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
 }
 
-/** A small JPEG of the photo as a data URL, to keep in the log; null if it can't be made. */
+/** A small JPEG of the photo as a data URL, to keep in the log; null if it can't be made. A data URL
+ * (a photo already in the log) is kept as it is. */
 export async function makeThumbnail(file, size = THUMB_SIZE) {
+    if (typeof file === 'string') return file.startsWith('data:image/') ? file : null;
     if (!file || typeof createImageBitmap === 'undefined') return null;
     try {
         const bitmap = await createImageBitmap(file);   // EXIF rotation applied: the photo as the angler sees it

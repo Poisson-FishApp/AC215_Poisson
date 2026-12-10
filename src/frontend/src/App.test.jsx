@@ -1,5 +1,5 @@
 // The app's main flows against a mocked API (src/api.js).
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
@@ -25,6 +25,9 @@ const FLORIDA = { found: true, jurisdiction: 'Florida', kind: 'state', label: 'F
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // Each test starts on the start screen, with nothing remembered from the last one
+    window.history.replaceState(null, '', '/');
+    sessionStorage.clear();
     URL.createObjectURL = vi.fn(() => 'blob:photo');
     URL.revokeObjectURL = vi.fn();
     Element.prototype.scrollTo = vi.fn();
@@ -273,27 +276,30 @@ describe('correcting the species', () => {
 describe('the catch log', () => {
     beforeEach(() => localStorage.clear());
 
-    it('logs an identified catch, lists it under My log, and asks about it from there', async () => {
-        const user = userEvent.setup();
+    const identifyRedDrum = async (user) => {
         api.locatePhoto.mockResolvedValue(FLORIDA);
         api.detectFish.mockResolvedValue({ enabled: false, found: false });
         api.identifyFish.mockResolvedValue({ species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus',
                                             confidence: 0.92, confirmed: true, rag_keys: ['red_drum'] });
-        render(<App />);
         await user.upload(screen.getByTestId('photo-input'), photo());
         await screen.findByRole('heading', { name: 'Red drum' });
         await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(1));
+    };
+
+    it('logs an identified catch, lists it under My log, and asks about it from there as that catch', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await identifyRedDrum(user);
 
         await user.click(screen.getByRole('button', { name: 'Add to my log' }));
-        expect(await screen.findByText('Saved to your log.')).toBeInTheDocument();
+        expect(await screen.findByText(/In your log/)).toBeInTheDocument();
         const saved = JSON.parse(localStorage.getItem('poisson-catch-log-v1'));
         expect(saved).toHaveLength(1);
         expect(saved[0]).toMatchObject({ species: 'Red drum', jurisdiction: 'Florida', date: '2026-11-08', confidence: 0.92 });
 
-        // The log is reached from the start screen, under the card
-        await user.click(screen.getByRole('button', { name: 'Start over' }));
-        expect(screen.getByRole('button', { name: /my log.*1 catch saved/i })).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: /my log/i }));
+        // "View log" opens it; its Rules opens a chat about the logged fish, with the way back to the log
+        await user.click(screen.getByRole('button', { name: 'View log' }));
+        expect(window.location.hash).toBe('#/log');
         expect(screen.getByRole('heading', { name: '1 catch, 1 species' })).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'Rules' }));
         await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledTimes(2));
@@ -301,7 +307,12 @@ describe('the catch log', () => {
             message: 'What are the regulations for Red drum?', species: 'Red drum', ragKeys: ['red_drum'],
             location: expect.objectContaining({ jurisdiction: 'Florida' }),
         });
-        expect(screen.getByText('What are the regulations for Red drum?')).toBeInTheDocument();
+        const panel = screen.getByRole('complementary', { name: 'Your catch' });
+        expect(within(panel).getByText('From your log')).toBeInTheDocument();
+        expect(within(panel).getByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+        expect(within(panel).queryByRole('button', { name: 'Add to my log' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /how many can i keep per day/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Log' })).toBeInTheDocument();
     });
 
     it('keeps the log after a reload', () => {
@@ -309,16 +320,34 @@ describe('the catch log', () => {
         render(<App />);
         expect(screen.getByRole('button', { name: /my log/i })).toHaveTextContent('1 catch saved');
     });
-});
 
-describe('explore', () => {
-    it('finds the species around a tapped spot and asks about one in the chat', async () => {
+    it('logs a fish asked about from Explore, without a photo', async () => {
         const user = userEvent.setup();
         api.locate.mockResolvedValue(FLORIDA);
         api.getSpecies.mockResolvedValue({ jurisdiction: 'Florida', label: 'Florida', nearby: [], home: [
-            { species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus', kind: 'fish',
-              rag_keys: ['red_drum', 'drums'], regulated: true },
+            { species: 'red_drum', common_name: 'red drum', kind: 'fish', rag_keys: ['red_drum'], regulated: true },
         ] });
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /explore/i }));
+        await user.click(await screen.findByRole('button', { name: 'tap the map' }));
+        await user.click(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' }));
+        await user.click(await screen.findByRole('button', { name: 'Add to my log' }));
+        await screen.findByText(/In your log/);
+        expect(JSON.parse(localStorage.getItem('poisson-catch-log-v1'))[0])
+            .toMatchObject({ species: 'Red drum', jurisdiction: 'Florida', photo: null, ragKeys: ['red_drum'] });
+    });
+});
+
+describe('explore', () => {
+    const species = { jurisdiction: 'Florida', label: 'Florida', nearby: [], home: [
+        { species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus', kind: 'fish',
+          rag_keys: ['red_drum', 'drums'], regulated: true },
+    ] };
+
+    it('finds the species around a tapped spot and asks about one in the chat', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue(FLORIDA);
+        api.getSpecies.mockResolvedValue(species);
         render(<App />);
         await user.click(screen.getByRole('button', { name: /explore/i }));
         await user.click(await screen.findByRole('button', { name: 'tap the map' }));
@@ -329,6 +358,55 @@ describe('explore', () => {
             location: expect.objectContaining({ jurisdiction: 'Florida' }),
         });
         expect(screen.getByRole('button', { name: 'Start over' })).toBeInTheDocument();   // in the chat
+        expect(screen.getByText('Asking about')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+    });
+
+    it('goes back from the chat to the map, at the same place', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue(FLORIDA);
+        api.getSpecies.mockResolvedValue(species);
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /explore/i }));
+        await user.click(await screen.findByRole('button', { name: 'tap the map' }));
+        await user.click(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' }));
+        expect(window.location.hash).toBe('#/chat');
+
+        await user.click(screen.getByRole('button', { name: 'Map' }));
+        expect(await screen.findByRole('heading', { name: 'Florida' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' })).toBeInTheDocument();
+        expect(window.location.hash).toBe('#/explore');
+        expect(api.getSpecies).toHaveBeenCalledTimes(2);   // looked up again on the way back
+    });
+});
+
+describe('addresses and the Back button', () => {
+    it('gives each view its own address, and Back returns to the previous one', async () => {
+        const user = userEvent.setup();
+        localStorage.clear();
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(window.location.hash).toBe('#/log');
+        expect(screen.getByRole('heading', { name: 'Nothing logged yet' })).toBeInTheDocument();
+
+        act(() => {
+            window.history.back();
+        });
+        await waitFor(() => expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument());
+    });
+
+    it('opens the view in the address, e.g. after a refresh on the log', () => {
+        window.history.replaceState(null, '', '/#/log');
+        render(<App />);
+        expect(screen.getByRole('heading', { name: /nothing logged yet|catch/i })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Home' })).toBeInTheDocument();
+    });
+
+    it('shows the start screen for a chat that is gone after a refresh', () => {
+        window.history.replaceState(null, '', '/#/chat');
+        render(<App />);
+        expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
+        expect(window.location.hash).toBe('#/');
     });
 });
 

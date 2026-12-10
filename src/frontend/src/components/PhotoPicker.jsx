@@ -6,9 +6,11 @@ import { AddPhotoIcon, CameraIcon } from './Icons.jsx';
  *   dropzone  the start screen's panel, which a photo can also be dragged onto
  *   tile      the catch panel's empty photo spot: the whole spot is the button, and takes a drop
  *   iconOnly  just the add-photo icon, `label` as its name
+ *   capture   'environment' (default): phones may open the camera; null: the gallery too
  */
 export default function PhotoPicker({ onPick, dropzone = false, tile = false, label = 'Upload a fish photo',
-                                      className = 'btn btn-primary', disabled, iconOnly = false, testId = 'photo-input' }) {
+                                      className = 'btn btn-primary', disabled, iconOnly = false, testId = 'photo-input',
+                                      capture = 'environment' }) {
     const input = useRef(null);
     const [dragging, setDragging] = useState(false);
 
@@ -17,7 +19,7 @@ export default function PhotoPicker({ onPick, dropzone = false, tile = false, la
     };
     const open = () => input.current && input.current.click();
     const fileInput = (
-        <input ref={input} type="file" accept="image/*" capture="environment" hidden
+        <input ref={input} type="file" accept="image/*" capture={capture || undefined} hidden
             data-testid={testId}
             onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
     );

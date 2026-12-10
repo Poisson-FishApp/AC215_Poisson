@@ -32,6 +32,8 @@ const EMPTY_CATCH = {
     model: null,         // which classifier release answered
     feedback: null,      // 'sent' | 'failed' once the angler corrected the species
     corrected: false,    // the species is the angler's correction, not the classifier's
+    from: null,          // 'explore' | 'log': a fish asked about from there, without a new photo
+    logId: null,         // the log entry it came from
 };
 
 let nextItemId = 1;
@@ -579,7 +581,10 @@ export default function useConversation() {
 
     /**
      * From the explore map or the log: a new conversation with the place set and a question about a
-     * species asked right away. fish: {species (display name), ragKeys}.
+     * species asked right away. fish: {species (display name), ragKeys, and from the log its
+     * scientificName, confidence, corrected, photo (the log's thumbnail, a data URL) and logId}.
+     * The fish becomes the conversation's catch, so the panel, the suggested questions and "Add to
+     * my log" are about it.
      */
     function startChatAbout(question, place, fish = {}) {
         reset();
@@ -587,6 +592,15 @@ export default function useConversation() {
         const st = s.current;
         st.species = fish.species || null;
         st.ragKeys = fish.ragKeys || [];
+        if (st.species) {
+            const key = nextItemId++;
+            st.activeKey = key;
+            setCatches([{ ...EMPTY_CATCH, key, species: st.species, ragKeys: st.ragKeys,
+                          scientificName: fish.scientificName || null, confidence: fish.confidence ?? null,
+                          corrected: Boolean(fish.corrected), photoUrl: fish.photo || null,
+                          logId: fish.logId || null, from: fish.logId ? 'log' : 'explore' }]);
+            setActiveKey(key);
+        }
         if (place && place.jurisdiction) settlePlace(place, false);
         else push({ type: 'setLocation' });
         addUserMessage(question);

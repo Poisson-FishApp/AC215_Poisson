@@ -1,61 +1,61 @@
-// The catch log screen on its own, with a fake log: empty state, entries, notes, delete and undo,
-// asking about a catch, and the CSV download.
-import { render, screen } from '@testing-library/react';
+// The catch log screen on its own, with a fake log: empty state, entries, notes (saved as you type),
+// logging and editing a catch by hand, delete and undo, asking about a catch, and the CSV download.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import LogScreen from './LogScreen.jsx';
+import LogScreen, { placeFor } from './LogScreen.jsx';
+import * as api from '../api.js';
+import { localDate } from '../lib/format.js';
+
+vi.mock('../api.js', () => ({ getJurisdictions: vi.fn() }));
 
 const FLORIDA = { jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida', catch_date: '2026-11-08' };
 const ENTRY = { id: 'a', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', scientificName: 'Sciaenops ocellatus',
                 confidence: 0.92, corrected: false, ragKeys: ['red_drum'], date: '2026-11-08', jurisdiction: 'Florida',
                 placeLabel: 'Florida', place: FLORIDA, photo: 'data:image/jpeg;base64,xx', note: '' };
+const CHOICES = { states: ['Florida', 'Maine'], federal: ['Federal - Gulf'], outside: 'Outside US waters' };
 
 function fakeLog(entries = [ENTRY]) {
-    return { entries, error: '', update: vi.fn(), remove: vi.fn(), restore: vi.fn() };
+    return { entries, error: '', update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
+             add: vi.fn().mockResolvedValue({}), edit: vi.fn().mockResolvedValue({}) };
+}
+
+function show(log = fakeLog(), props = {}) {
+    const handlers = { onAsk: vi.fn(), onIdentify: vi.fn() };
+    const view = render(<LogScreen log={log} {...handlers} {...props} />);
+    return { log, ...handlers, ...view };
 }
 
 beforeEach(() => {
-    URL.createObjectURL = vi.fn(() => 'blob:csv');
+    vi.clearAllMocks();
+    api.getJurisdictions.mockResolvedValue(CHOICES);
+    URL.createObjectURL = vi.fn(() => 'blob:photo');
     URL.revokeObjectURL = vi.fn();
 });
 
 describe('LogScreen', () => {
-    it('points to identifying a fish when the log is empty', async () => {
+    it('offers to log a catch or identify one when the log is empty', async () => {
         const user = userEvent.setup();
-        const onIdentify = vi.fn();
-        render(<LogScreen log={fakeLog([])} onAsk={vi.fn()} onIdentify={onIdentify} />);
+        const { onIdentify } = show(fakeLog([]));
         expect(screen.getByRole('heading', { name: 'Nothing logged yet' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Download CSV' })).not.toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: 'Identify a catch' }));
+        await user.click(screen.getByRole('button', { name: 'Identify a fish' }));
         expect(onIdentify).toHaveBeenCalled();
+        expect(screen.getAllByRole('button', { name: 'Log a catch' })).toHaveLength(1);   // not twice on an empty log
     });
 
     it('lists each catch with its photo, place, date and match', () => {
-        render(<LogScreen log={fakeLog([ENTRY, { ...ENTRY, id: 'b', species: 'Pinfish', corrected: true, photo: null }])}
-            onAsk={vi.fn()} onIdentify={vi.fn()} />);
+        show(fakeLog([ENTRY, { ...ENTRY, id: 'b', species: 'Pinfish', corrected: true, photo: null,
+                               placeLabel: 'Federal - Gulf' }]));
         expect(screen.getByRole('heading', { name: '2 catches, 2 species' })).toBeInTheDocument();
         expect(screen.getByRole('img', { name: 'Your Red drum' })).toHaveAttribute('src', ENTRY.photo);
         expect(screen.getByText(/Florida · 92% match/)).toBeInTheDocument();
-        expect(screen.getByText(/named by you/)).toBeInTheDocument();
-    });
-
-    it('saves a note when the box loses focus, trimmed, and only if it changed', async () => {
-        const user = userEvent.setup();
-        const log = fakeLog();
-        render(<LogScreen log={log} onAsk={vi.fn()} onIdentify={vi.fn()} />);
-        const box = screen.getByRole('textbox', { name: 'Note for Red drum' });
-        await user.click(box);
-        await user.tab();
-        expect(log.update).not.toHaveBeenCalled();
-        await user.type(box, ' 24 inches, released ');
-        await user.tab();
-        expect(log.update).toHaveBeenCalledWith('a', { note: '24 inches, released' });
+        expect(screen.getByText(/Federal waters: Gulf · named by you/)).toBeInTheDocument();
     });
 
     it('deletes with an undo', async () => {
         const user = userEvent.setup();
-        const log = fakeLog();
-        render(<LogScreen log={log} onAsk={vi.fn()} onIdentify={vi.fn()} />);
+        const { log } = show();
         await user.click(screen.getByRole('button', { name: /delete red drum/i }));
         expect(log.remove).toHaveBeenCalledWith('a');
         expect(screen.getByRole('status')).toHaveTextContent('Deleted Red drum.');
@@ -64,19 +64,20 @@ describe('LogScreen', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
-    it('asks about the rules for a logged catch, where it was caught', async () => {
+    it('asks about the rules for a logged catch, where it was caught, as that catch', async () => {
         const user = userEvent.setup();
-        const onAsk = vi.fn();
-        render(<LogScreen log={fakeLog()} onAsk={onAsk} onIdentify={vi.fn()} />);
+        const { onAsk } = show();
         await user.click(screen.getByRole('button', { name: 'Rules' }));
-        expect(onAsk).toHaveBeenCalledWith('What are the regulations for Red drum?', FLORIDA,
-            { species: 'Red drum', ragKeys: ['red_drum'] });
+        expect(onAsk).toHaveBeenCalledWith('What are the regulations for Red drum?', FLORIDA, {
+            species: 'Red drum', ragKeys: ['red_drum'], scientificName: 'Sciaenops ocellatus', confidence: 0.92,
+            corrected: false, photo: ENTRY.photo, logId: 'a',
+        });
     });
 
     it('downloads the log as a CSV file', async () => {
         const user = userEvent.setup();
         const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-        render(<LogScreen log={fakeLog()} onAsk={vi.fn()} onIdentify={vi.fn()} />);
+        show();
         await user.click(screen.getByRole('button', { name: 'Download CSV' }));
         expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
         expect(click).toHaveBeenCalled();
@@ -84,7 +85,115 @@ describe('LogScreen', () => {
     });
 
     it('shows a storage problem', () => {
-        render(<LogScreen log={{ ...fakeLog(), error: 'Your browser couldn’t save the log.' }} onAsk={vi.fn()} onIdentify={vi.fn()} />);
+        show({ ...fakeLog(), error: 'Your browser couldn’t save the log.' });
         expect(screen.getByRole('alert')).toHaveTextContent('couldn’t save');
+    });
+});
+
+describe('notes', () => {
+    it('saves a note as you type, without leaving the box', async () => {
+        const user = userEvent.setup();
+        const { log } = show();
+        await user.click(screen.getByRole('button', { name: 'Add a note to Red drum' }));
+        const box = screen.getByRole('textbox', { name: 'Note for Red drum' });
+        expect(box).toHaveFocus();
+        await user.type(box, ' 24 inches, released ');
+        await waitFor(() => expect(log.update).toHaveBeenCalledWith('a', { note: '24 inches, released' }));
+        expect(box).toHaveFocus();
+        expect(screen.getByRole('status')).toHaveTextContent('Saved');
+    });
+
+    it('saves right away when the page is hidden, as when switching apps on a phone', async () => {
+        const user = userEvent.setup();
+        const { log } = show();
+        await user.click(screen.getByRole('button', { name: 'Add a note to Red drum' }));
+        await user.type(screen.getByRole('textbox', { name: 'Note for Red drum' }), 'kept');
+        act(() => { window.dispatchEvent(new Event('pagehide')); });
+        expect(log.update).toHaveBeenCalledWith('a', { note: 'kept' });
+        expect(log.update).toHaveBeenCalledTimes(1);   // not again once the delay is up
+    });
+
+    it('saves when the box closes, and then shows the note, which opens again for editing', async () => {
+        const user = userEvent.setup();
+        const { log } = show();
+        await user.click(screen.getByRole('button', { name: 'Add a note to Red drum' }));
+        await user.type(screen.getByRole('textbox', { name: 'Note for Red drum' }), 'on a gold spoon{Escape}');
+        expect(log.update).toHaveBeenCalledWith('a', { note: 'on a gold spoon' });
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /note for red drum: on a gold spoon/i }));
+        expect(screen.getByRole('textbox', { name: 'Note for Red drum' })).toHaveValue('on a gold spoon');
+    });
+
+    it('saves nothing when nothing changed', async () => {
+        const user = userEvent.setup();
+        const { log } = show(fakeLog([{ ...ENTRY, note: 'released' }]));
+        expect(screen.queryByRole('button', { name: 'Add a note to Red drum' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: /note for red drum: released/i }));
+        await user.tab();
+        expect(log.update).not.toHaveBeenCalled();
+    });
+});
+
+describe('logging a catch by hand', () => {
+    it('saves the species, date, place and note, with no photo needed', async () => {
+        const user = userEvent.setup();
+        const { log } = show(fakeLog([]));
+        await user.click(screen.getAllByRole('button', { name: 'Log a catch' })[0]);
+        const form = screen.getByRole('form', { name: 'Log a catch' });
+        expect(within(form).getByLabelText('Date')).toHaveValue(localDate());
+        expect(within(form).getByRole('button', { name: 'Save to log' })).toBeDisabled();
+
+        await user.type(within(form).getByLabelText('Species'), 'Sheepshead');
+        fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2026-12-01' } });
+        await user.selectOptions(await within(form).findByRole('combobox', { name: 'Where' }), 'Florida');
+        await user.type(within(form).getByLabelText('Note'), 'off the pier');
+        await user.click(within(form).getByRole('button', { name: 'Save to log' }));
+
+        expect(log.add).toHaveBeenCalledWith({
+            species: 'Sheepshead', date: '2026-12-01', note: 'off the pier', photo: null,
+            place: { jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida', catch_date: '2026-12-01' },
+        });
+        await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
+    });
+
+    it('takes a photo from the gallery as well as the camera, and can be cancelled', async () => {
+        const user = userEvent.setup();
+        const { log } = show();
+        await user.click(screen.getByRole('button', { name: 'Log a catch' }));
+        const input = screen.getByTestId('log-photo-input');
+        expect(input).not.toHaveAttribute('capture');
+        await user.upload(input, new File(['fish'], 'drum.jpg', { type: 'image/jpeg' }));
+        expect(screen.getByRole('img', { name: 'Your catch' })).toHaveAttribute('src', 'blob:photo');
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('form')).not.toBeInTheDocument();
+        expect(log.add).not.toHaveBeenCalled();
+    });
+});
+
+describe('editing a catch', () => {
+    it('opens the catch in the form, filled in, and saves the changes', async () => {
+        const user = userEvent.setup();
+        const { log } = show();
+        await user.click(screen.getByRole('button', { name: /edit red drum/i }));
+        const form = screen.getByRole('form', { name: 'Edit Red drum' });
+        const species = within(form).getByLabelText('Species');
+        expect(species).toHaveValue('Red drum');
+        expect(within(form).getByRole('img', { name: 'Your catch' })).toHaveAttribute('src', ENTRY.photo);
+        await user.clear(species);
+        await user.type(species, 'Black drum');
+        await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+        expect(log.edit).toHaveBeenCalledWith('a', expect.objectContaining({
+            species: 'Black drum', date: '2026-11-08', photo: ENTRY.photo,
+            place: expect.objectContaining({ jurisdiction: 'Florida' }),
+        }));
+    });
+});
+
+describe('placeFor', () => {
+    it('makes a place from a state, federal waters, or outside US waters', () => {
+        expect(placeFor('', CHOICES)).toBeNull();
+        expect(placeFor('Maine', CHOICES)).toMatchObject({ jurisdiction: 'Maine', kind: 'state', nearest_state: 'Maine' });
+        expect(placeFor('Federal - Gulf', CHOICES)).toMatchObject({ kind: 'federal', label: 'Federal waters: Gulf' });
+        expect(placeFor('Outside US waters', CHOICES)).toMatchObject({ jurisdiction: 'none', kind: 'none' });
     });
 });

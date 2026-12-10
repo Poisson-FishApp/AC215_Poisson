@@ -1,7 +1,8 @@
-// The catch log as state: add, change a note, remove, and how it's saved (lib/catchLog.js).
+// The catch log as state: add, edit, change a note, remove, and how it's saved (lib/catchLog.js).
 
 import { useCallback, useRef, useState } from 'react';
 import { MAX_ENTRIES, loadLog, makeThumbnail, newId, saveLog } from '../lib/catchLog.js';
+import { localDate } from '../lib/format.js';
 
 export default function useCatchLog() {
     const [entries, setEntries] = useState(loadLog);
@@ -25,7 +26,8 @@ export default function useCatchLog() {
 
     /**
      * Log a catch. `fish`: {species, scientificName, confidence, corrected, ragKeys, place (a
-     * LocationContext), photo (a File or Blob), catchKey}. Resolves to the new entry.
+     * LocationContext), photo (a File, a Blob or a data URL), catchKey}, and for a catch entered by
+     * hand its `date` and `note`. Resolves to the new entry.
      */
     const add = useCallback(async (fish) => {
         if (fish.catchKey != null) setLoggedKeys((keys) => new Set(keys).add(fish.catchKey));
@@ -39,7 +41,7 @@ export default function useCatchLog() {
             confidence: fish.confidence ?? null,
             corrected: Boolean(fish.corrected),
             ragKeys: fish.ragKeys || [],
-            date: (place && place.catch_date) || new Date().toISOString().slice(0, 10),
+            date: fish.date || (place && place.catch_date) || localDate(),
             jurisdiction: place && place.kind !== 'none' ? place.jurisdiction : null,
             placeLabel: place ? place.label || place.jurisdiction : null,
             place: place && {
@@ -47,10 +49,36 @@ export default function useCatchLog() {
                 label: place.label || null, catch_date: place.catch_date || null,
             },
             photo,
-            note: '',
+            note: (fish.note || '').trim(),
         };
         commit([entry, ...latest.current].slice(0, MAX_ENTRIES));
         return entry;
+    }, [commit]);
+
+    /**
+     * Change an entry from the edit form: species, date, place, note and photo (a new File, the
+     * entry's own data URL, or null to remove it). A renamed species drops the classifier's match
+     * and regulation keys, which belonged to the old name.
+     */
+    const edit = useCallback(async (id, fish) => {
+        const old = latest.current.find((e) => e.id === id);
+        if (!old) return null;
+        const photo = fish.photo === old.photo ? old.photo : await makeThumbnail(fish.photo);
+        const renamed = fish.species.trim().toLowerCase() !== (old.species || '').toLowerCase();
+        const place = fish.place || null;
+        const changes = {
+            species: fish.species.trim(),
+            date: fish.date || old.date,
+            note: (fish.note || '').trim(),
+            photo,
+            jurisdiction: place && place.kind !== 'none' ? place.jurisdiction : null,
+            placeLabel: place ? place.label || place.jurisdiction : null,
+            place: place && { jurisdiction: place.jurisdiction, kind: place.kind, nearest_state: place.nearest_state || null,
+                              label: place.label || null, catch_date: fish.date || old.date },
+            ...(renamed ? { scientificName: null, confidence: null, corrected: true, ragKeys: [] } : {}),
+        };
+        commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)));
+        return { ...old, ...changes };
     }, [commit]);
 
     const update = useCallback((id, changes) => {
@@ -70,5 +98,5 @@ export default function useCatchLog() {
 
     const isLogged = useCallback((catchKey) => loggedKeys.has(catchKey), [loggedKeys]);
 
-    return { entries, error, add, update, remove, restore, isLogged };
+    return { entries, error, add, edit, update, remove, restore, isLogged };
 }

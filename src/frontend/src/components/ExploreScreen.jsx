@@ -2,7 +2,7 @@
 // GPS, or choose a state or federal waters from a list; the place's species come from the classifier's
 // own list (home there, then nearby), those with regulations first. Each one can be asked about.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../api.js';
 import { jurisdictionLabel, speciesName } from '../lib/format.js';
 import MapView from './MapView.jsx';
@@ -35,13 +35,20 @@ function SpeciesRow({ entry, onAsk }) {
     );
 }
 
-/** @param {{onAsk: (question: string, place: object, fish: {species: string, ragKeys: string[]}) => void}} props */
-export default function ExploreScreen({ onAsk }) {
+/**
+ * @param {{onAsk: (question: string, place: object, fish: {species: string, ragKeys: string[]}) => void,
+ *          memory?: {place: object|null, pin: object|null}, onRemember?: (memory: object) => void}} props
+ * memory: the place picked last time, shown again on return (Back from a chat about one of its
+ * species); onRemember is told each new place.
+ */
+export default function ExploreScreen({ onAsk, memory = null, onRemember = () => {} }) {
     const [choices, setChoices] = useState(null);
-    const [place, setPlace] = useState(null);       // a LocationContext
-    const [pin, setPin] = useState(null);           // {latitude, longitude} on the map
+    // Back on Explore (from a chat, or after a refresh): the place from last time, its species looked up again
+    const restoring = Boolean(memory && memory.place && memory.place.kind !== 'none');
+    const [place, setPlace] = useState(() => (memory && memory.place) || null);   // a LocationContext
+    const [pin, setPin] = useState(() => (memory && memory.pin) || null);   // {latitude, longitude} on the map
     const [found, setFound] = useState(null);       // the species around the place
-    const [busy, setBusy] = useState('');           // what's being looked up, for the status line
+    const [busy, setBusy] = useState(restoring ? 'Finding the species around here' : '');   // for the status line
     const [error, setError] = useState('');
     const [query, setQuery] = useState('');
     const [onlyRegulated, setOnlyRegulated] = useState(true);
@@ -54,8 +61,12 @@ export default function ExploreScreen({ onAsk }) {
         api.getJurisdictions().then(setChoices).catch(() => setChoices(null));
     }, []);
 
-    const loadSpecies = useCallback(async (context) => {
+    const remember = useRef(onRemember);
+    useEffect(() => { remember.current = onRemember; }, [onRemember]);
+
+    const loadSpecies = useCallback(async (context, at = null) => {
         setPlace(context);
+        remember.current({ place: context, pin: at });
         setFound(null);
         setShown(PAGE);
         if (!context || context.kind === 'none') return;
@@ -78,13 +89,27 @@ export default function ExploreScreen({ onAsk }) {
         try {
             const context = await api.locate({ latitude, longitude, accuracy_m });
             setBusy('');
-            await loadSpecies(context);
+            await loadSpecies(context, { latitude, longitude });
         } catch (e) {
             console.error(e);
             setBusy('');
             setError('Sorry, I couldn’t work out where that is. Try choosing from the list.');
         }
     }, [loadSpecies]);
+
+    useEffect(() => {
+        if (!restoring) return undefined;
+        let live = true;
+        api.getSpecies(memory.place.jurisdiction)
+            .then((species) => { if (live) setFound(species); })
+            .catch((e) => {
+                console.error(e);
+                if (live) setError('Sorry, the species list isn’t available right now.');
+            })
+            .finally(() => { if (live) setBusy(''); });
+        return () => { live = false; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+    }, []);
 
     const useMyLocation = async () => {
         setError('');
