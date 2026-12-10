@@ -17,6 +17,25 @@ def test_renumber_citations():
     assert chat.renumber_citations(text, {3: 1, 1: 2}) == "A [1]. B [2][1]. C [1][2]. D ."
 
 
+def test_tidy_citations_drops_repeats_and_caps_each_run():
+    text = "A [1][1]. B [2][1][3][2]. C [3] [3]. D [4] and E [5]."
+    assert chat.tidy_citations(text, limit=2) == "A [1]. B [2][1]. C [3]. D [4] and E [5]."
+
+
+def test_merge_sources_makes_one_source_per_document():
+    cited = [
+        {"id": "a", "state": "Florida", "title": "Regs", "section": "Bag limits", "link": "https://fl/regs"},
+        {"id": "b", "state": "Federal", "title": "50 CFR 622", "section": "Size", "link": "https://ecfr/622"},
+        {"id": "c", "state": "Florida", "title": "Regs", "section": "Seasons", "link": "https://fl/regs"},
+        {"id": "d", "state": "Florida", "title": "Regs", "section": "Bag limits", "link": "https://fl/regs"},
+        {"id": "e", "state": "Georgia", "title": "Regs", "section": "", "link": ""},
+    ]
+    sources, mapping = chat.merge_sources(cited)
+    assert [s["id"] for s in sources] == ["a", "b", "e"]
+    assert sources[0]["section"] == "Bag limits; Seasons" and sources[2]["section"] == ""
+    assert mapping == {1: 1, 2: 2, 3: 1, 4: 1, 5: 3}
+
+
 def test_describe_location():
     assert chat.describe_location({"jurisdiction": "Texas", "kind": "state"}) == ("Texas (state waters)", ["Texas"])
     place, states = chat.describe_location(
@@ -64,10 +83,31 @@ def test_answer_after_photo_uses_location_and_species(fake_llm):
     result = chat.answer(None, species="dolphin", rag_keys=["dolphin"], location=location, collection=db)
     prompt = fake_llm.prompts[-1]
     assert "Can I keep it?" in prompt and "Fish identified in the angler's photo: dolphin" in prompt
+    assert "**Keep it?**" in prompt and "Knowledgebase entries:" in prompt  # the short first-answer format
     assert "landing in Florida" in prompt and "Catch date: 2026-11-08" in prompt
     # The first search prefers chunks tagged with the species, within Florida and federal documents
     assert db.queries[0] == {"$and": [{"state": {"$in": ["Florida", "Federal"]}}, {"sp_dolphin": True}]}
     assert result["states"] == ["Florida"]
+
+
+def test_a_typed_question_gets_no_first_answer_format(fake_llm):
+    chat.answer("Bag limit for dolphin?", species="dolphin", collection=FakeCollection())
+    assert "**Keep it?**" not in fake_llm.prompts[-1] and "excerpt" not in fake_llm.prompts[-1].lower()
+
+
+def test_answer_merges_chunks_of_one_document_and_caps_citations(fake_llm):
+    same_doc = {
+        **CHUNKS[0],
+        "id": "fl-2",
+        "section": "Dolphin season",
+        "text": "Florida – Saltwater Regulations\n\nOpen.",
+    }
+    fake_llm.reply = "Keep 5 [1][3][2]. Season open [3]."
+    result = chat.answer("Dolphin rules in Florida?", collection=FakeCollection([CHUNKS[0], CHUNKS[1], same_doc]))
+    # Chunks 1 and 3 are one Florida document: one source, cited once; the run is capped at two
+    assert result["answer"] == "Keep 5 [1][2]. Season open [1]."
+    assert [s["state"] for s in result["sources"]] == ["Florida", "Federal"]
+    assert result["sources"][0]["section"] == "Dolphin; Dolphin season"
 
 
 def test_question_state_wins_over_location(fake_llm):
@@ -77,6 +117,15 @@ def test_question_state_wins_over_location(fake_llm):
         collection=FakeCollection(),
     )
     assert result["states"] == ["Georgia"]
+    # The prompt says outright that the answer is about Georgia, not the catch's Florida
+    assert "The question asks about Georgia" in fake_llm.prompts[-1]
+
+
+def test_no_other_state_note_when_the_question_names_the_catch_state(fake_llm):
+    chat.answer(
+        "Bag limit in Florida?", location={"jurisdiction": "Florida", "kind": "state"}, collection=FakeCollection()
+    )
+    assert "The question asks about" not in fake_llm.prompts[-1]
 
 
 def test_answer_notes_a_state_with_no_documents(fake_llm):

@@ -1,13 +1,17 @@
 import PhotoPicker from './PhotoPicker.jsx';
-import { BookIcon, ChatIcon, FishIcon, MapIcon, PinIcon, ScrollIcon } from './Icons.jsx';
+import { ChatIcon, PinIcon, ScrollIcon } from './Icons.jsx';
+import { LogoMark } from './Logo.jsx';
+
+// Identify is Poisson's own fish, from the logo
+const IdentifyIcon = () => <LogoMark className="step-mark" />;
 
 const STEPS = [
-    { icon: FishIcon, title: 'Identify', text: 'A photo of your catch is all it takes to name the species.' },
+    { icon: IdentifyIcon, title: 'Identify', text: 'A photo of your catch is all it takes to name the species.' },
     { icon: PinIcon, title: 'Locate', text: 'Improve accuracy by including where it was caught, from the photo, your phone, or a list of states and federal waters.' },
     { icon: ScrollIcon, title: 'Know the rules', text: 'Ask away! Poisson keeps you informed about size, bag, and other limits, cited from the official regulations.' },
 ];
 
-export default function StartScreen({ onPhoto, onChat, onExplore, onLog, logCount = 0 }) {
+export default function StartScreen({ onPhoto, onChat }) {
     return (
         <main className="start">
             <section className="start-hero">
@@ -66,24 +70,6 @@ export default function StartScreen({ onPhoto, onChat, onExplore, onLog, logCoun
                     rules before you keep a fish.
                 </p>
             </section>
-
-            {(onExplore || onLog) && (
-                <nav className="start-more" aria-label="More">
-                    {onExplore && (
-                        <button type="button" className="start-more-btn" onClick={onExplore}>
-                            <MapIcon />
-                            <span><strong>Explore</strong><span>What’s around where you fish</span></span>
-                        </button>
-                    )}
-                    {onLog && (
-                        <button type="button" className="start-more-btn" onClick={onLog}>
-                            <BookIcon />
-                            <span><strong>My log</strong><span>{logCount === 0 ? 'Catches you save'
-                                : `${logCount} ${logCount === 1 ? 'catch' : 'catches'} saved`}</span></span>
-                        </button>
-                    )}
-                </nav>
-            )}
             </div>
         </main>
     );

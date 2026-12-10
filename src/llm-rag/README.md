@@ -289,9 +289,11 @@ This will:
   Link: https://www.ecfr.gov/current/title-50/section-622.37
   All size limits in this section are minimum size limits ...
   ```
-- Ask the LLM (via `SYSTEM_INSTRUCTION` in `rag_config.py`) to cite every statement with excerpt numbers like `[3]`, keep states apart, say whether a rule is state or federal, and ignore excerpts that don't apply
+- Ask the LLM (via `SYSTEM_INSTRUCTION` in `rag_config.py`) to answer as Poisson, a friendly fishing buddy: brief unless asked for more, plain words, the occasional pun (never in a rule), calling its sources "the knowledgebase"; to cite each fact once with the one or two entries that state it, like `[3]`; to keep states apart, say whether a rule is state or federal, keep a rule's conditions with it, never assume a species belongs to a group an entry doesn't name it in, and ignore entries that don't apply
+- When the question names a state other than where the fish was caught ("what about Georgia?"), the prompt says outright that the answer is about that state
+- The first answer after a photo (no question typed) gets a fixed, glanceable shape, `FIRST_ANSWER_FORMAT`: the fish's name and one friendly line, then **Keep it?**, **Size**, **Bag limit** and **Season**, each with its citation, about 60 words. A line the knowledgebase doesn't cover is left out (only in this first answer; questions get an explicit "not in my knowledgebase"), and **Keep it?** only says Yes or No when an entry states that directly for this species and place, not from a conditional rule such as a license requirement. With none of the four lines covered, it says so in one sentence
 - If the question names a state with no documents (e.g. Oregon), tell the LLM so; it then says so instead of borrowing another state's rules
-- Print the answer, followed by a **Sources** list with the title, section and link of each excerpt it cited, renumbered [1], [2], ... in the order the answer cites them
+- Print the answer, followed by a **Sources** list: one per document it cited (chunks of the same document merged, their sections listed together), renumbered [1], [2], ... in the order the answer cites them; repeats side by side are dropped and runs of citations cut to `MAX_CITATIONS_PER_FACT` (2)
 
 The retrieval and answer code is in `chat.py` (`retrieve()`, `answer()`), shared with the chat server below, so the command line and the app answer the same way.
 
@@ -307,7 +309,7 @@ Example runs are in `logs/`: `pipeline_run.log` (a full `--pipeline` run) and `r
 | `POST /chat` | JSON `{"question", "species", "rag_keys", "location", "history"}` | `{"answer", "sources": [{"state", "title", "section", "link"}]}`; `400` with neither a question nor a species, `422` for a request bigger than a real chat (the `MAX_*` limits in `rag_config.py`, the same as api-service's), `503` if ChromaDB is unreachable, `502` if Gemini fails |
 
 What it does with each field:
-- **`question`**: the angler's question; `null` for the first answer after a photo, which asks whether the identified fish can be kept and its size limits, bag limits and seasons
+- **`question`**: the angler's question; `null` for the first answer after a photo, which asks whether the identified fish can be kept and its size limits, bag limits and seasons, answered in the short `FIRST_ANSWER_FORMAT`
 - **`rag_keys`** (the classifier's keys from `/predict`, e.g. `["dolphin"]`): up to `SPECIES_FRACTION` of the chunks are ones tagged with that species, and the LLM is told which fish the photo shows. Without keys, a `species` name is matched like a name in a question
 - **`location`** (location-service's `jurisdiction`, `kind`, `nearest_state`, `catch_date`): a state searches that state's and the federal documents; federal waters search the federal documents and the state the angler lands in; outside US waters returns a fixed answer without calling Gemini. A state named in the question wins over the location ("what about Georgia?"). The catch date goes into the prompt, for seasons
 - **`history`**: the last `HISTORY_TURNS` messages go into the prompt, so follow-ups ("and the size limit?") make sense
@@ -482,7 +484,7 @@ docker compose run --rm --no-deps --entrypoint bash -e REFRESH_REPO_URL=/poisson
 
 `tests/unit/` covers:
 - the discovery agent, its tools and seed file, the review and apply steps, and change detection in the regional download;
-- the chat (`test_chat.py`): state and species filtering, location handling, citation renumbering;
+- the chat (`test_chat.py`): state and species filtering, location handling, citation renumbering, merging a document's chunks into one source and capping citation runs, the first answer's format;
 - species tags (`test_species_tags.py`): chunk fingerprints, and skipping mentions whose chunks changed;
 - the refresh job (`test_refresh.py`): the gate, the bucket sync, the report, the GitHub calls, and whole runs with stand-ins for the pipeline, bucket, DVC, Git and GitHub (a published run with its PR, a failed gate, a dry run, a crash).
 

@@ -38,7 +38,7 @@ const names = () => within(screen.getByRole('list')).getAllByRole('listitem').ma
 describe('ExploreScreen', () => {
     it('explains what to do before a place is chosen', async () => {
         render(<ExploreScreen onAsk={vi.fn()} />);
-        expect(screen.getByRole('heading', { name: /what’s biting/i })).toBeInTheDocument();
+        expect(screen.getByText(/tap the map where you’re fishing/i)).toBeInTheDocument();
         await screen.findByRole('option', { name: 'Georgia' });   // the list of places has loaded
     });
 

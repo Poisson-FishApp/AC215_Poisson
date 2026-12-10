@@ -210,17 +210,17 @@ function placeholderAnswer(message, species) {
     if (message === null) {
         // First answer after a photo: species + regulations
         return {
-            answer: `**${species}** (placeholder answer)\n\n` +
-                `Once Poisson is connected, the regulations for ${species.toLowerCase()} appear here [1]:\n` +
-                `* **Minimum size:** from the state's rules [1]\n` +
-                `* **Daily bag limit:** from the state's rules [1][2]\n` +
+            answer: `**${species}** Nice catch! (placeholder answer)\n\n` +
+                `* **Keep it?** from the state's rules [1]\n` +
+                `* **Size:** from the state's rules [1]\n` +
+                `* **Bag limit:** from the state's rules [1][2]\n` +
                 `* **Season:** open or closed today [2]`,
             sources: [placeholderSource(), { ...placeholderSource(), title: 'Second placeholder document', section: 'Seasons' }],
         };
     }
     return {
         answer: `(Placeholder answer${about}) You asked: "${message}". Once Poisson is connected, ` +
-            'the answer will come from the fishing regulation documents, with sources [1].',
+            'the answer will come from the regulation knowledgebase, with sources [1].',
         sources: [placeholderSource()],
     };
 }

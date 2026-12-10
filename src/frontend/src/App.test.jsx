@@ -70,9 +70,18 @@ describe('asking a question without a photo', () => {
             message: 'What is the size limit for bass?',
             location: expect.objectContaining({ jurisdiction: 'Florida' }),
         }));
+        // The sources are folded to one line until opened
+        const toggle = screen.getByRole('button', { name: /1 source.*florida/i });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByRole('link', { name: /freshwater regulations/i })).not.toBeInTheDocument();
+        await user.click(toggle);
         const link = screen.getByRole('link', { name: /freshwater regulations/i });
         expect(link).toHaveAttribute('href', 'https://example.gov/fl');
-        expect(screen.getByRole('button', { name: /source 1/i })).toBeInTheDocument();
+        await user.click(toggle);
+        expect(screen.queryByRole('link')).not.toBeInTheDocument();
+        // A citation opens them, with its source highlighted
+        await user.click(screen.getByRole('button', { name: /source 1/i }));
+        expect(screen.getByRole('link', { name: /freshwater regulations/i }).closest('li')).toHaveClass('highlight');
     });
 
     it('offers to try again when the answer fails', async () => {
@@ -292,7 +301,7 @@ describe('the catch log', () => {
         await identifyRedDrum(user);
 
         await user.click(screen.getByRole('button', { name: 'Add to my log' }));
-        expect(await screen.findByText(/In your log/)).toBeInTheDocument();
+        expect(await screen.findByText('In your log.')).toBeInTheDocument();
         const saved = JSON.parse(localStorage.getItem('poisson-catch-log-v1'));
         expect(saved).toHaveLength(1);
         expect(saved[0]).toMatchObject({ species: 'Red drum', jurisdiction: 'Florida', date: '2026-11-08', confidence: 0.92 });
@@ -311,14 +320,32 @@ describe('the catch log', () => {
         expect(within(panel).getByText('From your log')).toBeInTheDocument();
         expect(within(panel).getByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
         expect(within(panel).queryByRole('button', { name: 'Add to my log' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /how many can i keep per day/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Log' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /tell me more about the red drum rules/i })).toBeInTheDocument();
+        // Back to the log: the browser's Back, or the My log tab
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(window.location.hash).toBe('#/log');
     });
 
-    it('keeps the log after a reload', () => {
+    it("opens a chat ready for a photo from an empty log's Identify a fish, then identifies it", async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue({ species: 'red_drum', common_name: 'red drum', confidence: 0.92,
+                                            confirmed: true, rag_keys: ['red_drum'] });
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        await user.click(screen.getByRole('button', { name: 'Identify a fish' }));
+        expect(window.location.hash).toBe('#/chat');
+        expect(screen.getByText(/send me a photo of your fish/i)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /set location/i })).not.toBeInTheDocument();   // the photo asks
+        await user.upload(screen.getByTestId('panel-photo-input'), photo());
+        expect(await screen.findByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+    });
+
+    it('keeps the log after a reload, and counts it on the My log tab', () => {
         localStorage.setItem('poisson-catch-log-v1', JSON.stringify([{ id: 'x', species: 'Scup', date: '2026-10-01' }]));
         render(<App />);
-        expect(screen.getByRole('button', { name: /my log/i })).toHaveTextContent('1 catch saved');
+        expect(screen.getByRole('button', { name: 'My log, 1 catch' })).toHaveTextContent('1');
     });
 
     it('logs a fish asked about from Explore, without a photo', async () => {
@@ -332,7 +359,7 @@ describe('the catch log', () => {
         await user.click(await screen.findByRole('button', { name: 'tap the map' }));
         await user.click(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' }));
         await user.click(await screen.findByRole('button', { name: 'Add to my log' }));
-        await screen.findByText(/In your log/);
+        await screen.findByText('In your log.');
         expect(JSON.parse(localStorage.getItem('poisson-catch-log-v1'))[0])
             .toMatchObject({ species: 'Red drum', jurisdiction: 'Florida', photo: null, ragKeys: ['red_drum'] });
     });
@@ -372,7 +399,7 @@ describe('explore', () => {
         await user.click(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' }));
         expect(window.location.hash).toBe('#/chat');
 
-        await user.click(screen.getByRole('button', { name: 'Map' }));
+        await user.click(screen.getByRole('button', { name: 'Explore' }));
         expect(await screen.findByRole('heading', { name: 'Florida' })).toBeInTheDocument();
         expect(await screen.findByRole('button', { name: 'Ask about the rules for Red drum' })).toBeInTheDocument();
         expect(window.location.hash).toBe('#/explore');
@@ -399,7 +426,7 @@ describe('addresses and the Back button', () => {
         window.history.replaceState(null, '', '/#/log');
         render(<App />);
         expect(screen.getByRole('heading', { name: /nothing logged yet|catch/i })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Home' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'My log' })).toHaveAttribute('aria-current', 'page');
     });
 
     it('shows the start screen for a chat that is gone after a refresh', () => {
@@ -410,25 +437,38 @@ describe('addresses and the Back button', () => {
     });
 });
 
-describe('the start screen as the hub', () => {
-    it('offers Explore and My log under the card, and Home brings you back', async () => {
+describe('the tabs', () => {
+    it('switch between Identify, Explore and My log, marking the one shown', async () => {
         const user = userEvent.setup();
         localStorage.clear();
-        api.getJurisdictions.mockResolvedValue({ states: ['Florida'], federal: [], outside: 'Outside US waters' });
         render(<App />);
-        const more = screen.getByRole('navigation', { name: 'More' });
-        expect(within(more).getByRole('button', { name: /explore/i })).toBeInTheDocument();
-        expect(within(more).getByRole('button', { name: /my log.*catches you save/i })).toBeInTheDocument();
+        const tabs = screen.getByRole('navigation', { name: 'Sections' });
+        const tab = (name) => within(tabs).getByRole('button', { name });
+        expect(tab('Identify')).toHaveAttribute('aria-current', 'page');
 
-        await user.click(within(more).getByRole('button', { name: /explore/i }));
-        expect(await screen.findByRole('heading', { name: /what’s biting/i })).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: 'Home' }));
-        expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Home' })).not.toBeInTheDocument();
+        await user.click(tab('Explore'));
+        expect(await screen.findByText(/tap the map where you’re fishing/i)).toBeInTheDocument();
+        expect(tab('Explore')).toHaveAttribute('aria-current', 'page');
+        expect(tab('Identify')).not.toHaveAttribute('aria-current');
 
-        await user.click(screen.getByRole('button', { name: /my log/i }));
+        await user.click(tab('My log'));
         expect(screen.getByRole('heading', { name: 'Nothing logged yet' })).toBeInTheDocument();
-        await user.click(screen.getByRole('button', { name: 'Home' }));
-        expect(screen.getByRole('navigation', { name: 'More' })).toBeInTheDocument();
+
+        await user.click(tab('Identify'));
+        expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
+    });
+
+    it('bring Identify back to the chat in progress, not a new start', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /ask a regulations question/i }));
+        expect(screen.getByText(/ask me anything/i)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Explore' }));
+        await user.click(screen.getByRole('button', { name: 'Identify' }));
+        expect(window.location.hash).toBe('#/chat');
+        expect(screen.getByText(/ask me anything/i)).toBeInTheDocument();
+        // Start over is the way to a new start
+        await user.click(screen.getByRole('button', { name: 'Start over' }));
+        expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
     });
 });

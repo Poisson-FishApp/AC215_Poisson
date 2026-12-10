@@ -6,8 +6,15 @@ describe('parseInline', () => {
         expect(parseInline('**Minimum size:** 14 inches [1][3]')).toEqual([
             { type: 'bold', text: 'Minimum size:' },
             { type: 'text', text: ' 14 inches ' },
+            { type: 'cite', numbers: [1, 3] },   // side by side: one group
+        ]);
+    });
+    it('keeps citations apart when text comes between them', () => {
+        expect(parseInline('5 a day [1] [2], 14 inches [1]')).toEqual([
+            { type: 'text', text: '5 a day ' },
+            { type: 'cite', numbers: [1, 2] },
+            { type: 'text', text: ', 14 inches ' },
             { type: 'cite', numbers: [1] },
-            { type: 'cite', numbers: [3] },
         ]);
     });
     it('reads grouped citations', () => {

@@ -187,7 +187,7 @@ describe('a fish asked about from Explore or the log', () => {
         const onViewLog = vi.fn();
         panel({ species: 'Red drum', from: 'log', photoUrl: 'data:image/jpeg;base64,xx' }, { logged: true, onViewLog });
         expect(screen.getByText('From your log')).toBeInTheDocument();
-        expect(screen.getByText(/In your log/)).toBeInTheDocument();
+        expect(screen.getByText('In your log.')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Add to my log' })).not.toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'View log' }));
         expect(onViewLog).toHaveBeenCalled();

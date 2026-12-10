@@ -185,7 +185,6 @@ export default function ExploreScreen({ onAsk, memory = null, onRemember = () =>
                 {!place && !busy && !error && (
                     <div className="explore-empty">
                         <span className="eyebrow">Explore</span>
-                        <h2>What’s biting around here?</h2>
                         <p>Tap the map where you’re fishing, use your location, or choose a state or federal
                             waters. You’ll see the species recorded there and can ask about their rules.</p>
                     </div>

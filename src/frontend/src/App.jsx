@@ -5,6 +5,7 @@ import StartScreen from './components/StartScreen.jsx';
 import CatchPanel from './components/CatchPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import LogScreen from './components/LogScreen.jsx';
+import Tabs from './components/Tabs.jsx';
 import { BackIcon } from './components/Icons.jsx';
 import useCatchLog from './hooks/useCatchLog.js';
 import useConversation from './hooks/useConversation.js';
@@ -15,9 +16,9 @@ import useRoute from './hooks/useRoute.js';
 const ExploreScreen = lazy(() => import('./components/ExploreScreen.jsx'));
 
 // The views, each with its own address (hooks/useRoute.js): the start screen (#/), the photo and chat
-// flow (#/chat), Explore (#/explore) and the catch log (#/log). The start screen is the hub: Explore
-// and My log are reached from under its card. Back goes to the previous view, e.g. from a chat about
-// a species back to the map it was picked on.
+// flow (#/chat), Explore (#/explore) and the catch log (#/log). The tabs (components/Tabs.jsx) switch
+// between the three sections: Identify (the start screen, or the chat in progress), Explore and My log.
+// Back goes to the previous view, e.g. from a chat about a species back to the map it was picked on.
 
 const EXPLORE_KEY = 'poisson-explore-v1';   // the place last picked on the map, for this tab
 
@@ -29,13 +30,10 @@ function loadExploreMemory() {
     }
 }
 
-const ORIGIN_LABEL = { explore: 'Map', log: 'Log' };
-
 export default function App() {
     const convo = useConversation();
     const log = useCatchLog();
     const [route, go] = useRoute();
-    const [origin, setOrigin] = useState(null);   // where the chat was opened from: 'explore' | 'log' | null
     const [exploreMemory, setExploreMemory] = useState(loadExploreMemory);
     useMotion();
 
@@ -61,25 +59,33 @@ export default function App() {
         go('start');
     };
 
-    const openChat = (from) => {
-        setOrigin(from);
-        go('chat');
-    };
-
     const startWithPhoto = (file) => {
         convo.startWithPhoto(file);
-        openChat(null);
+        go('chat');
     };
 
     const startChat = () => {
         convo.startChat();
-        openChat(null);
+        go('chat');
+    };
+
+    // The log's "Identify a fish": straight to a chat that's ready for a photo
+    const identifyFromLog = () => {
+        convo.startChat({ photoFirst: true });
+        go('chat');
     };
 
     // Explore and the log ask about a species in the chat, at the place they show
-    const askAbout = (from) => (question, place, fish) => {
+    const askAbout = (question, place, fish) => {
         convo.startChatAbout(question, place, fish);
-        openChat(from);
+        go('chat');
+    };
+
+    // Identify goes back to the chat in progress, if there is one
+    const tab = route === 'explore' || route === 'log' ? route : 'identify';
+    const selectTab = (id) => {
+        if (id === 'identify') go(convo.screen === 'chat' ? 'chat' : 'start');
+        else go(id);
     };
 
     const info = convo.catchInfo;
@@ -102,22 +108,11 @@ export default function App() {
             <div className={`app ${tall ? 'app-chat' : 'app-start'}`}>
                 <header className="topbar">
                     <Logo onClick={tall ? goHome : undefined} />
+                    <Tabs active={tab} onSelect={selectTab} logCount={log.entries.length} />
                     <div className="topbar-actions">
-                        {inChat && origin && (
-                            // Back where the chat was opened from (the history entry before it)
-                            <button type="button" className="btn btn-secondary btn-small topbar-back topbar-origin"
-                                onClick={() => window.history.back()}>
-                                <BackIcon /> <span>{ORIGIN_LABEL[origin]}</span>
-                            </button>
-                        )}
                         {inChat && (
                             <button type="button" className="btn btn-secondary btn-small topbar-back" onClick={goHome}>
                                 <BackIcon /> <span>Start over</span>
-                            </button>
-                        )}
-                        {(route === 'explore' || route === 'log') && (
-                            <button type="button" className="btn btn-secondary btn-small topbar-back" onClick={() => go('start')}>
-                                <BackIcon /> <span>Home</span>
                             </button>
                         )}
                     </div>
@@ -125,10 +120,10 @@ export default function App() {
 
                 {route === 'explore' ? (
                     <Suspense fallback={<main className="explore" aria-busy="true" />}>
-                        <ExploreScreen onAsk={askAbout('explore')} memory={exploreMemory} onRemember={rememberExplore} />
+                        <ExploreScreen onAsk={askAbout} memory={exploreMemory} onRemember={rememberExplore} />
                     </Suspense>
                 ) : route === 'log' ? (
-                    <LogScreen log={log} onAsk={askAbout('log')} onIdentify={goHome} />
+                    <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog} />
                 ) : inChat ? (
                     <main className="workspace">
                         <CatchPanel info={info} catches={convo.catches} activeKey={convo.activeKey}
@@ -139,8 +134,7 @@ export default function App() {
                         <ChatPanel convo={convo} />
                     </main>
                 ) : (
-                    <StartScreen onPhoto={startWithPhoto} onChat={startChat}
-                        onExplore={() => go('explore')} onLog={() => go('log')} logCount={log.entries.length} />
+                    <StartScreen onPhoto={startWithPhoto} onChat={startChat} />
                 )}
             </div>
         </div>

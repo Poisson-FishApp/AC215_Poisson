@@ -1,6 +1,8 @@
 import { Fragment } from 'react';
 import { parseRichText } from '../lib/richText.js';
 
+const MAX_CITES = 2;
+
 function Inline({ pieces, sources, onCite }) {
     return pieces.map((piece, i) => {
         if (piece.type === 'bold') return <strong key={i}>{piece.text}</strong>;
@@ -8,7 +10,8 @@ function Inline({ pieces, sources, onCite }) {
         if (piece.type === 'cite') {
             return (
                 <span className="cites" key={i}>
-                    {piece.numbers.map((n) => {
+                    {/* No repeats and at most two side by side (the server does the same; an older one may not) */}
+                    {[...new Set(piece.numbers)].slice(0, MAX_CITES).map((n) => {
                         const source = sources[n - 1];
                         if (!source) return null;
                         return (

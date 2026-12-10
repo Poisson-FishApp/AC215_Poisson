@@ -607,10 +607,18 @@ export default function useConversation() {
         askQuestion(question);
     }
 
-    /** Flow 2: skip the photo and chat directly. */
-    function startChat() {
+    /**
+     * Flow 2: skip the photo and chat directly. photoFirst (from the log's "Identify a fish"): the
+     * chat opens ready for a photo instead, which then asks where it was caught as usual.
+     */
+    function startChat({ photoFirst = false } = {}) {
         reset();
         setScreen('chat');
+        if (photoFirst) {
+            addBotMessage("Send me a photo of your fish and I'll identify it and look up its rules. " +
+                'Tap the camera to add one, or ask me a question.');
+            return;
+        }
         addBotMessage('Hi! Ask me anything about recreational fishing regulations. ' +
             "Tell me where you're fishing for the most accurate answer.");
         push({ type: 'setLocation' });
@@ -620,12 +628,14 @@ export default function useConversation() {
         ...EMPTY_CATCH, ...(catches.find((c) => c.key === activeKey) || {}), place,
     }), [catches, activeKey, place]);
 
-    // Suggested questions: about the active species, or general ones
+    // Suggested questions: about the active species (beyond the first answer's keep / size / bag /
+    // season), or general ones
     const where = place ? placeLabel(place) : null;
     const suggestions = useMemo(() => {
         if (catchInfo.species) {
             const fish = catchInfo.species.toLowerCase();
-            return [`What's the minimum size for ${fish}?`, 'How many can I keep per day?', 'Is it in season right now?'];
+            return [`Tell me more about the ${fish} rules`, 'Any gear or bait rules?',
+                where ? `Do I need a license in ${where}?` : 'Do I need a fishing license?'];
         }
         return [where ? `What fishing license do I need in ${where}?` : 'What fishing license do I need?',
             'What are the red snapper rules?', 'Which species are catch-and-release only?'];

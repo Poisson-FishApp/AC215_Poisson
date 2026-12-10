@@ -25,10 +25,12 @@ from rag_config import (
     COLLECTION_NAME,
     EMBEDDING_DIMENSION,
     EMBEDDING_MODEL,
+    FIRST_ANSWER_FORMAT,
     GCP_LOCATION,
     GENERATIVE_MODEL,
     HISTORY_TURN_CHARS,
     HISTORY_TURNS,
+    MAX_CITATIONS_PER_FACT,
     QUERY_TASK_TYPE,
     SPECIES_FRACTION,
     SYSTEM_INSTRUCTION,
@@ -105,12 +107,14 @@ STATE_RE = re.compile(
 )
 # Citations in an answer: [2], [1][4] or [1, 4]
 CITATION_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+# A run of single citations side by side, as renumber_citations writes them: [1][3] or [1] [3]
+CITATION_RUN_RE = re.compile(r"\[\d+\](?:\s*\[\d+\])*")
 
 OUTSIDE_US_ANSWER = (
     "This catch is outside US waters, so US federal and state fishing regulations don't apply. "
     "Check the rules of the country whose waters you're fishing in."
 )
-NO_ANSWER = "Sorry, I couldn't produce an answer from the regulation documents. Please try rephrasing the question."
+NO_ANSWER = "Sorry, I couldn't find an answer in my knowledgebase. Please try rephrasing the question."
 
 llm_client = genai.Client(vertexai=True, project=GCP_PROJECT, location=GCP_LOCATION)
 
@@ -270,7 +274,7 @@ def describe_location(location):
 
 
 def cited_numbers(text, n_sources):
-    """The excerpt numbers an answer cites, in order of first citation."""
+    """The entry numbers an answer cites, in order of first citation."""
     numbers = []
     for group in CITATION_RE.findall(text):
         for number in re.split(r"\s*,\s*", group):
@@ -290,8 +294,58 @@ def renumber_citations(text, mapping):
     return CITATION_RE.sub(replace, text)
 
 
-def build_prompt(question, sources, species=None, identified=False, place=None, catch_date=None, note="", history=()):
-    """The user prompt: recent conversation, the question, what's known about the catch, the excerpts."""
+def tidy_citations(text, limit=MAX_CITATIONS_PER_FACT):
+    """Each run of side-by-side citations without repeats and at most `limit` long: "[1][2][1][3]" -> "[1][2]".
+    Repeats appear when several chunks of one document are merged into one source (merge_sources)."""
+
+    def tidy(match):
+        numbers = list(dict.fromkeys(re.findall(r"\d+", match.group(0))))[:limit]
+        return "".join(f"[{n}]" for n in numbers)
+
+    return CITATION_RUN_RE.sub(tidy, text)
+
+
+def source_key(source):
+    """Chunks of the same document are one source to the angler: its link, else its state and title."""
+    return source.get("link") or (source.get("state", ""), source.get("title") or source.get("doc", ""))
+
+
+def merge_sources(cited):
+    """The cited chunks as the sources the angler sees: one per document, in order of first citation,
+    with the sections cited from it listed together. Returns (sources, mapping {chunk position: source
+    number}), positions and numbers both counted from 1."""
+    sources, number_of, mapping = [], {}, {}
+    for position, chunk in enumerate(cited, 1):
+        key = source_key(chunk)
+        if key not in number_of:
+            number_of[key] = len(sources) + 1
+            sources.append({**chunk, "sections": []})
+        merged = sources[number_of[key] - 1]
+        section = chunk.get("section", "")
+        if section and section not in merged["sections"]:
+            merged["sections"].append(section)
+        mapping[position] = number_of[key]
+    for source in sources:
+        source["section"] = "; ".join(source.pop("sections")[:3])
+    return sources, mapping
+
+
+def build_prompt(
+    question,
+    sources,
+    species=None,
+    identified=False,
+    place=None,
+    catch_date=None,
+    note="",
+    history=(),
+    first=False,
+    asked_states=(),
+):
+    """The user prompt: recent conversation, the question, what's known about the catch, the
+    knowledgebase entries; for the first answer after a photo (first=True), its short format.
+    asked_states: states the question names that aren't where the fish was caught, which the
+    answer is about instead."""
     prompt = ""
     recent = [turn for turn in history if turn.get("text")][-HISTORY_TURNS:] if HISTORY_TURNS else []
     if recent:
@@ -305,14 +359,21 @@ def build_prompt(question, sources, species=None, identified=False, place=None, 
         prompt += f"Fish identified in the angler's photo: {', '.join(species.values())}\n\n"
     if place:
         prompt += f"Where the fish was caught: {place}\n\n"
+    if asked_states:
+        prompt += (
+            f"The question asks about {', '.join(asked_states)}: answer for there, from its entries, "
+            "and don't mention where the fish was caught.\n\n"
+        )
     if catch_date:
         prompt += f"Catch date: {catch_date} (use it to decide which seasons and dated rules apply)\n\n"
     if note:
         prompt += f"Note: {note}\n\n"
-    excerpts = "\n\n".join(
+    if first:
+        prompt += FIRST_ANSWER_FORMAT.strip() + "\n\n"
+    entries = "\n\n".join(
         f"{source_label(number, source)}\n{chunk_body(source)}" for number, source in enumerate(sources, 1)
     )
-    return prompt + f"Retrieved regulation excerpts:\n\n{excerpts}"
+    return prompt + f"Knowledgebase entries:\n\n{entries}"
 
 
 def generate(prompt):
@@ -330,16 +391,16 @@ def generate(prompt):
 def answer(
     question=None, species=None, rag_keys=None, location=None, history=(), collection=None, n_results=CHAT_N_RESULTS
 ):
-    """Answer a regulations question with the excerpts it cites.
+    """Answer a regulations question with the knowledgebase entries it cites.
 
     question: the angler's question; None for the first answer after a photo (then species is needed).
     species: the identified fish's display name; rag_keys: its class keys from the classifier (the
     species tags to prefer). location: the confirmed catch location (see describe_location).
     history: earlier turns, [{"role": "user" | "bot", "text"}].
 
-    Returns {"answer", "sources", "retrieved", "states", "species", "note"}: sources are the excerpts
-    the answer cites, renumbered [1], [2], ... in order of first citation; retrieved is every
-    excerpt the LLM was given.
+    Returns {"answer", "sources", "retrieved", "states", "species", "note"}: sources are the documents
+    the answer cites (chunks of one document merged), renumbered [1], [2], ... in order of first
+    citation, with at most MAX_CITATIONS_PER_FACT side by side; retrieved is every chunk the LLM was given.
     """
     location = location or {}
     if location.get("kind") == "none":
@@ -357,14 +418,17 @@ def answer(
     identified = bool(species or rag_keys)
 
     place, location_states = describe_location(location) if location else (None, [])
-    if question is None:
+    first = question is None
+    if first:
         if not fish:
             raise ValueError("Send a question or a species")
         where = f" in {place}" if place else ""
         question = f"I caught a {fish}{where}. Can I keep it? What are the size limits, bag limits and seasons for it?"
 
     # States named in the question win over the catch location ("what about in Georgia?")
-    states = detect_states(question) or location_states
+    named_states = detect_states(question)
+    states = named_states or location_states
+    asked_states = [state for state in named_states if state not in location_states]
     # The fish's name helps the search even when the question doesn't repeat it
     search_text = question if not fish or fish.lower() in question.lower() else f"{question} ({fish})"
 
@@ -381,14 +445,17 @@ def answer(
         catch_date=location.get("catch_date"),
         note=note,
         history=history,
+        first=first,
+        asked_states=asked_states,
     )
     text = generate(prompt) or NO_ANSWER
 
     cited = cited_numbers(text, len(sources))
-    mapping = {old: new for new, old in enumerate(cited, 1)}
+    merged, position_to_source = merge_sources([sources[old - 1] for old in cited])
+    mapping = {old: position_to_source[position] for position, old in enumerate(cited, 1)}
     return {
-        "answer": renumber_citations(text, mapping),
-        "sources": [sources[old - 1] for old in cited],
+        "answer": tidy_citations(renumber_citations(text, mapping)),
+        "sources": merged,
         "retrieved": sources,
         "states": states,
         "species": species_map or {},

@@ -62,6 +62,135 @@
     gap: 10px;
 }
 
+/* ------------------------------------------------------------------ tabs (components/Tabs.jsx) */
+/* wide screens: a frosted pill beside the logo, clear of the boat */
+.tabs {
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    margin-right: auto;
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+    background: rgba(253, 249, 243, 0.72);
+    box-shadow: 0 6px 20px -10px rgba(8, 12, 36, 0.45);
+    backdrop-filter: blur(14px) saturate(1.15);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+}
+
+.tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border: none;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-soft);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.tab svg {
+    width: 18px;
+    height: 18px;
+}
+
+.tab svg.tab-mark {
+    width: 23px;
+}
+
+.tab:hover:not(.active) {
+    background: rgba(255, 255, 255, 0.7);
+    color: var(--ink);
+}
+
+.tab.active {
+    background: var(--indigo);
+    color: #fff;
+}
+
+.tab-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--amber-soft);
+    color: var(--orange-text);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+.tab.active .tab-count {
+    background: var(--orange);
+    color: var(--ink);
+}
+
+/* phones: a tab bar along the bottom of the screen, on every view */
+@media (max-width: 720px) {
+    .app {
+        padding-bottom: calc(56px + env(safe-area-inset-bottom));
+    }
+
+    .tabs {
+        position: fixed;
+        z-index: 20;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        justify-content: space-around;
+        gap: 0;
+        margin: 0;
+        padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+        border: none;
+        border-top: 1px solid var(--line);
+        border-radius: 0;
+        background: rgba(253, 249, 243, 0.96);
+        box-shadow: 0 -8px 24px -16px rgba(8, 12, 36, 0.5);
+    }
+
+    .tab {
+        flex: 1;
+        flex-direction: column;
+        gap: 1px;
+        padding: 5px 4px;
+        border-radius: 12px;
+        font-size: 11px;
+    }
+
+    .tab svg {
+        width: 21px;
+        height: 21px;
+    }
+
+    .tab svg.tab-mark {
+        width: 27px;
+    }
+
+    .tab.active {
+        background: none;
+        color: var(--orange-text);
+    }
+
+    .tab.active svg {
+        stroke-width: 2.2;
+    }
+
+    /* the count sits on the icon's corner */
+    .tab-count {
+        position: absolute;
+        top: 2px;
+        left: calc(50% + 6px);
+    }
+
+    .tab.active .tab-count {
+        background: var(--orange);
+    }
+}
+
 /* the boat sits over the right of the top bar on narrow screens: keep the button clear of it */
 /* the chat page: a shallower sky and a smaller logo without the tagline, so the chat gets more room */
 .page-chat .logo-word { height: 42px; }
@@ -77,7 +206,6 @@
     .topbar-actions { gap: 6px; }
     .topbar-back { padding: 8px 10px; }
     .topbar-back span { display: none; }
-    .topbar-origin span { display: inline; }   /* "Map" / "Log": short, and tells the two buttons apart */
 }
 
 /* ------------------------------------------------------------------ panels */
@@ -205,6 +333,12 @@
 .step-icon svg {
     width: 22px;
     height: 22px;
+}
+
+/* Identify: the logo's fish, a little wider than the line icons since it's longer than tall */
+.step-icon svg.step-mark {
+    width: 27px;
+    height: 21px;
 }
 
 .steps strong {
@@ -788,20 +922,62 @@
 }
 
 .sources {
-    margin-top: 12px;
-    padding-top: 10px;
+    margin-top: 10px;
+    padding-top: 6px;
     border-top: 1px solid var(--line);
     font-size: 13px;
 }
 
+/* folded: one quiet line under the answer; tap to see the list */
+.sources-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 0;
+    border: none;
+    background: none;
+    color: var(--ink-faint);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sources-toggle:hover {
+    color: var(--ink-soft);
+}
+
 .sources-title {
-    display: block;
+    flex-shrink: 0;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: var(--ink-faint);
-    margin-bottom: 6px;
+}
+
+.sources-places {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sources-chevron {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+    transition: transform 0.2s;
+}
+
+.sources.open .sources-chevron {
+    transform: rotate(180deg);
+}
+
+.sources.open ol {
+    margin-top: 4px;
 }
 
 .sources ol {
@@ -1502,7 +1678,7 @@
 
 @media (max-width: 560px) {
     .workspace {
-        padding: 40px 10px 10px;
+        padding: 26px 10px 10px;
     }
 
     .catch-actions .btn {
@@ -1531,8 +1707,146 @@
     }
 
     .composer {
-        padding: 10px;
+        padding: 8px 10px;
         gap: 8px;
+    }
+
+    .composer textarea {
+        min-height: 42px;
+        padding: 9px 14px;
+    }
+
+    .suggestions {
+        padding: 2px 10px 6px;
+    }
+
+    .chip-suggest {
+        padding: 6px 12px;
+        font-size: 13px;
+    }
+
+    .workspace {
+        gap: 8px;
+        padding-bottom: 8px;
+    }
+
+    /* The catch, compact, so the chat gets the room:
+         [photo] Largemouth bass          [camera]
+                 📍 Florida  Change
+         Wrong species?                    [+ Log]
+       A grid; the panel's inner boxes step aside (display: contents) so their parts take its areas.
+       The catch date is in the chat's place card. */
+    .catch {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) auto;
+        grid-template-areas:
+            "photo name actions"
+            "photo place place"
+            "fix fix log"
+            "form form form";
+        align-items: center;
+        column-gap: 10px;
+        row-gap: 2px;
+        padding: 8px 10px;
+    }
+
+    .catch-body,
+    .catch .species {
+        display: contents;
+    }
+
+    .catch-photo {
+        grid-area: photo;
+        width: 44px;
+        height: 44px;
+        margin: 0;
+        border-radius: 10px;
+    }
+
+    .catch .species-name,
+    .catch .skeleton-title {
+        grid-area: name;
+        align-self: end;
+        font-size: 18px;
+        line-height: 1.2;
+    }
+
+    .catch-actions {
+        grid-area: actions;
+        justify-self: end;
+        padding: 0;
+    }
+
+    .catch-actions .btn {
+        padding: 6px 9px;
+    }
+
+    .catch-facts {
+        grid-area: place;
+        align-self: start;
+        margin: 0;
+        font-size: 13px;
+    }
+
+    .catch-facts,
+    .catch-facts > div,
+    .catch-facts dd {
+        min-width: 0;
+        flex-wrap: nowrap;
+    }
+
+    /* a long place ("Federal waters: South Atlantic") is cut short, and Change stays in view */
+    .catch-facts dd > span:first-child {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .catch-facts dd > button {
+        flex-shrink: 0;
+    }
+
+    .catch-facts > div + div {
+        display: none;
+    }
+
+    .catch .feedback-open,
+    .catch .feedback-thanks:not(.log-saved) {
+        grid-area: fix;
+        justify-self: start;
+        margin: 4px 0 0;
+    }
+
+    .catch .log-add,
+    .catch .log-saved {
+        grid-area: log;
+        justify-self: end;
+        margin: 4px 0 0;
+    }
+
+    .catch .log-add {
+        padding: 5px 12px;
+        font-size: 13px;
+    }
+
+    .catch .log-add-long,
+    .catch .log-saved-long { display: none; }
+    .catch .log-add-short,
+    .catch .log-saved-short { display: inline; }
+
+    .catch .feedback {
+        grid-area: form;
+        margin: 6px 0 0;
+    }
+
+    /* typing: the keyboard takes half the screen, so the tab bar steps aside for the chat */
+    .app:has(.composer textarea:focus) .tabs {
+        display: none;
+    }
+
+    .app:has(.composer textarea:focus) {
+        padding-bottom: 0;
     }
 }
 
@@ -1544,8 +1858,7 @@
     animation: none !important;
 }
 
-/* ------------------------------------------------------------------ start screen: Explore and My log */
-/* The card and the two buttons under it share the card's column, and stay in view together */
+/* ------------------------------------------------------------------ start screen: the card's column */
 .start-side {
     grid-area: card;
     align-self: start;
@@ -1560,54 +1873,6 @@
     position: static;
 }
 
-.start-more {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-}
-
-.start-more-btn {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-    border: 1px solid var(--panel-border);
-    border-radius: var(--radius-md);
-    background: var(--panel);
-    box-shadow: var(--panel-shadow);
-    backdrop-filter: blur(18px) saturate(1.15);
-    -webkit-backdrop-filter: blur(18px) saturate(1.15);
-    color: var(--ink);
-    text-align: left;
-    cursor: pointer;
-}
-
-.start-more-btn:hover {
-    border-color: var(--orange);
-}
-
-.start-more-btn svg {
-    flex-shrink: 0;
-    width: 26px;
-    height: 26px;
-    color: var(--orange-text);
-}
-
-.start-more-btn > span {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.start-more-btn strong {
-    font-size: 15px;
-}
-
-.start-more-btn span span {
-    font-size: 13px;
-    color: var(--ink-soft);
-}
 
 /* ------------------------------------------------------------------ explore */
 .explore {
@@ -2013,6 +2278,11 @@
     margin-top: 8px;
 }
 
+.log-add-short,
+.log-saved-short {
+    display: none;
+}
+
 @media (max-width: 999px) {
     .explore {
         grid-template-columns: minmax(0, 1fr);
@@ -2055,8 +2325,4 @@
 
 @media (max-width: 900px) {
     .start-side { position: static; }
-}
-
-@media (max-width: 380px) {
-    .start-more { grid-template-columns: 1fr; }
 }

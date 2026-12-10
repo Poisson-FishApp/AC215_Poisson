@@ -50,14 +50,23 @@ function LogButton({ logged, busy, onLog, onViewLog }) {
     if (logged) {
         return (
             <p className="feedback-thanks log-saved">
-                In your log.{' '}
-                {onViewLog && <button type="button" className="link-button" onClick={onViewLog}>View log</button>}
+                <span className="log-saved-long">In your log.{' '}</span>
+                {onViewLog && (
+                    <button type="button" className="link-button" onClick={onViewLog} aria-label="View log">
+                        <span className="log-saved-long">View log</span>
+                        {/* phones: one short link, so it fits the catch strip's second line */}
+                        <span className="log-saved-short" aria-hidden="true">✓ In your log</span>
+                    </button>
+                )}
             </p>
         );
     }
     return (
-        <button type="button" className="btn btn-secondary btn-small log-add" disabled={busy} onClick={onLog}>
-            Add to my log
+        <button type="button" className="btn btn-secondary btn-small log-add" disabled={busy} onClick={onLog}
+            aria-label="Add to my log">
+            {/* the short label fits the catch strip's second line on a phone */}
+            <span className="log-add-long">Add to my log</span>
+            <span className="log-add-short" aria-hidden="true">+ Log</span>
         </button>
     );
 }
