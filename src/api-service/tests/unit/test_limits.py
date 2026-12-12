@@ -15,6 +15,27 @@ def test_client_ip_is_the_entry_cloud_run_adds():
     assert limits.client_ip(request) == "172.18.0.4"  # docker compose: no proxy in front
 
 
+def test_client_ip_behind_googles_load_balancer(monkeypatch):
+    # GKE's Gateway: the load balancer appends the client's address, then its own
+    monkeypatch.setattr(limits, "TRUSTED_PROXY_HOPS", 2)
+    request = main.Request(
+        {
+            "type": "http",
+            "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.5, 34.149.0.10")],
+            "client": ("10.0.0.1", 1234),
+        }
+    )
+    assert limits.client_ip(request) == "203.0.113.5"  # not the load balancer, not what the client sent
+    # Fewer entries than hops (a request that skipped the load balancer): the first one
+    short = main.Request({"type": "http", "headers": [(b"x-forwarded-for", b"203.0.113.5")], "client": None})
+    assert limits.client_ip(short) == "203.0.113.5"
+
+
+def test_client_ip_ignores_an_empty_forwarded_header():
+    request = main.Request({"type": "http", "headers": [(b"x-forwarded-for", b" , ")], "client": ("10.0.0.7", 1)})
+    assert limits.client_ip(request) == "10.0.0.7"
+
+
 def request_from(ip):
     return main.Request({"type": "http", "headers": [], "client": (ip, 1234)})
 

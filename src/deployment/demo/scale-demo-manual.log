@@ -1,0 +1,49 @@
+=== 1. Scaling by hand: the web app, 2 -> 4 -> 2 copies
+
+[17:24:54] $ kubectl -n poisson get deployments
+NAME               READY   UP-TO-DATE   AVAILABLE   AGE
+api-service        2/2     2            2           13m
+detector-service   1/1     1            1           13m
+frontend           2/2     2            2           13m
+location-service   1/1     1            1           13m
+rag-service        1/1     1            1           13m
+zero-shot-deploy   1/1     1            1           13m
+
+[17:24:55] $ kubectl -n poisson scale deployment/frontend --replicas=4
+deployment.apps/frontend scaled
+
+[17:24:56] $ kubectl -n poisson get pods -l app=frontend -o wide
+NAME                        READY   STATUS              RESTARTS   AGE   IP           NODE                                             NOMINATED NODE   READINESS GATES
+frontend-7bf7d869fb-cjvhq   0/1     Pending             0          0s    <none>       <none>                                           <none>           0/1
+frontend-7bf7d869fb-fmqkk   1/1     Running             0          13m   10.56.1.6    gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           <none>
+frontend-7bf7d869fb-sfxhv   0/1     ContainerCreating   0          0s    <none>       gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           0/1
+frontend-7bf7d869fb-wf88s   1/1     Running             0          13m   10.56.0.14   gke-poisson-cluster-poisson-pool-5ee9ab2e-mc2z   <none>           <none>
+
+[17:25:01] $ kubectl -n poisson get pods -l app=frontend -o wide
+NAME                        READY   STATUS    RESTARTS   AGE   IP           NODE                                             NOMINATED NODE   READINESS GATES
+frontend-7bf7d869fb-cjvhq   0/1     Running   0          6s    10.56.1.13   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           0/1
+frontend-7bf7d869fb-fmqkk   1/1     Running   0          13m   10.56.1.6    gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           <none>
+frontend-7bf7d869fb-sfxhv   1/1     Running   0          6s    10.56.1.12   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           0/1
+frontend-7bf7d869fb-wf88s   1/1     Running   0          13m   10.56.0.14   gke-poisson-cluster-poisson-pool-5ee9ab2e-mc2z   <none>           <none>
+
+[17:25:07] $ kubectl -n poisson get pods -l app=frontend -o wide
+NAME                        READY   STATUS    RESTARTS   AGE   IP           NODE                                             NOMINATED NODE   READINESS GATES
+frontend-7bf7d869fb-cjvhq   1/1     Running   0          11s   10.56.1.13   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           1/1
+frontend-7bf7d869fb-fmqkk   1/1     Running   0          13m   10.56.1.6    gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           <none>
+frontend-7bf7d869fb-sfxhv   1/1     Running   0          11s   10.56.1.12   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           1/1
+frontend-7bf7d869fb-wf88s   1/1     Running   0          13m   10.56.0.14   gke-poisson-cluster-poisson-pool-5ee9ab2e-mc2z   <none>           <none>
+
+[17:25:08] $ kubectl -n poisson scale deployment/frontend --replicas=2
+deployment.apps/frontend scaled
+
+[17:25:08] $ kubectl -n poisson get pods -l app=frontend -o wide
+NAME                        READY   STATUS        RESTARTS   AGE   IP           NODE                                             NOMINATED NODE   READINESS GATES
+frontend-7bf7d869fb-cjvhq   1/1     Terminating   0          12s   10.56.1.13   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           1/1
+frontend-7bf7d869fb-fmqkk   1/1     Running       0          13m   10.56.1.6    gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           <none>
+frontend-7bf7d869fb-sfxhv   1/1     Terminating   0          12s   10.56.1.12   gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           1/1
+frontend-7bf7d869fb-wf88s   1/1     Running       0          13m   10.56.0.14   gke-poisson-cluster-poisson-pool-5ee9ab2e-mc2z   <none>           <none>
+
+[17:25:14] $ kubectl -n poisson get pods -l app=frontend -o wide
+NAME                        READY   STATUS    RESTARTS   AGE   IP           NODE                                             NOMINATED NODE   READINESS GATES
+frontend-7bf7d869fb-fmqkk   1/1     Running   0          13m   10.56.1.6    gke-poisson-cluster-poisson-pool-5ee9ab2e-swtk   <none>           <none>
+frontend-7bf7d869fb-wf88s   1/1     Running   0          13m   10.56.0.14   gke-poisson-cluster-poisson-pool-5ee9ab2e-mc2z   <none>           <none>

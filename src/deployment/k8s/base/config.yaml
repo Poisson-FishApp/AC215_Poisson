@@ -1,0 +1,12 @@
+# Settings every workload reads (each takes the ones it knows). scripts/deploy-k8s.sh fills in the
+# project, the pinned zero-shot release and the pinned regulation index.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: poisson-config
+data:
+  GCP_PROJECT: ""
+  GCS_BUCKET: poisson-app # models: zero-shot releases, BioCLIP 2 weights, the fish detector
+  MODEL_RELEASE: "" # the zero-shot release, the same for location-service and zero-shot-deploy
+  GCS_BUCKET_NAME: rag-regulation-docs # rag-service: the published regulation indexes
+  RAG_INDEX: ""

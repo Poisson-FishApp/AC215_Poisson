@@ -21,13 +21,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:  # the Deploy app workflow runs CI first, so only code that passes is deployed
 
 permissions:
   contents: read
 
-# A newer push to the same branch cancels the run still going for the older one
+# A newer push to the same branch cancels the run still going for the older one. github.workflow is
+# the caller's name when Deploy app runs CI, so that run never cancels (or is cancelled by) plain CI.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -265,11 +267,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # ------------------------------------------------------------------ deployment
+  deployment:
+    name: Deployment checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Lints the deployment scripts and Pulumi programs and renders the Kubernetes YAML, in the
+      # deployment container, as on a laptop. No key: the container skips Google Cloud.
+      - name: Run scripts/check.sh in the deployment container
+        working-directory: src/deployment
+        run: |
+          mkdir -p "${RUNNER_TEMP}/no-secrets"
+          SECRETS_DIR="${RUNNER_TEMP}/no-secrets" ./docker-shell.sh ./scripts/check.sh
+
   # ------------------------------------------------------------------ result
   test-summary:
     name: Test summary
     if: always()
-    needs: [lint, frontend, unit-tests, integration-tests, coverage, system-tests]
+    needs: [lint, frontend, unit-tests, integration-tests, coverage, system-tests, deployment]
     runs-on: ubuntu-latest
     steps:
       - name: Results

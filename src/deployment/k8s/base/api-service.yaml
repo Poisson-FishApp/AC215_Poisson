@@ -1,0 +1,70 @@
+# The API the browser calls. It keeps nothing between requests, so any copy can answer anything, and
+# the HPA (hpa.yaml) adds and removes copies freely. It calls the other services at their Service names
+# (http://rag-service:8005, ...), its built-in defaults, so it needs no URLs here; on plain http:// it
+# sends no ID tokens (api/service_auth.py).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api-service # deploy-k8s.sh adds the Workload Identity annotation; deploy_k8s binds this name
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-service
+  labels: { app: api-service }
+spec:
+  # No `replicas`: the HPA owns it. Writing it here would knock a scaled-out API back down to that
+  # number on every `kubectl apply`.
+  selector:
+    matchLabels: { app: api-service } # the glue: the Service uses the same label
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } # a new pod is ready before an old one leaves
+  template:
+    metadata:
+      labels: { app: api-service }
+    spec:
+      serviceAccountName: api-service
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 120 # the preStop sleep, then time for answers in progress
+      containers:
+        - name: api-service
+          image: poisson-api-service # pinned to the pushed image by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 9000 }]
+          envFrom:
+            - configMapRef: { name: poisson-config }
+          env:
+            # Behind Google's load balancer the client's address is the second-to-last entry of
+            # X-Forwarded-For (the last is the load balancer's): the /chat rate limit counts that one
+            - name: TRUSTED_PROXY_HOPS
+              value: "2"
+          resources:
+            # The HPA's 70% is measured against the CPU request
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          lifecycle:
+            # Keep serving while Google's load balancer detaches the pod, which can take well over
+            # 15 s. Without this, a rolling update drops requests.
+            preStop:
+              sleep: { seconds: 30 }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000 # the image's `app` user (src/api-service/Dockerfile): a name can't be checked
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-service
+spec:
+  selector: { app: api-service }
+  ports: [{ name: http, port: 9000, targetPort: http }]

@@ -1,0 +1,6 @@
+name: poisson-k8s
+description: The GKE cluster - a VPC with Cloud NAT, private nodes and Workload Identity
+runtime:
+  name: python
+  options:
+    virtualenv: /opt/venv

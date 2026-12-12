@@ -1,0 +1,58 @@
+# The fish identifier: BioCLIP 2 on CPU (there are no GPU nodes), choosing between the release's ~1,970
+# species. At startup it downloads the weights (1.7 GB) and the release into /tmp, then loads the model,
+# so it takes a few minutes to be ready. One copy is always running: no cold start for an angler, unlike
+# Cloud Run's scale-to-zero. It is the biggest workload, hence the e2-standard-4 nodes (deploy_k8s).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zero-shot-deploy
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zero-shot-deploy
+  labels: { app: zero-shot-deploy }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: zero-shot-deploy }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } # the old copy answers until the new one is ready
+  template:
+    metadata:
+      labels: { app: zero-shot-deploy }
+    spec:
+      serviceAccountName: zero-shot-deploy
+      enableServiceLinks: false
+      containers:
+        - name: zero-shot-deploy
+          image: poisson-zero-shot-deploy # pinned by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 8002 }]
+          envFrom:
+            - configMapRef: { name: poisson-config }
+          resources:
+            # A photo takes a couple of seconds on all its CPUs; the weights take ~2 GB in memory
+            requests: { cpu: 2500m, memory: 5Gi, ephemeral-storage: 4Gi }
+            limits: { cpu: "3500m", memory: 7Gi }
+          startupProbe: # the download and the model load: up to 10 minutes
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zero-shot-deploy
+spec:
+  selector: { app: zero-shot-deploy }
+  ports: [{ name: http, port: 8002, targetPort: http }]

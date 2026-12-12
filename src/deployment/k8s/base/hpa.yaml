@@ -1,0 +1,24 @@
+# More load, more copies of the API. Never fewer than 2, so one crash is never an outage.
+# CPU rises with requests the API handles itself (photo uploads, JSON); a photo's identification and a
+# chat answer mostly wait on zero-shot-deploy and Gemini, so more API pods won't make those faster.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-service
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 } # of the 250m request
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+    scaleDown:
+      stabilizationWindowSeconds: 60

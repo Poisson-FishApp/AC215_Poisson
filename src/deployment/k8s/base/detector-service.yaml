@@ -1,0 +1,51 @@
+# The fish detector for the auto-crop step: a ~10 MB ONNX model, downloaded at startup.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: detector-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: detector-service
+  labels: { app: detector-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: detector-service }
+  template:
+    metadata:
+      labels: { app: detector-service }
+    spec:
+      serviceAccountName: detector-service
+      enableServiceLinks: false
+      containers:
+        - name: detector-service
+          image: poisson-detector-service # pinned by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 8004 }]
+          envFrom:
+            - configMapRef: { name: poisson-config }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: detector-service
+spec:
+  selector: { app: detector-service }
+  ports: [{ name: http, port: 8004, targetPort: http }]

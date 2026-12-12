@@ -255,6 +255,7 @@ build ─┬─ unit-tests ──┤
 | **unit-tests** | `pytest tests/unit` in each service's image |
 | **integration-tests** | `pytest tests/integration` in each service's image |
 | **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=50` in each image; HTML report saved |
+| **deployment** | `./docker-shell.sh ./scripts/check.sh` in `src/deployment`: shellcheck on the deployment scripts, Ruff on the Pulumi programs, and a render of the Kubernetes YAML (`kubectl kustomize k8s/gke`); no Google Cloud key |
 | **system-tests** | Starts `docker-compose.ci.yml`, checks http://localhost:8080 and http://localhost:9000 answer, runs `tests/system`, prints every container's log, stops the app |
 | **test-summary** | A table of every job's result; fails the run if any job failed |
 

@@ -1,0 +1,7 @@
+# The deployment shell's generated overlays, kubeconfig, plugins and Docker login
+.local/
+pulumi-plugins/
+docker-config/
+.venv/
+__pycache__/
+.ruff_cache/

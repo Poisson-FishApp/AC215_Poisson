@@ -1,0 +1,19 @@
+# The Poisson workloads. ../gke/ adds the one public entrance (the Gateway, Google's load balancer);
+# ../../scripts/deploy-k8s.sh adds this project's settings and the images pushed by deploy_images, then
+# runs `kubectl apply -k`.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: poisson
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: poisson
+resources:
+  - namespace.yaml
+  - config.yaml
+  - frontend.yaml
+  - api-service.yaml
+  - hpa.yaml
+  - rag-service.yaml
+  - location-service.yaml
+  - detector-service.yaml
+  - zero-shot-deploy.yaml

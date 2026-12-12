@@ -20,6 +20,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [Running the app](#running-the-app)
 - [Running the pipelines](#running-the-pipelines)
 - [Running on a GCP VM](#running-on-a-gcp-vm)
+- [Deploying to Kubernetes (GKE)](#deploying-to-kubernetes-gke)
 - [Deploying to Cloud Run](#deploying-to-cloud-run)
 - [Using the deployed API](#using-the-deployed-api)
 - [Monitoring](#monitoring)
@@ -148,11 +149,12 @@ Poisson/
 ├── ruff.toml                   # Python lint and format rules
 ├── .pre-commit-config.yaml     # lint and format checks on each commit
 ├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI
-├── deploy.sh                   # Cloud Run deployment
+├── deploy.sh                   # Cloud Run deployment (GKE: src/deployment)
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
 ├── screenshots/                # UI and deployment screenshots
 └── src/
+    ├── deployment/             # GKE: the deployment container, Pulumi stacks, k8s/ YAML, scripts (its README)
     ├── frontend/               # web app: React + Vite (src/App.jsx, src/api.js, public/config.js)
     ├── api-service/            # FastAPI backend: api/ (main, limits, monitoring, service_auth), tests/
     ├── zero-shot/              # zero-shot pipeline: cli.py, release.py; geo/fishbase/gbif .dvc
@@ -237,6 +239,25 @@ docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
 ```
 
 Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http://<VM external IP>:8080`, and open ports 8080 and 9000 in the firewall. The same `-f ... -f ...` prefix works for `run` and the end-to-end pipeline. On a VM without a GPU, or as a user other than ID 1000, see [Troubleshooting](#troubleshooting).
+
+## Deploying to Kubernetes (GKE)
+
+The app runs on a GKE cluster at **http://136.81.243.75**, deployed as in the course's example app: Pulumi
+creates the static IP, the images and the cluster, Kubernetes YAML describes the six services, and a
+GKE Gateway (Google's load balancer) sends `/api/*` to the API and everything else to the web app. Each
+service acts as its own Google service account through Workload Identity, so no key files are in the
+cluster. The API scales between 2 and 6 pods with its CPU (HorizontalPodAutoscaler), and every service
+keeps at least one pod running, so there are no cold starts. [src/deployment/README.md](src/deployment/README.md)
+has the steps, the scaling commands and the costs; in short, from `src/deployment`:
+
+```bash
+./docker-shell.sh                 # the deployment container: gcloud, kubectl, Pulumi; needs secrets/deployment.json
+./scripts/deploy-app.sh           # build the images that changed and roll them out
+kubectl -n poisson get pods,hpa   # look around
+```
+
+Every change merged into `main` that touches a service is deployed this way by
+`.github/workflows/deploy-app.yml`, after CI passes.
 
 ## Deploying to Cloud Run
 
