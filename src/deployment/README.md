@@ -1,0 +1,172 @@
+# Deployment: Kubernetes on GKE
+
+Poisson runs on a GKE cluster in `us-central1-a`, built and deployed the way the course's example app
+does it ([dlops-io/cheese-app-v3](https://github.com/dlops-io/cheese-app-v3) and
+[cheese-app-v4](https://github.com/dlops-io/cheese-app-v4)): Pulumi creates the cloud resources, plain
+Kubernetes YAML (with kustomize) describes the workloads, and a GitHub Actions workflow deploys every
+change merged into `main`.
+
+```
+                    http://136.81.243.75  (static IP, deploy_base)
+                                │
+                 GKE Gateway: Google's global external load balancer (k8s/gke/gateway.yaml)
+                   /api/* ──────┤────────── /*
+                                │
+       ┌────────────────────────┼─────────────────────────────── namespace poisson ──┐
+       │   api-service (2-6 pods, HPA)                     frontend (2 pods)          │
+       │      │ http://<service>:<port>, no ID tokens                                 │
+       │      ├── rag-service ── Gemini (Vertex AI), index from gs://rag-regulation-docs
+       │      ├── zero-shot-deploy ── BioCLIP 2 on CPU, release from gs://poisson-app │
+       │      ├── location-service ── boundaries from gs://poisson-app                │
+       │      └── detector-service ── ONNX detector from gs://poisson-app             │
+       │   Each pod acts as its own Google service account (Workload Identity)       │
+       └───────────────────────────────────────────── 2 × e2-standard-4, private ───┘
+```
+
+- **One address.** The Gateway sends `/api/*` to the API, without the `/api` (the API serves `/chat`,
+  `/predict`, ...), and everything else to the web app. The page and the API share the address, so
+  there's no CORS to configure, and the frontend's `config.js` simply says `/api`.
+- **No key files in the cluster.** Each workload runs as a Kubernetes ServiceAccount bound to the Google
+  service account of the same name, the ones `deploy.sh setup` made for Cloud Run with only the roles each
+  needs. Inside the cluster the API calls the other services on plain `http://`, so it sends no ID
+  tokens (`api/service_auth.py`).
+- **No cold starts.** Unlike Cloud Run, which scales to zero, at least one copy of every service is always
+  running. The fish identifier takes a few minutes to start (it downloads 1.7 GB of weights), and its
+  rolling update keeps the old copy answering until the new one is ready.
+- **Pinned data.** `rag-service` serves a pinned regulation index (`RAG_INDEX` in
+  `scripts/deploy-k8s.sh`, the same as `deploy.sh`'s), and `location-service` and `zero-shot-deploy`
+  share one zero-shot release, the newest complete one at deploy time.
+
+## What's here
+
+| Path | What it is |
+|---|---|
+| `Dockerfile`, `docker-shell.sh`, `docker-entrypoint.sh` | The deployment container: gcloud, kubectl, Pulumi and the Docker CLI at pinned versions. Docker is all a laptop needs |
+| `deploy_base/` | Pulumi: the Gateway's static IP, which outlives the cluster (the QR code keeps working) |
+| `deploy_images/` | Pulumi: builds the six images and pushes them to Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`). Each tag is a hash of the service's files, so unchanged services keep their image and their pods |
+| `deploy_k8s/` | Pulumi: a VPC with Cloud NAT, a zonal GKE cluster with private nodes, Workload Identity and the Gateway API, a node pool (2 × `e2-standard-4`), and the Workload Identity bindings |
+| `k8s/base/` | The workloads: a Deployment and a Service for each service, their ServiceAccounts, the shared ConfigMap and the API's HorizontalPodAutoscaler |
+| `k8s/gke/` | The Gateway and HTTPRoute, the load balancer's health checks and its 200 s timeout |
+| `scripts/deploy-k8s.sh` | Writes this project's settings (images, project, release, index, service accounts, IP) into an overlay in `.local/` and applies it, then waits for every rollout |
+| `scripts/deploy-app.sh` | `deploy_images`, then `deploy-k8s.sh`: what the Deploy app workflow runs |
+| `scripts/destroy-k8s.sh` | Takes the cluster down cleanly (the Gateway's load balancer first) |
+| `scripts/load.sh` | Keeps the API busy, to watch the autoscaler |
+| `scripts/scale-demo.sh` | The scaling demo, each command printed before its output: the web app scaled by hand, then the API's autoscaler under load |
+| `scripts/check.sh` | shellcheck, Ruff and a render of the YAML; CI runs it |
+
+Why not the course's sizes: the fish identifier (BioCLIP 2 on CPU, no GPU quota) needs about 3 vCPUs and
+5–7 GB, more than an `e2-standard-2` node has, so the nodes are `e2-standard-4`.
+
+## Prerequisites
+
+- Docker, and the repo next to a `secrets/` folder as in the main README.
+- The **deployment** service account's key at `secrets/deployment.json`. The account has the course's
+  roles (Compute Admin, Artifact Registry Administrator, Kubernetes Engine Admin, Storage Admin, Service
+  Account User, Service Account Admin) plus Logs Writer, Monitoring Metric Writer and Monitoring Viewer:
+  the nodes run as it, and those let the app's logs reach Cloud Logging. Ask a project owner for a key
+  (`gcloud iam service-accounts keys create`); never commit it.
+- The Cloud Run setup already done once (`./deploy.sh setup` from the repo root): the image repository
+  and the services' Google service accounts.
+
+## Deploy
+
+All commands run in the deployment container. From `src/deployment`:
+
+```bash
+./docker-shell.sh
+```
+
+It logs in to Google Cloud with the key and keeps Pulumi's state in `gs://ac215-poisson-pulumi-state-bucket`.
+
+1. The static IP, once:
+   ```bash
+   cd deploy_base && pulumi stack select dev --create && pulumi up --stack dev && cd ..
+   ```
+2. Build and push the images (the first time takes a while: the fish identifier's image is 1.6 GB):
+   ```bash
+   cd deploy_images && pulumi stack select dev --create && pulumi up --stack dev && cd ..
+   ```
+3. The network and the cluster, about 10 minutes:
+   ```bash
+   cd deploy_k8s && pulumi stack select dev --create && pulumi up --stack dev && cd ..
+   ```
+4. The workloads and the Gateway, up to 15 minutes the first time (the fish identifier's download):
+   ```bash
+   ./scripts/deploy-k8s.sh
+   ```
+   It ends with the app's address. The load balancer can take a few minutes more before it answers.
+
+Later changes: `./scripts/deploy-app.sh`, or merge into `main` and let GitHub Actions do it.
+
+Look around:
+```bash
+kubectl -n poisson get pods,svc,hpa
+kubectl -n poisson get gateway,httproute
+kubectl -n poisson logs deploy/api-service --tail 20
+```
+
+## Scaling
+
+`./scripts/scale-demo.sh` runs both parts below and prints every command before its output, ready for
+screenshots; `manual` or `auto` runs one.
+
+A run on 2026-12-12 is in `demo/`: by hand, the web app went from 2 to 4 ready copies in 11 s and back
+(`demo/scale-demo-manual.log`); under 20,000 requests, 48 at a time, the API's CPU reached about 240% of
+its target and the autoscaler went from 2 to 6 copies, every request answered (95% within 2 s), then back
+to 2 a minute after the load stopped (`demo/scale-demo-auto.log`).
+
+**By hand** (the MS5 demo). The frontend and the model services have a fixed number of copies; change one
+and watch the new pods start and become ready:
+
+```bash
+kubectl -n poisson get deploy
+kubectl -n poisson scale deployment/frontend --replicas=4
+kubectl -n poisson get pods -l app=frontend -w        # Ctrl+C once all 4 are Running and 1/1
+kubectl -n poisson scale deployment/frontend --replicas=2
+kubectl -n poisson get pods -l app=frontend -w        # two of them terminate
+```
+
+The same works for `location-service` and `detector-service`. The API's copies belong to its autoscaler,
+so `kubectl scale` on it is undone within a minute: change its range instead, e.g.
+`kubectl -n poisson patch hpa api-service -p '{"spec":{"minReplicas":4}}'`, then back to 2.
+
+**Automatically.** The API's HorizontalPodAutoscaler (`k8s/base/hpa.yaml`) keeps 2 to 6 copies, adding one
+when their average CPU passes 70% of the 250m each requests. In one shell:
+```bash
+kubectl -n poisson get hpa,pods -l app=api-service -w
+```
+and in another (`./docker-shell.sh` again joins the same container):
+```bash
+./scripts/load.sh 5000 32 http://136.81.243.75
+```
+The requests ask for Florida's species list, which the API fetches and compresses: they cost CPU in the
+API but never call Gemini or the fish identifier. The extra pods leave about a minute after the load stops.
+
+## Continuous deployment
+
+`.github/workflows/deploy-app.yml`: when a push to `main` (a merged pull request) changes one of the
+services or `src/deployment`, it runs CI (`ci.yml`) and, once that passes, `./docker-shell.sh
+./scripts/deploy-app.sh`, which rebuilds only the images whose files changed and rolls them out a pod at a
+time. `/deploy-app` in a commit message on `main`, or **Run workflow** under Actions, deploys whatever
+changed, as in the course's example. It needs, under the repository's **Settings > Secrets and variables >
+Actions**:
+- secret `GOOGLE_APPLICATION_CREDENTIALS`: the contents of `deployment.json`
+- variable `GCP_PROJECT`: `ac215-poisson`
+
+## Take it down
+
+```bash
+./scripts/destroy-k8s.sh
+```
+Deletes the workloads first (so GKE removes the load balancer), then the cluster and network. The static IP
+stays (`deploy_base`), so the app keeps its address when the cluster comes back. While it runs, the
+cluster costs roughly $8 a day (2 nodes, Cloud NAT, the load balancer).
+
+## Known limits
+
+- **HTTP only**, as in the course's example. Browsers allow "Use my location" only on HTTPS pages, so
+  Explore's location button is hidden here; tapping the map, a photo's GPS and the list all work. HTTPS
+  needs a domain name and a Google-managed certificate on the Gateway.
+- The regulation-refresh job stays a Cloud Run Job (`./deploy.sh rag-refresh`), and Cloud Run keeps
+  serving the app too, as a fallback.
+- `/chat`'s rate limit is kept per API pod, so with N pods a client can ask N × 10 questions a minute.

@@ -1,0 +1,57 @@
+# The regulation chat. At startup it downloads the pinned index (RAG_INDEX, published by the llm-rag
+# pipeline to gs://rag-regulation-docs/chromadb/) into /tmp and opens it in-process, so no database
+# server runs in the cluster. It acts as the rag-service Google account: Gemini on Vertex AI, and read
+# access to that bucket.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rag-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-service
+  labels: { app: rag-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: rag-service }
+  template:
+    metadata:
+      labels: { app: rag-service }
+    spec:
+      serviceAccountName: rag-service
+      enableServiceLinks: false
+      containers:
+        - name: rag-service
+          image: poisson-rag-service # pinned by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 8005 }]
+          envFrom:
+            - configMapRef: { name: poisson-config }
+          env:
+            - name: CHROMADB_PATH
+              value: /tmp/rag-index
+          resources:
+            requests: { cpu: 500m, memory: 1Gi, ephemeral-storage: 1Gi }
+            limits: { memory: 2Gi }
+          startupProbe: # downloading the index takes a little while
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-service
+spec:
+  selector: { app: rag-service }
+  ports: [{ name: http, port: 8005, targetPort: http }]

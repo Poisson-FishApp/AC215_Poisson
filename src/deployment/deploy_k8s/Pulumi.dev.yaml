@@ -1,0 +1,5 @@
+config:
+  gcp:project: ac215-poisson
+  security:gcp_service_account_email: deployment@ac215-poisson.iam.gserviceaccount.com
+  cluster:nodes: "2"
+encryptionsalt: v1:8fonhG+SkjY=:v1:e4sMlm1ZBBBzH1Fb:g+LLUDLm5HeXiaPVRW81LuusYNiskA==

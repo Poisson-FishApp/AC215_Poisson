@@ -1,6 +1,6 @@
 {
   "species": "black_crappie",
-  "confidence": 0.8344703316688538,
+  "confidence": 0.834467351436615,
   "common_name": "black crappie",
   "scientific_name": "Pomoxis nigromaculatus",
   "confirmed": true,
@@ -13,21 +13,21 @@
       "species": "black_crappie",
       "common_name": "black crappie",
       "scientific_name": "Pomoxis nigromaculatus",
-      "confidence": 0.8344703316688538,
+      "confidence": 0.834467351436615,
       "tier": "home"
     },
     {
       "species": "white_crappie",
       "common_name": "white crappie",
       "scientific_name": "Pomoxis annularis",
-      "confidence": 0.10318370163440704,
+      "confidence": 0.10318490862846375,
       "tier": "home"
     },
     {
       "species": "flier",
       "common_name": "flier",
       "scientific_name": "Centrarchus macropterus",
-      "confidence": 0.04165596514940262,
+      "confidence": 0.04165740683674812,
       "tier": "home"
     }
   ],

@@ -1,12 +1,12 @@
-[2026-11-13 01:40:52 UTC] Pipeline check against https://api-service-rzyudnmtea-uc.a.run.app with black_crappie.jpg (244 KB), caught in Georgia (true species: black crappie, Pomoxis nigromaculatus)
-[2026-11-13 01:40:53 UTC] POST /locate: 0.3 s, request 89bfaf0878314d58b160076e4a08a671 -> output/locate.json
-[2026-11-13 01:40:53 UTC] POST /detect: 0.6 s, request a17d7713a9d54ce3bd524887f4680b3e -> output/detect.json
-[2026-11-13 01:40:53 UTC] /detect: enabled=True, found=True, box=[0, 468, 661, 853], confidence=0.8821022510528564
-[2026-11-13 01:40:56 UTC] POST /predict: 2.7 s, request 178a03d62af547d3a1a33a4c4e773739 -> output/predict.json
-[2026-11-13 01:40:56 UTC] /predict: Pomoxis nigromaculatus (black_crappie), confidence 0.83, confirmed=True, model release_1794439034/bioclip-2@2957b32
-[2026-11-13 01:40:58 UTC] POST /chat: 1.7 s, request 9e13acec442543cf9237afa3ccf631d5 -> output/chat_first.json
-[2026-11-13 01:40:58 UTC] first answer: 477 characters, sources: Georgia: 2026-2027 Georgia Hunting and Fishing Regulations Guide, GEORGIA FRESHWATER FISHING › Game Species Daily Limits
-[2026-11-13 01:40:58 UTC] Question: What is the daily limit for black crappie in Georgia?
-[2026-11-13 01:40:59 UTC] POST /chat: 1.4 s, request fd00a997d87845e9aeba0cb0db664240 -> output/chat_question.json
-[2026-11-13 01:40:59 UTC] follow-up answer: 142 characters, sources: Georgia: 2026-2027 Georgia Hunting and Fishing Regulations Guide, GEORGIA FRESHWATER FISHING › Game Species Daily Limits
-[2026-11-13 01:40:59 UTC] PASSED: outputs written to pipeline/output/
+[2026-12-12 17:24:07 UTC] Pipeline check against http://136.81.243.75/api with black_crappie.jpg (244 KB), caught in Georgia (true species: black crappie, Pomoxis nigromaculatus)
+[2026-12-12 17:24:07 UTC] POST /locate: 0.2 s, request 938ffebb6f034beca247058dc467b9a1 -> output/locate.json
+[2026-12-12 17:24:07 UTC] POST /detect: 0.5 s, request 98a7d6ed60a54f6da04c593ddf64414e -> output/detect.json
+[2026-12-12 17:24:07 UTC] /detect: enabled=True, found=True, box=[0, 468, 661, 853], confidence=0.8821022510528564
+[2026-12-12 17:24:10 UTC] POST /predict: 2.6 s, request eb9a6bc401524efb9edfb9a258d41d4e -> output/predict.json
+[2026-12-12 17:24:10 UTC] /predict: Pomoxis nigromaculatus (black_crappie), confidence 0.83, confirmed=True, model release_1794439034/bioclip-2@2957b32
+[2026-12-12 17:24:12 UTC] POST /chat: 1.8 s, request 562f1f9720914cb28d2ef91c5efa3130 -> output/chat_first.json
+[2026-12-12 17:24:12 UTC] first answer: 311 characters, sources: Georgia: 2026-2027 Georgia Hunting and Fishing Regulations Guide, GEORGIA FRESHWATER FISHING › Game Species Daily Limits
+[2026-12-12 17:24:12 UTC] Question: What is the daily limit for black crappie in Georgia?
+[2026-12-12 17:24:13 UTC] POST /chat: 1.1 s, request ffe7b432e1cb49178aa55dbb3eab4383 -> output/chat_question.json
+[2026-12-12 17:24:13 UTC] follow-up answer: 96 characters, sources: Georgia: 2026-2027 Georgia Hunting and Fishing Regulations Guide, GEORGIA FRESHWATER FISHING › Game Species Daily Limits
+[2026-12-12 17:24:13 UTC] PASSED: outputs written to pipeline/output/

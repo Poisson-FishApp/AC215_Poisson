@@ -1,0 +1,41 @@
+# The web app: the built files, served by http-server (src/frontend/serve.sh). Two replicas, so the page
+# keeps loading whatever happens to a node. The browser calls the API on the same address, at /api
+# (the Gateway sends /api/* to api-service), so serve.sh writes API_BASE_URL=/api into config.js.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: { app: frontend }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: frontend }
+  template:
+    metadata:
+      labels: { app: frontend }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false # no SERVICE_PORT-style variables: the services read their own settings
+      containers:
+        - name: frontend
+          image: poisson-frontend # pinned to the pushed image by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - name: API_BASE_URL
+              value: /api
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  selector: { app: frontend }
+  ports: [{ name: http, port: 8080, targetPort: http }]
