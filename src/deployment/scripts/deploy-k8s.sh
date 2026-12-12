@@ -3,20 +3,51 @@
 # Everything specific to this project goes in a generated overlay, so k8s/ stays plain YAML.
 #   ./scripts/deploy-k8s.sh                              (STACK=dev by default)
 #   RAG_INDEX=index_... ./scripts/deploy-k8s.sh          another regulation index (default: below)
-#   ZERO_SHOT_RELEASE=release_... ./scripts/deploy-k8s.sh  another zero-shot release (default: newest)
+# The models are the versions the Vertex AI Model Registry calls "production" (scripts/models.sh).
+# To try a model without promoting it, override the registry for this deploy:
+#   ZERO_SHOT_RELEASE=release_... ./scripts/deploy-k8s.sh
+#   DETECTOR_MODEL=models/fish-detector/run_.../best.onnx ./scripts/deploy-k8s.sh
 set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 stack="${STACK:-dev}"
 output() { (cd "$1" && pulumi stack output --stack "${stack}" "$2"); }
+model_bucket="gs://poisson-app" # GCS_BUCKET in k8s/base/config.yaml: the services download from it
 
 # The regulation index rag-service serves: pinned, like Cloud Run's (deploy.sh), so publishing a new
 # one changes nothing until it's deployed on purpose
 rag_index="${RAG_INDEX:-index_20261204T154146Z}"
-# The zero-shot release location-service and zero-shot-deploy share: ZERO_SHOT_RELEASE, or the newest
-# complete one (it has release.json), as deploy.sh picks it
-release="${ZERO_SHOT_RELEASE:-$(gcloud storage ls "gs://poisson-app/models/zero-shot/release_*/release.json" \
-    | sed -n 's#.*/\(release_[0-9]*\)/release\.json$#\1#p' | sort -t_ -k2 -n | tail -1)}"
-[[ -n "${release}" ]] || { echo "No zero-shot release in gs://poisson-app/models/zero-shot/" >&2; exit 1; }
+
+# production MODEL: sets version and folder (in model_bucket, without the gs:// and a trailing /)
+production() {
+    local found
+    found="$(./scripts/models.sh production "$1")"
+    read -r version folder <<<"${found}"
+    folder="${folder%/}"
+    [[ "${folder}" == "${model_bucket}/"* ]] \
+        || { echo "$1 version ${version} is in ${folder}, outside ${model_bucket}, where the services look" >&2; exit 1; }
+    folder="${folder#"${model_bucket}/"}"
+}
+
+# The zero-shot release location-service and zero-shot-deploy share
+if [[ -n "${ZERO_SHOT_RELEASE:-}" ]]; then
+    release="${ZERO_SHOT_RELEASE}"
+    zero_shot_version="unregistered ${release}"
+else
+    production zero-shot
+    release="${folder##*/}" # models/zero-shot/release_<timestamp> -> release_<timestamp>
+    [[ "${folder}" == "models/zero-shot/${release}" ]] \
+        || { echo "zero-shot version ${version} (${folder}) is not under models/zero-shot/" >&2; exit 1; }
+    zero_shot_version="v${version} ${release}"
+fi
+# The fish detector's ONNX file, a blob name in the bucket
+if [[ -n "${DETECTOR_MODEL:-}" ]]; then
+    detector_model="${DETECTOR_MODEL}"
+    detector_version="unregistered ${detector_model}"
+else
+    production fish-detector
+    detector_model="${folder}/best.onnx"
+    detector_version="v${version} ${folder##*/}"
+fi
 
 # The cluster, from its stack; always this context, never whatever kubectl last pointed at
 cluster="$(output deploy_k8s cluster_name)"
@@ -44,6 +75,20 @@ annotate() {
 YAML
 }
 
+# model_annotation <Deployment> <version>: record the model version on its pods. The settings above
+# reach the pods through the ConfigMap, which doesn't restart them when it changes; a new annotation
+# does, so deploying another model version rolls the pods that serve it.
+model_annotation() {
+    cat <<YAML
+  - target: { kind: Deployment, name: $1 }
+    patch: |
+      - op: add
+        path: /spec/template/metadata/annotations
+        value:
+          poisson/model-version: "$2"
+YAML
+}
+
 overlay=".local/k8s-${stack}"
 mkdir -p "${overlay}"
 {
@@ -63,6 +108,7 @@ configMapGenerator:
     literals:
       - GCP_PROJECT=${GCP_PROJECT}
       - MODEL_RELEASE=${release}
+      - DETECTOR_MODEL=${detector_model}
       - RAG_INDEX=${rag_index}
 generatorOptions:
   disableNameSuffixHash: true
@@ -76,9 +122,12 @@ YAML
     for account in api-service rag-service location-service detector-service zero-shot-deploy; do
         annotate "${account}"
     done
+    model_annotation zero-shot-deploy "zero-shot ${zero_shot_version}"
+    model_annotation location-service "zero-shot ${zero_shot_version}"
+    model_annotation detector-service "fish-detector ${detector_version}"
 } > "${overlay}/kustomization.yaml"
 
-echo "Deploying with zero-shot ${release} and regulation index ${rag_index}"
+echo "Deploying with zero-shot ${zero_shot_version}, fish-detector ${detector_version} and regulation index ${rag_index}"
 kubectl --context "${context}" apply -k "${overlay}"
 
 # The fish identifier is last and slowest: it downloads 1.7 GB of weights and loads the model

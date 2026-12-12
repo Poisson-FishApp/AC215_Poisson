@@ -89,7 +89,9 @@ Where results go:
   the GCS path in the run summary.
 - **GCS** (with `--upload`): `best.pt`, `best.onnx` and `metrics.json` in
   `gs://poisson-app/models/fish-detector/run_<timestamp>/`. The script prints
-  the matching `DETECTOR_MODEL` value.
+  the command that registers it as a new `fish-detector` version in the
+  Vertex AI Model Registry, which is what the GKE deployment serves (see
+  [src/deployment](../deployment/README.md#model-versions)).
 
 The two runs below predate W&B logging in `train.py`; `wandb_backfill.py`
 recreated them in W&B from their GCS metrics and console log.
@@ -122,8 +124,10 @@ inert until `DETECTOR_MODEL` points at them.
 ## Serving
 
 `detector-service` (port 8004) is on by default and serves
-`models/fish-detector/run_1794104166/best.onnx`. To serve a new run, set
-`DETECTOR_MODEL` to the printed value; `DETECTOR_ENABLED=false` turns the
+`models/fish-detector/run_1794104166/best.onnx`. On GKE, it serves the
+`fish-detector` version marked `production` in the Vertex AI Model Registry
+(register and promote a new run with `src/deployment/scripts/models.sh`);
+elsewhere, set `DETECTOR_MODEL` to the run's `best.onnx`; `DETECTOR_ENABLED=false` turns the
 feature off. It returns every fish box above `DETECTOR_CONF` (0.30), with
 duplicates merged (NMS) and at most `DETECTOR_MAX_BOXES` (5), most confident
 first, each expanded by `DETECTOR_MARGIN` (0.15) on each side because FishNet

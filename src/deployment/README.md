@@ -67,6 +67,16 @@ Why not the course's sizes: the fish identifier (BioCLIP 2 on CPU, no GPU quota)
   (`gcloud iam service-accounts keys create`); never commit it.
 - The Cloud Run setup already done once (`./deploy.sh setup` from the repo root): the image repository
   and the services' Google service accounts.
+- For the model registry, the deployment account also needs **Vertex AI User**, granted once by a project
+  owner:
+  ```bash
+  gcloud projects add-iam-policy-binding ac215-poisson \
+    --member serviceAccount:deployment@ac215-poisson.iam.gserviceaccount.com \
+    --role roles/aiplatform.user --condition None
+  ```
+  or, in the Console, IAM & Admin → IAM → the `deployment` account → edit → add the Vertex AI User role.
+- The models registered and promoted (below, [Model versions](#model-versions)): `deploy-k8s.sh` stops if
+  either model has no `production` version.
 
 ## Deploy
 
@@ -104,6 +114,50 @@ kubectl -n poisson get pods,svc,hpa
 kubectl -n poisson get gateway,httproute
 kubectl -n poisson logs deploy/api-service --tail 20
 ```
+
+## Model versions
+
+The models are versioned in the **Vertex AI Model Registry** (Vertex AI → Model Registry, us-central1).
+The files stay where training publishes them, one folder per version, never overwritten; the registry
+records each version and which one is in production:
+
+| Registered model | Version folder | Served by |
+|---|---|---|
+| `fish-detector` | `gs://poisson-app/models/fish-detector/run_<ts>/` (`best.onnx`, `metrics.json`) | `detector-service` |
+| `zero-shot` | `gs://poisson-app/models/zero-shot/release_<ts>/` (`release.json` names its BioCLIP 2 weights) | `zero-shot-deploy`, `location-service` |
+
+Each version also records its serving image in Artifact Registry (pinned by digest, from `deploy_images`)
+and a description made from the scores published with it (`metrics.json`, `release.json`).
+`deploy-k8s.sh` deploys the version with the `production` alias, and labels the pods with it
+(`poisson/model-version`), so a new version rolls only the pods that serve it.
+
+In the deployment container:
+
+```bash
+./scripts/models.sh list                                   # every version, its aliases and folder
+./scripts/models.sh register fish-detector gs://poisson-app/models/fish-detector/run_<ts>/
+./scripts/models.sh promote fish-detector 2                # "production" -> version 2
+./scripts/deploy-k8s.sh                                    # serve it
+```
+
+`register` makes a new version once per folder (again on the same folder, it finds the existing one);
+`--promote` also moves `production` to it. Rolling back is promoting the earlier version and deploying.
+Promoting changes nothing until the next deploy: run `./scripts/deploy-k8s.sh`, or **Run workflow** on
+Deploy app.
+
+The first time, register what is in production today:
+
+```bash
+./scripts/models.sh register fish-detector gs://poisson-app/models/fish-detector/run_1794104166/ --promote
+gcloud storage ls gs://poisson-app/models/zero-shot/          # the newest complete release_<ts>/
+./scripts/models.sh register zero-shot gs://poisson-app/models/zero-shot/release_<ts>/ --promote
+```
+
+To try a model without touching the registry, override it for one deploy: `ZERO_SHOT_RELEASE=release_<ts>`
+or `DETECTOR_MODEL=models/fish-detector/run_<ts>/best.onnx` before `./scripts/deploy-k8s.sh`.
+
+Turning on object versioning for the bucket (`gcloud storage buckets update gs://poisson-app
+--versioning`) keeps a registered version's files recoverable even if someone overwrites them by mistake.
 
 ## Scaling
 
