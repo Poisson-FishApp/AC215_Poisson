@@ -61,6 +61,14 @@ sh src/zero-shot/docker-shell.sh --pipeline   # cli.py --pipeline, then a shell
 - **Who uses it.** `zero-shot-deploy` (the classes) and `location-service` (the boundaries) always load the same release: `ZERO_SHOT_RELEASE` in Docker Compose (default `latest`), or the newest release at deploy time, pinned, on Cloud Run. On GKE, the release registered as `zero-shot` and promoted to `production` in the Vertex AI Model Registry (`src/deployment/scripts/models.sh`).
 - **Scores decide deployment.** Promotion runs the deployment gate on the scores in `release.json`: a release without them, or below the thresholds (or worse than production), isn't promoted. Run `--evaluate` before `--publish`. Metrics and thresholds: [docs/model-validation.md](../../docs/model-validation.md).
 
+### The Vertex AI pipeline
+
+`vertex_pipeline.py` runs the same steps on Vertex AI for one commit: `checkout` (the repo at that commit) → `build_classes` (`--pull-data --pools`) → `evaluate_release` (`--evaluate` on the test bundle in `gs://poisson-app/eval/combined_latest_test/`, then the deployment thresholds) → and, when asked to publish and the thresholds are met:
+- **`publish_release`** if `classes.csv` came out as committed: `release.py` publishes, then GitHub's Promote model workflow gates the release against production, promotes and deploys it;
+- **`propose_classes`** if it changed (newer data): the new `classes.csv` and its scores go to a pull request (the Classes refresh workflow) instead; merging it runs the pipeline again, which then publishes.
+
+Its image (`Dockerfile.pipeline`, about 2.3 GB) holds only the dependencies, on CPU: the code comes from the commit, and the test photos' BioCLIP features are cached in the bundle, so evaluating takes about a minute. The Retrain workflow submits it when this folder's code, `classes.csv` or data versions change on `main`; by hand, in the deployment container (`src/deployment`): `./scripts/retrain.sh zero-shot --commit <SHA> [--publish]`. Pure helpers are in `pipeline_steps.py`, tested by `tests/` (CI runs them). The whole flow: [docs/ml-pipeline.md](../../docs/ml-pipeline.md).
+
 ## Classes: the RAG's species and the species anglers catch
 
 `classes.csv` (1,974 classes) is built in two steps, so a region's accuracy doesn't depend on how many regulation documents it has:

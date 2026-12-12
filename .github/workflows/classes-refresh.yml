@@ -1,0 +1,84 @@
+# New zero-shot classes for review. When the zero-shot pipeline rebuilds classes.csv from newer data and the
+# result differs from the committed one (and meets the thresholds), it uploads the new classes.csv and its
+# scores and sends repository_dispatch "classes-changed". This opens a pull request with them. Merging it
+# changes src/zero-shot/classes.csv on main, so the Retrain workflow runs the pipeline on that commit, which
+# then publishes the release (the Promote workflow gates it against production and deploys it).
+#
+# Needs: secret GOOGLE_APPLICATION_CREDENTIALS, variable GCP_PROJECT, and Settings > Actions > General >
+# "Allow GitHub Actions to create and approve pull requests".
+name: Classes refresh
+run-name: Classes refresh (${{ github.event.client_payload.folder }})
+
+on:
+  repository_dispatch:
+    types: [classes-changed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  pull-request:
+    name: Open a pull request
+    runs-on: ubuntu-latest
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      GCP_ZONE: ${{ vars.GCP_ZONE || 'us-central1-a' }}
+      FOLDER: ${{ github.event.client_payload.folder }}
+      COMMIT: ${{ github.event.client_payload.commit }}
+    steps:
+      # The payload comes from the pipeline; only accept what it sends
+      - name: Check the payload
+        run: |
+          [[ "${FOLDER}" =~ ^gs://[a-z0-9._-]+/models/zero-shot/candidates/[A-Za-z0-9_]+/$ ]] || { echo "::error::Bad folder: ${FOLDER}"; exit 1; }
+          [[ "${COMMIT}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Bad commit: ${COMMIT}"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Put the deployment key where the deployment container looks
+        env:
+          KEY: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/secrets"
+          (umask 077 && printf '%s' "${KEY}" >"${RUNNER_TEMP}/secrets/deployment.json")
+          echo "SECRETS_DIR=${RUNNER_TEMP}/secrets" >>"${GITHUB_ENV}"
+      - name: Download the new classes and their scores
+        working-directory: src/deployment
+        run: ./docker-shell.sh -c "mkdir -p .local/candidate && gcloud storage cp '${FOLDER}classes.csv' '${FOLDER}summary.json' .local/candidate/"
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="$(basename "${FOLDER%/}")"
+          branch="classes-refresh/${name}"
+          python3 - "${COMMIT}" "${FOLDER}" >"${RUNNER_TEMP}/body.md" <<'EOF'
+          import csv, json, sys
+          commit, folder = sys.argv[1:3]
+          old = {r["class_key"] for r in csv.DictReader(open("src/zero-shot/classes.csv", encoding="utf-8"))}
+          new = {r["class_key"] for r in csv.DictReader(open("src/deployment/.local/candidate/classes.csv", encoding="utf-8"))}
+          summary = json.load(open("src/deployment/.local/candidate/summary.json"))
+          located = next((r for r in summary.get("located") or [] if r.get("tier") == "all"), {})
+          print(f"The zero-shot pipeline rebuilt `classes.csv` from the data versions of {commit[:12]} and it changed: "
+                f"**{len(new)} classes** ({len(new - old)} added, {len(old - new)} removed). The scores below meet "
+                "the deployment thresholds (docs/model-validation.md).\n")
+          print("| Metric | Value |\n|---|---:|")
+          for label, value in (("Top-1, located photos (state prior)", located.get("state prior accuracy")),
+                               ("Right when answering (>= 0.7)", located.get("state prior right")),
+                               ("Share answered", located.get("state prior answered")),
+                               ("Top-3, all photos", summary.get("top_3_accuracy"))):
+              print(f"| {label} | {value:.4f} |" if isinstance(value, float) else f"| {label} | - |")
+          for title, keys in (("Added", sorted(new - old)), ("Removed", sorted(old - new))):
+              if keys:
+                  print(f"\n**{title}:** " + ", ".join(f"`{k}`" for k in keys[:60]) + (" ..." if len(keys) > 60 else ""))
+          print(f"\nMerging this runs the pipeline on the merge commit: it publishes the release, and the Promote "
+                f"workflow compares it with production before deploying it. Files: `{folder}`")
+          EOF
+          cp src/deployment/.local/candidate/classes.csv src/zero-shot/classes.csv
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add src/zero-shot/classes.csv
+          git commit -m "Zero-shot classes from newer data (${name})"
+          git push origin "${branch}"
+          gh pr create --base main --head "${branch}" --title "Zero-shot classes refresh (${name})" --body-file "${RUNNER_TEMP}/body.md"

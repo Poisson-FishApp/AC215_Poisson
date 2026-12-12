@@ -61,6 +61,11 @@
         "equals": 1.0,
         "description": "trained on all the training data, not a smoke run"
       }
+    },
+    "retrain": {
+      "min_new_data": 0.2,
+      "min_days_between": 30,
+      "description": "the weekly check retrains when the iNaturalist training photos have grown by min_new_data (a share) since the production run, and that run is at least min_days_between days old"
     }
   }
 }

@@ -27,9 +27,9 @@ gate.
                      nothing is published)                              description         than production)
 ```
 
-1. **Pipeline gate** (detector). The Vertex AI pipeline's `evaluate_detector` step checks the trained weights
-   against the minimums. `publish_detector` uploads them only if they pass
-   ([vertex_pipeline.py](../src/fish-detection/vertex_pipeline.py)).
+1. **Pipeline gate** (both models). Each Vertex AI pipeline's evaluation step checks the new model against the
+   minimums, and its publishing step uploads the model only if they pass
+   ([detector](../src/fish-detection/vertex_pipeline.py), [fish identifier](../src/zero-shot/vertex_pipeline.py)).
 2. **At registration** (`scripts/models.sh register`). Every candidate is registered, so its scores stay on
    record, and the gate's verdict is added to the version's description in the Model Registry (`gate: passed`
    or `gate: FAILED <metrics>`).
@@ -131,5 +131,6 @@ today's production scores. The detector pipeline reads the minimums when it is c
   closer to real use.
 - **`--force` bypasses the deployment gate.** It is there for rollbacks and is printed in the job's output;
   it doesn't change the scores on record.
-- **Retraining and promotion are started by hand for now.** The gate decides *whether* a version may be
-  deployed, not *when* to retrain.
+- **The gate decides *whether* a version may be deployed, not *when* to retrain.** What starts retraining (code
+  and data changes, the detector's weekly data check) and how a published model is promoted and deployed:
+  [ml-pipeline.md](ml-pipeline.md).

@@ -42,10 +42,14 @@ PIPELINE_ROOT = os.environ.get("PIPELINE_ROOT", f"gs://{BUCKET}/vertex-pipelines
 IMAGE = os.environ.get("PIPELINE_IMAGE", f"{REGION}-docker.pkg.dev/{PROJECT}/poisson/fish-detection-pipeline:latest")
 # e.g. NVIDIA_TESLA_T4: compile-time, applies to the pseudo-label and train steps
 ACCELERATOR = os.environ.get("ACCELERATOR", "")
-SPEC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vertex_pipeline.json")
+# Where the compiled spec goes (PIPELINE_SPEC: elsewhere, e.g. when this folder is mounted read-only)
+SPEC = os.environ.get("PIPELINE_SPEC") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "vertex_pipeline.json"
+)
 
 INAT_IMAGES = f"gs://{BUCKET}/inaturalist/beta/images/train"
 MODELS_URI = f"gs://{BUCKET}/models/fish-detector"
+REPO = os.environ.get("GITHUB_REPOSITORY", "Poisson-FishApp/Poisson")  # the publish step notifies it
 
 # The deployment gate's minimums for the detector (the same file models.sh promote checks)
 THRESHOLDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "deployment", "model_thresholds.json")
@@ -199,21 +203,70 @@ def evaluate_detector(dataset: Input[Dataset], model: Input[Model], minimums: di
 
 
 @dsl.component(base_image=IMAGE)
-def publish_detector(model: Input[Model], models_uri: str) -> str:
-    """Upload weights that passed evaluation to <models_uri>/run_<ts>/ (best.pt, best.onnx, metrics.json),
-    as train.py --upload does; returns that folder. Registering and promoting it is the next step."""
+def publish_detector(
+    model: Input[Model],
+    fishnet: Input[Dataset],
+    labeled: Input[Dataset],
+    inat_images: str,
+    models_uri: str,
+    repo: str,
+    token_secret: str,
+    notify: bool,
+) -> str:
+    """Upload weights that passed evaluation to <models_uri>/run_<ts>/ (best.pt, best.onnx, metrics.json, and
+    data.json: how much data trained them, for the Retrain workflow's new-data check), as train.py --upload
+    does. Then start the Promote workflow (model-published): register, gate vs production, promote, deploy."""
+    import json
+    import os
+    import shutil
     import sys
     import time
+    import urllib.request
 
     sys.path.insert(0, "/app")
     from pipeline_utils import upload_dir
 
+    out = "/tmp/publish"
+    shutil.copytree(model.path, out)
+    data = {
+        "fishnet_frames": fishnet.metadata.get("fishnet_frames"),
+        "inat_photos": labeled.metadata.get("inat_photos"),
+        "inat_images": inat_images,
+        "trained_at": int(time.time()),
+    }
+    with open(os.path.join(out, "data.json"), "w") as f:
+        json.dump(data, f, indent=2)
     folder = f"{models_uri.rstrip('/')}/run_{int(time.time())}"
-    upload_dir(model.path, folder)
-    print(
-        f"Published {folder}/\nRegister it (src/deployment, in its container):\n"
-        f"  ./scripts/models.sh register fish-detector {folder}/ [--promote]"
-    )
+    upload_dir(out, folder)
+    print(f"Published {folder}/ ({json.dumps(data)})")
+
+    if notify:
+        from google.cloud import secretmanager
+
+        project = os.environ.get("CLOUD_ML_PROJECT_ID", "ac215-poisson")
+        name = f"projects/{project}/secrets/{token_secret}/versions/latest"
+        token = (
+            secretmanager.SecretManagerServiceClient().access_secret_version(name=name).payload.data.decode().strip()
+        )
+        body = {"event_type": "model-published", "client_payload": {"model": "fish-detector", "folder": f"{folder}/"}}
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/dispatches",
+            data=json.dumps(body).encode(),
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if response.status != 204:
+                raise RuntimeError(f"GitHub answered {response.status} to repository_dispatch model-published")
+        print(f"Notified {repo}: model-published, so the Promote workflow registers and gates it")
+    else:
+        print(
+            f"Register it (src/deployment, in its container):\n  ./scripts/models.sh register fish-detector {folder}/"
+        )
     return folder
 
 
@@ -233,6 +286,9 @@ def fish_detector_pipeline(
     publish: bool = False,
     minimums: dict = MINIMUMS,
     models_uri: str = MODELS_URI,
+    notify: bool = True,
+    repo: str = REPO,
+    token_secret: str = "rag-refresh-github-token",
 ):
     prep = prepare_fishnet(frame_limit=fishnet_frames)
     prep.set_cpu_limit("8").set_memory_limit("16G")
@@ -248,10 +304,20 @@ def fish_detector_pipeline(
     evaluated = evaluate_detector(dataset=labeled.outputs["dataset"], model=trained.outputs["model"], minimums=minimums)
     evaluated.set_cpu_limit("8").set_memory_limit("16G")
 
-    # Only weights that meet the thresholds ever reach the bucket
+    # Only weights that meet the thresholds ever reach the bucket; publishing (and notifying) is never cached
     with dsl.If(publish == True, name="publish-requested"):  # noqa: E712 (a pipeline condition, not Python)
         with dsl.If(evaluated.outputs["Output"] == "pass", name="meets-thresholds"):
-            publish_detector(model=trained.outputs["model"], models_uri=models_uri)
+            published = publish_detector(
+                model=trained.outputs["model"],
+                fishnet=prep.outputs["dataset"],
+                labeled=labeled.outputs["dataset"],
+                inat_images=inat_images,
+                models_uri=models_uri,
+                repo=repo,
+                token_secret=token_secret,
+                notify=notify,
+            )
+            published.set_caching_options(False)
 
     if ACCELERATOR:  # GPU for the two model-heavy steps
         for step in (labeled, trained):
@@ -279,6 +345,8 @@ def main(args):
     params = dict(SMOKE) if args.smoke else {}
     if args.publish:
         params["publish"] = True
+    if args.no_notify:
+        params["notify"] = False
     job = aiplatform.PipelineJob(
         display_name="fish-detector-training",
         template_path=SPEC,
@@ -286,7 +354,7 @@ def main(args):
         parameter_values=params,
         enable_caching=not args.no_cache,
     )
-    job.submit()
+    job.submit(service_account=os.environ.get("PIPELINE_SERVICE_ACCOUNT") or None)
     print(f"\nSubmitted. Watch it at:\n{job._dashboard_uri()}")
 
 
@@ -295,6 +363,7 @@ if __name__ == "__main__":
     p.add_argument("--compile", action="store_true", help="only write vertex_pipeline.json")
     p.add_argument("--submit", action="store_true", help="compile, then run on Vertex AI")
     p.add_argument("--smoke", action="store_true", help="small CPU run to prove the DAG")
-    p.add_argument("--publish", action="store_true", help="upload the weights to GCS like a real run")
+    p.add_argument("--publish", action="store_true", help="upload the weights if they meet the thresholds")
+    p.add_argument("--no-notify", action="store_true", help="don't start the Promote workflow after publishing")
     p.add_argument("--no-cache", action="store_true", help="rerun every step even if inputs match")
     main(p.parse_args())

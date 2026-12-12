@@ -40,6 +40,7 @@ __pycache__
 /src/fish-detection/wandb/
 /src/fish-detection/*.pt
 /src/fish-detection/vertex_pipeline.json
+/src/zero-shot/vertex_pipeline.json
 
 # ZERO-SHOT
 # Test splits fetched for evaluate.py (dvc get from image-preprocessing's dataset tags)

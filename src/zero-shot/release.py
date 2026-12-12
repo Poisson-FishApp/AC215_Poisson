@@ -126,7 +126,8 @@ def build():
 
 
 def upload(out):
-    """Upload a built release; release.json goes last, so a release only counts once it's complete."""
+    """Upload a built release; release.json goes last, so a release only counts once it's complete.
+    Returns the release's folder, gs://<bucket>/models/zero-shot/<release>/."""
     store = model_store.bucket()
     name = os.path.basename(out)
     for filename in ("classes.csv", "text_features.pt", "jurisdictions.geojson", "release.json"):
@@ -138,7 +139,8 @@ def upload(out):
         f"  ./scripts/models.sh register zero-shot gs://{model_store.GCS_BUCKET}/{GCS_PREFIX}/{name}/ [--promote]\n"
         f"Locally, zero-shot-deploy serves it as MODEL_RELEASE={name}, or as 'latest'."
     )
+    return f"gs://{model_store.GCS_BUCKET}/{GCS_PREFIX}/{name}/"
 
 
 def publish():
-    upload(build())
+    return upload(build())
