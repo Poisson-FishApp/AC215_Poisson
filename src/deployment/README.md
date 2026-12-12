@@ -31,8 +31,10 @@ change merged into `main`.
   needs. Inside the cluster the API calls the other services on plain `http://`, so it sends no ID
   tokens (`api/service_auth.py`).
 - **No cold starts.** Unlike Cloud Run, which scales to zero, at least one copy of every service is always
-  running. The fish identifier takes a few minutes to start (it downloads 1.7 GB of weights), and its
-  rolling update keeps the old copy answering until the new one is ready.
+  running. The fish identifier takes a few minutes to start (it downloads 1.7 GB of weights). Its update
+  stops the old copy before starting the new one, because the two nodes have no room for both (it
+  requests 2.5 CPUs): fish identification is unavailable for those minutes, only when that service or
+  its model version changes. The other services roll a pod at a time, without a gap.
 - **Pinned data.** `rag-service` serves a pinned regulation index (`RAG_INDEX` in
   `scripts/deploy-k8s.sh`, the same as `deploy.sh`'s), and `location-service` and `zero-shot-deploy`
   share one zero-shot release, the newest complete one at deploy time.

@@ -16,9 +16,17 @@ spec:
   replicas: 1
   selector:
     matchLabels: { app: zero-shot-deploy }
+  # Stop the old copy, then start the new one. It requests 2.5 of a node's 3.9 CPUs, so the two nodes
+  # never have room for a second copy alongside the first: with maxSurge 1, the new pod stayed Pending
+  # until the rollout timed out. The cost is no fish identification for the 5-10 minutes the new copy
+  # takes to start, only when this Deployment changes (a new image or a promoted zero-shot version);
+  # the rest of the app keeps working.
   strategy:
     type: RollingUpdate
-    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } # the old copy answers until the new one is ready
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  # The default 10 minutes is about what the startup probe alone allows (image pull, then the 1.7 GB
+  # weights download); 15 minutes matches deploy-k8s.sh's rollout wait
+  progressDeadlineSeconds: 900
   template:
     metadata:
       labels: { app: zero-shot-deploy }
