@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 """Vertex AI pipeline for the fish detector: the whole workflow as one managed DAG.
 
-  prepare_fishnet ──▶ pseudo_label_inat ──▶ train_detector ──▶ evaluate_detector
-  (public FishNet     (YOLO-World boxes     (fine-tune nano    (mAP on the mixed
-   zip ▶ YOLO dataset)  for angler photos)    YOLO, W&B-logged)   val split)
+  prepare_fishnet ──▶ pseudo_label_inat ──▶ train_detector ──▶ evaluate_detector ──▶ publish_detector
+  (public FishNet     (YOLO-World boxes     (fine-tune nano    (mAP on the mixed     (only with --publish
+   zip ▶ YOLO dataset)  for angler photos)    YOLO, W&B-logged)   val split, vs the     and if evaluation
+                                                                  thresholds)           passed)
 
 Each step runs the corresponding script from this folder in the pipeline image
 (Dockerfile here, built by Cloud Build), passing the growing YOLO dataset between
@@ -15,14 +16,20 @@ steps as a Vertex artifact in gs://poisson-app/vertex-pipelines/.
 
 Defaults are the real training (every FishNet frame and iNaturalist photo,
 35 epochs); --smoke shrinks every knob so the DAG runs end to end on CPU in
-under an hour. --publish makes train.py upload the weights to
-gs://poisson-app/models/fish-detector/run_<ts>/ like a manual run (still inert:
-nothing serves them until DETECTOR_MODEL points there). The train step logs to
-W&B when the wandb-api-key secret exists (Secret Manager), matching train.py's
-tracking everywhere else.
+under an hour. The train step logs to W&B when the wandb-api-key secret exists
+(Secret Manager), matching train.py's tracking everywhere else.
+
+Validation: evaluate_detector checks the trained weights against the minimums
+for fish-detector in src/deployment/model_thresholds.json (read when the
+pipeline is compiled; docs/model-validation.md). With --publish, a run that
+meets them is uploaded to gs://poisson-app/models/fish-detector/run_<ts>/; one
+that doesn't is never uploaded. Uploaded weights are still inert: they serve only
+once registered and promoted (src/deployment/scripts/models.sh, whose promote
+also compares them with the production version).
 """
 
 import argparse
+import json
 import os
 
 from kfp import compiler, dsl
@@ -38,6 +45,12 @@ ACCELERATOR = os.environ.get("ACCELERATOR", "")
 SPEC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vertex_pipeline.json")
 
 INAT_IMAGES = f"gs://{BUCKET}/inaturalist/beta/images/train"
+MODELS_URI = f"gs://{BUCKET}/models/fish-detector"
+
+# The deployment gate's minimums for the detector (the same file models.sh promote checks)
+THRESHOLDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "deployment", "model_thresholds.json")
+with open(THRESHOLDS, encoding="utf-8") as f:
+    MINIMUMS = {name: rule["min"] for name, rule in json.load(f)["fish-detector"]["metrics"].items() if "min" in rule}
 
 
 @dsl.component(base_image=IMAGE)
@@ -96,11 +109,11 @@ def train_detector(
     epochs: int,
     batch: int,
     imgsz: int,
-    publish: bool,
     model: Output[Model],
     metrics: Output[Metrics],
 ):
-    """Fine-tune the nano YOLO with train.py (its W&B logging and GCS upload included)."""
+    """Fine-tune the nano YOLO with train.py (its W&B logging included). Nothing is uploaded here:
+    publish_detector does that, and only for weights that passed evaluate_detector."""
     import glob
     import json
     import os
@@ -140,8 +153,6 @@ def train_detector(
         "--imgsz",
         str(imgsz),
     ]
-    if publish:
-        cmd.append("--upload")
     subprocess.run(cmd, check=True, cwd="/app", env=env)
 
     best = max(glob.glob("/app/runs/*/weights/best.pt"), key=os.path.getmtime)
@@ -154,8 +165,9 @@ def train_detector(
 
 
 @dsl.component(base_image=IMAGE)
-def evaluate_detector(dataset: Input[Dataset], model: Input[Model], metrics: Output[Metrics]):
-    """Standalone evaluation of the trained weights on the mixed val split."""
+def evaluate_detector(dataset: Input[Dataset], model: Input[Model], minimums: dict, metrics: Output[Metrics]) -> str:
+    """Standalone evaluation of the trained weights on the mixed val split, checked against the
+    deployment gate's minimums. Returns "pass" or "fail" (publish_detector runs only on "pass")."""
     import sys
 
     sys.path.insert(0, "/app")
@@ -168,14 +180,46 @@ def evaluate_detector(dataset: Input[Dataset], model: Input[Model], metrics: Out
         f.write(f"path: {yolo}\ntrain: images/train\nval: images/val\nnames:\n  0: fish\n")
 
     result = YOLO(f"{model.path}/best.pt").val(data=f"{yolo}/fish.yaml")
-    metrics.log_metric("mAP50", float(result.box.map50))
-    metrics.log_metric("mAP50_95", float(result.box.map))
-    metrics.log_metric("precision", float(result.box.mp))
-    metrics.log_metric("recall", float(result.box.mr))
+    scores = {
+        "mAP50": float(result.box.map50),
+        "mAP50_95": float(result.box.map),
+        "precision": float(result.box.mp),
+        "recall": float(result.box.mr),
+    }
+    for name, value in scores.items():
+        metrics.log_metric(name, value)
+    failures = [
+        f"{name} {scores[name]:.4f} < {minimum}"
+        for name, minimum in minimums.items()
+        if name in scores and scores[name] < minimum
+    ]
+    metrics.log_metric("meets_thresholds", 0 if failures else 1)
+    print("Meets the deployment thresholds" if not failures else "Below the thresholds: " + "; ".join(failures))
+    return "fail" if failures else "pass"
+
+
+@dsl.component(base_image=IMAGE)
+def publish_detector(model: Input[Model], models_uri: str) -> str:
+    """Upload weights that passed evaluation to <models_uri>/run_<ts>/ (best.pt, best.onnx, metrics.json),
+    as train.py --upload does; returns that folder. Registering and promoting it is the next step."""
+    import sys
+    import time
+
+    sys.path.insert(0, "/app")
+    from pipeline_utils import upload_dir
+
+    folder = f"{models_uri.rstrip('/')}/run_{int(time.time())}"
+    upload_dir(model.path, folder)
+    print(
+        f"Published {folder}/\nRegister it (src/deployment, in its container):\n"
+        f"  ./scripts/models.sh register fish-detector {folder}/ [--promote]"
+    )
+    return folder
 
 
 @dsl.pipeline(
-    name="fish-detector-training", description="FishNet prep -> iNaturalist pseudo-labels -> train -> evaluate"
+    name="fish-detector-training",
+    description="FishNet prep -> iNaturalist pseudo-labels -> train -> evaluate -> publish if it meets the thresholds",
 )
 def fish_detector_pipeline(
     fishnet_frames: int = 0,  # 0 = every labeled frame (~86k)
@@ -187,6 +231,8 @@ def fish_detector_pipeline(
     batch: int = 16,
     imgsz: int = 640,
     publish: bool = False,
+    minimums: dict = MINIMUMS,
+    models_uri: str = MODELS_URI,
 ):
     prep = prepare_fishnet(frame_limit=fishnet_frames)
     prep.set_cpu_limit("8").set_memory_limit("16G")
@@ -196,13 +242,16 @@ def fish_detector_pipeline(
     )
     labeled.set_cpu_limit("8").set_memory_limit("16G")
 
-    trained = train_detector(
-        dataset=labeled.outputs["dataset"], epochs=epochs, batch=batch, imgsz=imgsz, publish=publish
-    )
+    trained = train_detector(dataset=labeled.outputs["dataset"], epochs=epochs, batch=batch, imgsz=imgsz)
     trained.set_cpu_limit("8").set_memory_limit("32G")
 
-    evaluated = evaluate_detector(dataset=labeled.outputs["dataset"], model=trained.outputs["model"])
+    evaluated = evaluate_detector(dataset=labeled.outputs["dataset"], model=trained.outputs["model"], minimums=minimums)
     evaluated.set_cpu_limit("8").set_memory_limit("16G")
+
+    # Only weights that meet the thresholds ever reach the bucket
+    with dsl.If(publish == True, name="publish-requested"):  # noqa: E712 (a pipeline condition, not Python)
+        with dsl.If(evaluated.outputs["Output"] == "pass", name="meets-thresholds"):
+            publish_detector(model=trained.outputs["model"], models_uri=models_uri)
 
     if ACCELERATOR:  # GPU for the two model-heavy steps
         for step in (labeled, trained):

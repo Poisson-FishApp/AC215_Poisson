@@ -143,9 +143,15 @@ In the deployment container:
 ```
 
 `register` makes a new version once per folder (again on the same folder, it finds the existing one);
-`--promote` also moves `production` to it. Rolling back is promoting the earlier version and deploying.
-Promoting changes nothing until the next deploy: run `./scripts/deploy-k8s.sh`, or **Run workflow** on
-Deploy app.
+`--promote` also moves `production` to it. Promoting changes nothing until the next deploy: run
+`./scripts/deploy-k8s.sh`, or **Run workflow** on Deploy app.
+
+**The deployment gate.** `promote` moves `production` only if the version's published scores meet the
+thresholds in `model_thresholds.json` and aren't worse than the production version's by more than each
+metric allows (`model_gate.py`); otherwise it prints each check and stops. `register` records every
+candidate and notes the gate's verdict in the version's description. Rolling back to an older version
+usually means accepting lower scores, so it takes `promote <model> <version> --force`. The metrics,
+thresholds and why they were chosen: [docs/model-validation.md](../../docs/model-validation.md).
 
 The first time, register what is in production today:
 
