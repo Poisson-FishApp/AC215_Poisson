@@ -45,7 +45,7 @@ Three principles hold throughout:
 | Tool | Used for |
 |---|---|
 | [pytest](https://docs.pytest.org/) | All Python tests (unit, integration, system) |
-| [pytest-cov](https://pytest-cov.readthedocs.io/) (coverage.py) | Python coverage reports (terminal, XML, HTML) and the 50% minimum |
+| [pytest-cov](https://pytest-cov.readthedocs.io/) (coverage.py) | Python coverage reports (terminal, XML, HTML) and the 70% minimum |
 | FastAPI's `TestClient` (httpx) | Integration tests: calls a service's app in-process, without starting a server |
 | [httpx](https://www.python-httpx.org/) | System tests: real HTTP requests to the running containers |
 | [Vitest](https://vitest.dev/) + [Testing Library](https://testing-library.com/) + jsdom | Frontend tests: components and helpers |
@@ -99,11 +99,11 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 28 | 56 | 5 | 96% |
+| api-service | 28 | 56 | 5 | 97% |
 | location-service | 52 | 8 | — | 88% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
-| llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 76% |
+| llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 77% |
 | frontend | 108 (Vitest) | | | 85% |
 
 - **api-service.**
@@ -205,11 +205,12 @@ cd src/api-service && uv run pytest tests/unit tests/integration --cov --cov-rep
 open htmlcov/index.html   # line-by-line: what ran and what didn't
 ```
 
-In Docker, as CI does it: `docker run --rm poisson-api-service:test pytest tests/unit tests/integration --cov --cov-fail-under=50`.
+In Docker, as CI does it: `docker run --rm poisson-api-service:test pytest tests/unit tests/integration --cov --cov-fail-under=70`.
 
-**The minimum is 50% line coverage for each backend service** (api-service, location-service,
+**The minimum is 70% line coverage for each backend service**, the course's requirement for API and backend
+code (api-service, location-service,
 detector-service, zero-shot-deploy, rag-service), measured over its unit and integration tests together; CI fails below it
-(`--cov-fail-under=50`). What's measured is set in each service's `pyproject.toml` under
+(`--cov-fail-under=70`). What's measured is set in each service's `pyproject.toml` under
 `[tool.coverage.run]`:
 
 - api-service: the `api/` package.
@@ -254,7 +255,7 @@ build ─┬─ unit-tests ──┤
 | **build** | Builds each Python service's `test` image once (api-service, location-service, detector-service, rag-service, zero-shot-deploy), with layer caching, and shares it with the next jobs |
 | **unit-tests** | `pytest tests/unit` in each service's image |
 | **integration-tests** | `pytest tests/integration` in each service's image |
-| **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=50` in each image; HTML report saved |
+| **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=70` in each image; HTML report saved |
 | **deployment** | `./docker-shell.sh ./scripts/check.sh` in `src/deployment`: shellcheck on the deployment scripts, Ruff on the Pulumi programs, and a render of the Kubernetes YAML (`kubectl kustomize k8s/gke`); no Google Cloud key |
 | **system-tests** | Starts `docker-compose.ci.yml`, checks http://localhost:8080 and http://localhost:9000 answer, runs `tests/system`, prints every container's log, stops the app |
 | **test-summary** | A table of every job's result; fails the run if any job failed |

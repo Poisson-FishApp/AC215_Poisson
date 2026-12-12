@@ -208,12 +208,13 @@ jobs:
           service: ${{ matrix.service }}
       - run: mkdir -p reports && chmod 777 reports
       # Unit + integration together; what's measured is set in each service's pyproject.toml ([tool.coverage.run])
-      - name: pytest --cov (fails below 50%)
+      # 70%: the course's minimum line coverage for API and backend code (test_report.py's MIN_COVERAGE too)
+      - name: pytest --cov (fails below 70%)
         run: >
           docker run --rm -v "$PWD/reports:/reports" poisson-${{ matrix.service }}:test
           pytest tests/unit tests/integration -q -p no:cacheprovider
           --cov --cov-report=term-missing --cov-report=xml:/reports/coverage-${{ matrix.service }}.xml
-          --cov-report=html:/reports/htmlcov-${{ matrix.service }} --cov-fail-under=50
+          --cov-report=html:/reports/htmlcov-${{ matrix.service }} --cov-fail-under=70
       - name: Report
         if: always()
         run: >
