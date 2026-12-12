@@ -39,7 +39,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 import torch
-from bioclip2 import CLASS_TABLE, CLASSES, CLASSES_CSV, DEVICE, MODEL_ID, PROMPT, model, preprocess_val, tokenizer
+from bioclip2 import CLASS_TABLE, CLASSES, CLASSES_CSV, DEVICE, PROMPT, model, preprocess_val, tokenizer
+from model_store import MODEL_ID
 from PIL import Image
 from regions import TIERS, WEIGHTS, tiers
 from regions import states as known_states

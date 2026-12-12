@@ -58,7 +58,8 @@ sh src/zero-shot/docker-shell.sh --pipeline   # cli.py --pipeline, then a shell
 
 - **Commit first.** It refuses to publish while `classes.csv`, `regions.py` or the `.dvc` files have uncommitted changes, so the commit in `release.json` says exactly how the release was made.
 - **Upload order.** `release.json` is uploaded last, and the services only count a release with a `release.json`, so a half-finished upload is never served.
-- **Who uses it.** `zero-shot-deploy` (the classes) and `location-service` (the boundaries) always load the same release: `ZERO_SHOT_RELEASE` in Docker Compose (default `latest`), or the newest release at deploy time, pinned, on Cloud Run.
+- **Who uses it.** `zero-shot-deploy` (the classes) and `location-service` (the boundaries) always load the same release: `ZERO_SHOT_RELEASE` in Docker Compose (default `latest`), or the newest release at deploy time, pinned, on Cloud Run. On GKE, the release registered as `zero-shot` and promoted to `production` in the Vertex AI Model Registry (`src/deployment/scripts/models.sh`).
+- **Scores decide deployment.** Promotion runs the deployment gate on the scores in `release.json`: a release without them, or below the thresholds (or worse than production), isn't promoted. Run `--evaluate` before `--publish`. Metrics and thresholds: [docs/model-validation.md](../../docs/model-validation.md).
 
 ## Classes: the RAG's species and the species anglers catch
 

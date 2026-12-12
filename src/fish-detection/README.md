@@ -100,7 +100,7 @@ recreated them in W&B from their GCS metrics and console log.
 
 `vertex_pipeline.py` runs the whole workflow above as one managed DAG on
 Vertex AI Pipelines — FishNet prep → iNaturalist pseudo-labeling → training →
-evaluation — with the growing YOLO dataset passed between steps as artifacts in
+evaluation → publishing, only if the run meets the thresholds — with the growing YOLO dataset passed between steps as artifacts in
 `gs://poisson-app/vertex-pipelines/`. The FishNet step fetches frames straight
 from the dataset's public zip with HTTP range requests, so no raw data has to be
 staged anywhere first.
@@ -115,11 +115,21 @@ ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --su
 ```
 
 Runs appear under Vertex AI → Pipelines (us-central1) with per-step logs,
-artifacts and the eval metrics (mAP50, precision, recall). The train step logs
-to the same W&B project as everywhere else when the `wandb-api-key` secret
-exists in Secret Manager, and `--publish` uploads the weights to
-`gs://poisson-app/models/fish-detector/run_<ts>/` exactly like a manual run —
-inert until `DETECTOR_MODEL` points at them.
+artifacts and the eval metrics (mAP50, mAP50-95, precision, recall, and
+`meets_thresholds`). The train step logs to the same W&B project as everywhere
+else when the `wandb-api-key` secret exists in Secret Manager.
+
+**Validation.** `evaluate_detector` checks the trained weights against the
+detector's minimums in `src/deployment/model_thresholds.json` (read when the
+pipeline is compiled). With `--publish`, the `publish_detector` step uploads
+the weights to `gs://poisson-app/models/fish-detector/run_<ts>/` only if they
+meet them; a run below them is never uploaded, and the pipeline graph shows the
+skipped step. Uploaded weights are still inert until registered and promoted
+(`src/deployment/scripts/models.sh`), and promotion also compares them with the
+production version. Metrics and thresholds:
+[docs/model-validation.md](../../docs/model-validation.md). (`train.py
+--upload`, outside the pipeline, still uploads without checking; the promotion
+gate applies to those runs too.)
 
 ## Serving
 

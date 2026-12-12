@@ -148,7 +148,7 @@ Poisson/
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
 ├── ruff.toml                   # Python lint and format rules
 ├── .pre-commit-config.yaml     # lint and format checks on each commit
-├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI
+├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI; model-validation.md: deployment thresholds
 ├── deploy.sh                   # Cloud Run deployment (GKE: src/deployment)
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
@@ -420,6 +420,8 @@ Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on 
 To run the lint and format checks on each commit: `pip install pre-commit && pre-commit install` (once).
 
 None of these need GCP keys: the services they don't run are stubbed. The real models and the regulation chat are checked by the end-to-end pipeline ([`pipeline/`](pipeline/README.md)); the image pipeline has a leakage audit (`python cli.py --audit`).
+
+**Model validation.** A model version reaches users only if it passes the deployment gate: its scores must meet the thresholds in [`src/deployment/model_thresholds.json`](src/deployment/model_thresholds.json) and be no worse than the production version's beyond a small allowance. The detector's Vertex AI pipeline also refuses to publish weights below the thresholds, and the regulation refresh has its own index gate. The metrics, the thresholds and why they were chosen: **[docs/model-validation.md](docs/model-validation.md)**.
 
 ## Troubleshooting
 
