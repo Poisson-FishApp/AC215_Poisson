@@ -11,6 +11,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+MIN_COVERAGE = 70  # percent of lines; the same as ci.yml's --cov-fail-under
+
 
 def junit_totals(root):
     suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
@@ -45,8 +47,8 @@ def main(title, paths):
             )
         lines.append("")
     for name, percent in coverage:
-        mark = "✅" if percent >= 50 else "❌"
-        lines.append(f"{mark} **Line coverage: {percent:.1f}%** (`{name}`, minimum 50%)")
+        mark = "✅" if percent >= MIN_COVERAGE else "❌"
+        lines.append(f"{mark} **Line coverage: {percent:.1f}%** (`{name}`, minimum {MIN_COVERAGE}%)")
     if missing:
         lines.append(f"⚠️ No report written: {', '.join(missing)}")
     print("\n".join(lines) + "\n")

@@ -34,7 +34,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 **Application design document.** [docs/design.md](docs/design.md): the user interface (mockups from MS2 and MS3, the current screens, the primary flows), the solution and technical architecture, the data flow, sequence diagrams, the API contract and the code organization.
 
-**Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 50% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
+**Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 70% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
 
 **Automated tests** ([docs/testing.md](docs/testing.md)): unit and integration tests for every backend service (api-service 97%, zero-shot-deploy 85%, location-service 83%, detector-service 83%, rag-service 76% line coverage), system tests of the user flows against the running app with stand-in models (`docker-compose.ci.yml`, no GCP credentials needed), and frontend tests at two levels: the app's flows with the API mocked, and components on their own.
 
@@ -407,7 +407,7 @@ Tags made before the move into `src/` (`dataset_v1`, `dataset_v2`, `rag_docs_v2`
 
 ## Testing and CI
 
-Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 50% for each backend service; currently 76–97%, per service in [docs/testing.md](docs/testing.md#coverage)). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
+Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 70% for each backend service; currently 77–97%, per service in [docs/testing.md](docs/testing.md#coverage)). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
 
 | Tests | Where | Run (from the repo root) |
 |---|---|---|
