@@ -37,7 +37,8 @@ On GCP, in order (see the README's Kubernetes section):
     cd deploy_base && pulumi up --stack dev        the static IP, once
     cd deploy_images && pulumi up --stack dev      build and push the six images
     cd deploy_k8s && pulumi up --stack dev         the network and the GKE cluster
-    ./scripts/deploy-k8s.sh                        the workloads and the Gateway
+    ./scripts/models.sh list                       model versions in the Vertex AI Model Registry
+    ./scripts/deploy-k8s.sh                        the workloads and the Gateway (production models)
     ./scripts/deploy-app.sh                        later changes: deploy_images, then deploy-k8s.sh
     ./scripts/load.sh 300 8 http://<ip>            keep the API busy, to watch the autoscaler
     ./scripts/destroy-k8s.sh                       take the cluster down

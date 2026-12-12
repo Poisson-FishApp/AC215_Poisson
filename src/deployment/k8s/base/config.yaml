@@ -1,5 +1,6 @@
 # Settings every workload reads (each takes the ones it knows). scripts/deploy-k8s.sh fills in the
-# project, the pinned zero-shot release and the pinned regulation index.
+# project, the model versions the Vertex AI Model Registry marks "production" (scripts/models.sh) and
+# the pinned regulation index.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,5 +9,6 @@ data:
   GCP_PROJECT: ""
   GCS_BUCKET: poisson-app # models: zero-shot releases, BioCLIP 2 weights, the fish detector
   MODEL_RELEASE: "" # the zero-shot release, the same for location-service and zero-shot-deploy
+  DETECTOR_MODEL: "" # detector-service: the fish detector's ONNX file in GCS_BUCKET
   GCS_BUCKET_NAME: rag-regulation-docs # rag-service: the published regulation indexes
   RAG_INDEX: ""

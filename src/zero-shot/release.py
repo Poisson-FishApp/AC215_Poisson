@@ -133,7 +133,11 @@ def upload(out):
         blob_name = f"{GCS_PREFIX}/{name}/{filename}"
         print(f"Uploading {filename} -> gs://{model_store.GCS_BUCKET}/{blob_name}")
         store.blob(blob_name).upload_from_filename(os.path.join(out, filename), timeout=600)
-    print(f"Published {name}. zero-shot-deploy serves it as MODEL_RELEASE={name}, or as 'latest'.")
+    print(
+        f"Published {name}. To version it in the Vertex AI Model Registry (src/deployment, in its container):\n"
+        f"  ./scripts/models.sh register zero-shot gs://{model_store.GCS_BUCKET}/{GCS_PREFIX}/{name}/ [--promote]\n"
+        f"Locally, zero-shot-deploy serves it as MODEL_RELEASE={name}, or as 'latest'."
+    )
 
 
 def publish():
