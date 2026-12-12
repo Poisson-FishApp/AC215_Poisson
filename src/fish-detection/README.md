@@ -131,6 +131,15 @@ production version. Metrics and thresholds:
 --upload`, outside the pipeline, still uploads without checking; the promotion
 gate applies to those runs too.)
 
+**Automated.** The publish step also writes `data.json` (how many FishNet
+frames and iNaturalist photos trained the run) and notifies GitHub, which starts
+the Promote model workflow: register, gate against production, promote, deploy
+(`--no-notify` to skip). The Retrain workflow submits this pipeline when the
+training code changes on `main`, or when the weekly check finds 20% more
+training photos than the production run used; `src/deployment/scripts/retrain.sh`
+builds the image (tagged by a hash of what goes into it) and submits.
+[docs/ml-pipeline.md](../../docs/ml-pipeline.md) has the whole flow.
+
 ## Serving
 
 `detector-service` (port 8004) is on by default and serves

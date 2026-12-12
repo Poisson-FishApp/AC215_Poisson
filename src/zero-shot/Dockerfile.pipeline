@@ -1,0 +1,48 @@
+# The image the zero-shot Vertex AI pipeline's steps run in (vertex_pipeline.py). Dependencies only: each
+# step clones the repo at the commit the pipeline was started for and runs that commit's scripts, so the
+# image changes only when the dependencies do (the Retrain workflow tags it by a hash of this file,
+# pyproject.toml and uv.lock, and builds it only when that tag is missing).
+#
+# CPU only: the pipeline scores BioCLIP 2 features cached with the test bundle and encodes only the
+# 1,974 class names, so no GPU is needed. PyTorch's CPU builds replace the CUDA ones uv.lock gets from
+# PyPI (as in zero-shot-deploy/Dockerfile.cpu), at the versions uv.lock pins.
+#   docker build --platform linux/amd64 -f Dockerfile.pipeline -t zero-shot-pipeline .
+FROM python:3.12-slim-bookworm
+
+# The kfp version vertex_pipeline.py is compiled with (the Retrain workflow and README use the same)
+ARG KFP_VERSION=2.18.3
+
+ENV PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+
+# git: each step clones the repo, and DVC reads it to find the .dvc files
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir uv
+
+WORKDIR /opt/zero-shot
+COPY pyproject.toml uv.lock ./
+
+# (1) A venv with pip: Vertex starts each step with `python3 -m pip install kfp --no-deps`
+# (2) Everything in uv.lock except torch, torchvision and the CUDA packages they pull in
+# (3) torch and torchvision, CPU builds, at uv.lock's versions; their other dependencies came in (2)
+# (4) kfp and its dependencies (not in uv.lock: they'd pin protobuf for the whole project)
+RUN set -e; \
+    uv venv --seed /opt/venv; \
+    torch=$(grep -A1 '^name = "torch"$' uv.lock | sed -n 's/^version = "\(.*\)"$/\1/p'); \
+    vision=$(grep -A1 '^name = "torchvision"$' uv.lock | sed -n 's/^version = "\(.*\)"$/\1/p'); \
+    [ -n "${torch}" ] && [ -n "${vision}" ] || { echo "torch/torchvision not found in uv.lock" >&2; exit 1; }; \
+    skip=$(grep -oE '^name = "(torch|torchvision|triton|nvidia-[^"]+|cuda-[^"]+)"' uv.lock \
+           | sed -E 's/^name = "(.*)"$/--no-install-package \1/'); \
+    uv sync --frozen --no-install-project --no-dev --no-cache $skip; \
+    uv pip install --python /opt/venv/bin/python --no-deps --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu "torch==${torch}" "torchvision==${vision}"; \
+    uv pip install --python /opt/venv/bin/python --no-cache "kfp==${KFP_VERSION}"; \
+    python -c "import torch, open_clip, dvc, kfp; assert not torch.cuda.is_available(); print('torch', torch.__version__, 'CPU; kfp', kfp.__version__)"
+
+# Steps clone into /tmp; nothing else is copied: the code comes from the commit being run
+WORKDIR /tmp

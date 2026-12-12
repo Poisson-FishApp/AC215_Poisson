@@ -54,7 +54,11 @@ change merged into `main`.
 | `scripts/destroy-k8s.sh` | Takes the cluster down cleanly (the Gateway's load balancer first) |
 | `scripts/load.sh` | Keeps the API busy, to watch the autoscaler |
 | `scripts/scale-demo.sh` | The scaling demo, each command printed before its output: the web app scaled by hand, then the API's autoscaler under load |
-| `scripts/check.sh` | shellcheck, Ruff and a render of the YAML; CI runs it |
+| `scripts/check.sh` | shellcheck, Ruff, the gate's and pipeline helpers' tests, and a render of the YAML; CI runs it |
+| `scripts/models.sh`, `model_gate.py`, `model_thresholds.json` | Model versions in the Vertex AI Model Registry, and the deployment gate ([Model versions](#model-versions)) |
+| `scripts/retrain.sh` | Builds a model pipeline's image if new and submits the pipeline to Vertex AI (the Retrain workflow runs it; `src/` is mounted read-only at `/src` for it) |
+| `scripts/promote-and-deploy.sh` | Registers a published version, gates and promotes it, and deploys it (the Promote model workflow runs it) |
+| `retrain_policy.py` | The detector's weekly new-data check |
 
 Why not the course's sizes: the fish identifier (BioCLIP 2 on CPU, no GPU quota) needs about 3 vCPUs and
 5–7 GB, more than an `e2-standard-2` node has, so the nodes are `e2-standard-4`.
@@ -152,6 +156,10 @@ metric allows (`model_gate.py`); otherwise it prints each check and stops. `regi
 candidate and notes the gate's verdict in the version's description. Rolling back to an older version
 usually means accepting lower scores, so it takes `promote <model> <version> --force`. The metrics,
 thresholds and why they were chosen: [docs/model-validation.md](../../docs/model-validation.md).
+
+**Automatically.** When a model's Vertex AI pipeline publishes a version, the **Promote model** workflow runs
+`scripts/promote-and-deploy.sh`: register, gate, promote and deploy, or fail with production unchanged. The
+**Retrain** workflow starts the pipelines ([docs/ml-pipeline.md](../../docs/ml-pipeline.md)).
 
 The first time, register what is in production today:
 

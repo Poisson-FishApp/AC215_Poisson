@@ -148,7 +148,7 @@ Poisson/
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
 ├── ruff.toml                   # Python lint and format rules
 ├── .pre-commit-config.yaml     # lint and format checks on each commit
-├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI; model-validation.md: deployment thresholds
+├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI; model-validation.md: deployment thresholds; ml-pipeline.md: retraining and deployment
 ├── deploy.sh                   # Cloud Run deployment (GKE: src/deployment)
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
@@ -217,8 +217,10 @@ Pipeline containers are in the `pipelines` compose profile, so `docker compose u
 | Pipeline | Command | Does |
 |---|---|---|
 | Regulation RAG | `sh src/llm-rag/docker-shell.sh` | Shell with the bucket's `docs/` mounted (gcsfuse, so the container is privileged). `python cli.py --pipeline`: chunk → embed → load ChromaDB; `--publish-index` for Cloud Run; `--chat` to ask questions |
-| Zero-shot | `sh src/zero-shot/docker-shell.sh --pipeline` | Weights, versioned data, classes and evaluation; publishing a release (`--publish`) is a separate step |
-| Detector training | `ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish` in `src/fish-detection` (`--smoke` for a small CPU run) | The Vertex AI pipeline (prep → pseudo-label → train → evaluate), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
+| Zero-shot | `sh src/zero-shot/docker-shell.sh --pipeline` locally; on Vertex AI, `./scripts/retrain.sh zero-shot --commit <SHA>` in the deployment container | Weights, versioned data, classes and evaluation; publishing a release (`--publish`) is a separate step. The Vertex AI pipeline (checkout → classes → evaluate → publish if it meets the thresholds) runs one commit's code |
+| Detector training | `ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish` in `src/fish-detection` (`--smoke` for a small CPU run), or `./scripts/retrain.sh fish-detector` | The Vertex AI pipeline (prep → pseudo-label → train → evaluate → publish if it meets the thresholds), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
+
+**Automated retraining and deployment** ([docs/ml-pipeline.md](docs/ml-pipeline.md)): the Retrain workflow starts a model's Vertex AI pipeline when its training code or data changes on `main` (the detector also when its training photos grow by 20%, checked weekly); a model that meets the thresholds is published, and the Promote workflow runs the deployment gate against production, promotes it and deploys it. Automatic retraining is off until the repository variable `AUTO_RETRAIN` is `true`; Run workflow always works.
 | Image dataset (CNN) | `sh src/image-preprocessing/docker-shell.sh --pipeline` | download → crop → audit → combine → upload (the combined set alone is ~13 GB; with iNaturalist, plan for considerably more disk) |
 | CNN training | `docker compose run --rm cnn-training` | Head + fine-tuning, logged to W&B, uploaded to `gs://poisson-app/models/` |
 
@@ -421,7 +423,7 @@ To run the lint and format checks on each commit: `pip install pre-commit && pre
 
 None of these need GCP keys: the services they don't run are stubbed. The real models and the regulation chat are checked by the end-to-end pipeline ([`pipeline/`](pipeline/README.md)); the image pipeline has a leakage audit (`python cli.py --audit`).
 
-**Model validation.** A model version reaches users only if it passes the deployment gate: its scores must meet the thresholds in [`src/deployment/model_thresholds.json`](src/deployment/model_thresholds.json) and be no worse than the production version's beyond a small allowance. The detector's Vertex AI pipeline also refuses to publish weights below the thresholds, and the regulation refresh has its own index gate. The metrics, the thresholds and why they were chosen: **[docs/model-validation.md](docs/model-validation.md)**.
+**Model validation.** A model version reaches users only if it passes the deployment gate: its scores must meet the thresholds in [`src/deployment/model_thresholds.json`](src/deployment/model_thresholds.json) and be no worse than the production version's beyond a small allowance. Both models' Vertex AI pipelines also refuse to publish a model below the thresholds, and the regulation refresh has its own index gate. The metrics, the thresholds and why they were chosen: **[docs/model-validation.md](docs/model-validation.md)**. Retraining and deployment run by themselves, gated the same way: **[docs/ml-pipeline.md](docs/ml-pipeline.md)**.
 
 ## Troubleshooting
 

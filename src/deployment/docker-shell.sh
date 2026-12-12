@@ -40,7 +40,8 @@ else
 
     # Run the container
     # The Docker socket: deploy_images builds the service images on this machine's Docker
-    # Each service folder is mounted read-only at /<service>, the context deploy_images builds
+    # Each service folder is mounted read-only at /<service>, the context deploy_images builds; and all of
+    # src/ read-only at /src, for the model pipelines (scripts/retrain.sh compiles and builds from there)
     docker run --rm --name $IMAGE_NAME "${tty[@]}" \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v "$BASE_DIR":/app \
@@ -53,6 +54,7 @@ else
     -v "$BASE_DIR/../location-service":/location-service:ro \
     -v "$BASE_DIR/../detector-service":/detector-service:ro \
     -v "$BASE_DIR/../zero-shot-deploy":/zero-shot-deploy:ro \
+    -v "$BASE_DIR/..":/src:ro \
     -e GOOGLE_APPLICATION_CREDENTIALS="$GOOGLE_APPLICATION_CREDENTIALS" \
     -e GCP_PROJECT="$GCP_PROJECT" \
     -e GCP_REGION="$GCP_REGION" \
