@@ -1,9 +1,11 @@
 // The app's main flows against a mocked API (src/api.js).
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
 import * as api from './api.js';
+import { localDate } from './lib/format.js';
+import { allowLocation, clearLocation } from './test/location.js';
 
 vi.mock('./api.js', () => ({
     detectFish: vi.fn(),
@@ -191,6 +193,120 @@ describe('identifying a photo', () => {
         await waitFor(() => expect(api.sendChatMessage).toHaveBeenLastCalledWith(expect.objectContaining({
             message: 'Bag limit?', species: 'Largemouth bass', ragKeys: ['largemouth_bass'],
         })));
+    });
+});
+
+describe('a photo just taken on a phone (no GPS in it)', () => {
+    const NO_GPS = { found: false, catch_date: localDate(), photo_taken_at: null };
+    const HERE = { found: true, jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida',
+                   catch_date: localDate(), alternatives: [], accuracy_m: 20, source: 'device', needs_confirmation: true };
+    const BASS = { species: 'largemouth_bass', common_name: 'largemouth bass', confidence: 0.92, confirmed: true };
+
+    beforeEach(() => {
+        localStorage.clear();
+        api.locatePhoto.mockResolvedValue(NO_GPS);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue(BASS);
+    });
+    afterEach(clearLocation);
+
+    it('uses where the angler is, without asking, once location is allowed', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        api.locate.mockResolvedValue(HERE);
+        render(<App />);
+
+        await user.upload(screen.getByTestId('camera-input'), photo());
+        expect(await screen.findByText(/your current location/i)).toBeInTheDocument();
+        await waitFor(() => expect(api.identifyFish).toHaveBeenCalledWith(expect.any(File),
+            expect.objectContaining({ jurisdiction: 'Florida' }), true));
+        expect(api.locate).toHaveBeenCalledWith(expect.objectContaining({ latitude: 27.95, longitude: -82.46, accuracy_m: 20 }));
+        expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
+        expect(screen.queryByText(/did you catch it in/i)).not.toBeInTheDocument();
+
+        // "Ask me each time": the next photo asks again
+        await user.click(screen.getByRole('button', { name: 'Ask me each time' }));
+        expect(screen.getByText(/I'll ask where you caught the fish/i)).toBeInTheDocument();
+        await user.click(screen.getAllByRole('button', { name: /start over/i })[0]);
+        await user.upload(await screen.findByTestId('camera-input'), photo());
+        expect(await screen.findByRole('button', { name: 'Always use it for new photos' })).toBeInTheDocument();
+        expect(api.locate).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks the angler to confirm a location near a boundary', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        api.locate.mockResolvedValue({ ...HERE, alternatives: ['Federal - Gulf'] });
+        render(<App />);
+
+        await user.upload(screen.getByTestId('camera-input'), photo());
+        expect(await screen.findByText(/did you catch it in/i)).toBeInTheDocument();
+        expect(api.identifyFish).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('radio', { name: 'Federal waters: Gulf' }));
+        api.locate.mockResolvedValue({ ...HERE, jurisdiction: 'Federal - Gulf', kind: 'federal' });
+        await user.click(screen.getByRole('button', { name: 'Yes' }));
+        await waitFor(() => expect(api.identifyFish).toHaveBeenCalledWith(expect.any(File),
+            expect.objectContaining({ jurisdiction: 'Federal - Gulf' }), true));
+    });
+
+    it('offers the current location first before it is allowed, and says the browser will ask', async () => {
+        const user = userEvent.setup();
+        allowLocation('prompt');
+        api.locate.mockResolvedValue(HERE);
+        render(<App />);
+
+        await user.upload(screen.getByTestId('camera-input'), photo());
+        expect(await screen.findByText(/if your browser asks, allow location/i)).toBeInTheDocument();
+        expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: /use my current location/i }));
+        await user.click(await screen.findByRole('button', { name: 'Yes' }));
+        await waitFor(() => expect(api.identifyFish).toHaveBeenCalledWith(expect.any(File),
+            expect.objectContaining({ jurisdiction: 'Florida' }), true));
+    });
+
+    it('lets the angler pick a photo from the library, or go straight to the camera', () => {
+        render(<App />);
+        expect(screen.getByTestId('photo-input')).not.toHaveAttribute('capture');
+        expect(screen.getByTestId('camera-input')).toHaveAttribute('capture', 'environment');
+        expect(screen.getByRole('button', { name: /take a photo/i })).toBeInTheDocument();
+    });
+
+    it('asks for a library photo with no date, even with location allowed', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        render(<App />);
+
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        expect(await screen.findByRole('button', { name: 'Skip' })).toBeInTheDocument();
+        expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+    });
+
+    it('uses where the angler is for a library photo whose date says it was just taken', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        const t = new Date(Date.now() - 5 * 60_000);
+        const fiveMinutesAgo = new Date(t.getTime() - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+        api.locatePhoto.mockResolvedValue({ ...NO_GPS, photo_taken_at: fiveMinutesAgo });
+        api.locate.mockResolvedValue(HERE);
+        render(<App />);
+
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        expect(await screen.findByText(/your current location/i)).toBeInTheDocument();
+        expect(api.locate).toHaveBeenCalledWith(expect.objectContaining({ photo_taken_at: fiveMinutesAgo }));
+    });
+
+    it('still asks for an older photo from the library', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        api.locatePhoto.mockResolvedValue({ ...NO_GPS, catch_date: '2026-11-01', photo_taken_at: '2026-11-01T09:00:00' });
+        render(<App />);
+
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        expect(await screen.findByText(/it was taken on/i)).toBeInTheDocument();
+        expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+        expect(api.locate).not.toHaveBeenCalled();
+        await user.click(screen.getByRole('button', { name: 'Skip' }));
+        await waitFor(() => expect(api.identifyFish).toHaveBeenCalledWith(expect.any(File), null, true));
     });
 });
 

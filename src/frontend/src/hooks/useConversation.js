@@ -8,10 +8,17 @@
 // Each photo is a catch. Adding another photo keeps the conversation (and the location, unless the
 // new photo has its own GPS); the latest catch is the active one, whose species the questions are
 // about, and the angler can switch back to an earlier catch.
+//
+// Where a photo was caught: its own GPS; else, for a photo taken just now with location allowed, the
+// phone's location (lib/deviceLocation.js: phone browsers strip GPS from photos); else the last
+// catch's place; else the angler is asked.
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import * as api from '../api.js';
 import { placeLabel, speciesName } from '../lib/format.js';
+import {
+    canLocate, deviceContext, isFresh, locationAccess, needsCheck, setAutoLocation, startDevicePosition,
+} from '../lib/deviceLocation.js';
 
 const EMPTY_CATCH = {
     photoUrl: null,      // the photo shown in the catch panel (the confirmed crop, else the photo)
@@ -179,11 +186,18 @@ export default function useConversation() {
     };
 
     // ---------------------------------------------------------------- location
-    function settlePlace(context, fromPhoto) {
+    /** Use this location from now on. `origin`: 'photo' (its GPS), 'device' (found automatically), or null. */
+    function settlePlace(context, origin = null) {
         s.current.place = context;
         setPlace(context);
-        push({ type: 'place', context, fromPhoto });
+        push({ type: 'place', context, fromPhoto: origin === 'photo', fromDevice: origin === 'device' });
     }
+
+    /** "Ask me each time" on a place found automatically: stop using the phone's location on its own. */
+    const stopAutoLocation = useCallback((cardId) => {
+        setAutoLocation(false);
+        update(cardId, { autoOff: true });
+    }, [update]);
 
     /** Pick a state, a federal region, or outside US waters, and the date. Resolves to a LocationContext, or null. */
     async function chooseFromList(photoContext) {
@@ -219,29 +233,17 @@ export default function useConversation() {
         }
     }
 
-    function devicePosition() {
-        return new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject,
-                { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-        });
-    }
-
-    /** The device's GPS, confirmed by the angler. Resolves to a LocationContext, or null. */
-    async function locateDevice(photoContext) {
+    /**
+     * The device's GPS, confirmed by the angler. Resolves to a LocationContext, or null.
+     * `auto`: found without asking (a photo just taken): used as is unless it needs checking
+     * (needsCheck); `pending`: a position already being found.
+     */
+    async function locateDevice(photoContext, { auto = false, pending = null } = {}) {
         const id = conv.current;
-        const t = typing('Finding your location');
+        const t = typing(auto ? 'Finding where you are' : 'Finding your location');
         let context;
         try {
-            const position = await devicePosition().catch((error) => {
-                error.geolocation = true;
-                throw error;
-            });
-            context = await api.locate({
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                accuracy_m: position.coords.accuracy,
-                photo_taken_at: photoContext ? photoContext.photo_taken_at : null,
-            });
+            context = await deviceContext(photoContext, pending);
         } catch (error) {
             remove(t);
             if (id !== conv.current) return null;
@@ -253,6 +255,7 @@ export default function useConversation() {
         }
         remove(t);
         if (id !== conv.current) return null;
+        if (auto && !needsCheck(context)) return { ...context, auto: true };
 
         // Is this where the fish was caught (and when)?
         const choice = await ask({ type: 'confirmWhere', context });
@@ -275,13 +278,21 @@ export default function useConversation() {
         }
     }
 
-    /** No GPS in the photo: ask where it was caught. Resolves to a LocationContext, or null (skipped). */
-    async function askWhere(photoContext) {
+    /**
+     * No GPS in the photo: ask where it was caught. Resolves to a LocationContext, or null (skipped).
+     * `fresh`: the photo was just taken, so the current location is likely right; `access`: as
+     * locationAccess() says ('off': the angler turned automatic location off, and can turn it on here).
+     */
+    async function askWhere(photoContext, { fresh = false, access = null } = {}) {
         const id = conv.current;
         // Browsers only share the device's location on https pages (or localhost)
-        const canLocate = window.isSecureContext && 'geolocation' in navigator;
-        const choice = await ask({ type: 'askWhere', photoContext, canLocate });
+        const choice = await ask({ type: 'askWhere', photoContext, canLocate: canLocate(), fresh,
+                                   autoOff: access === 'off', willAsk: access === 'prompt' || access === 'unknown' });
         if (id !== conv.current) return null;
+        if (choice === 'deviceAlways') {
+            setAutoLocation(true);
+            return locateDevice(photoContext);
+        }
         if (choice === 'device') return locateDevice(photoContext);
         if (choice === 'list') return chooseFromList(photoContext);
         return null;
@@ -298,7 +309,7 @@ export default function useConversation() {
         setBusy(true);
         const context = await chooseFromList(s.current.place);
         if (id !== conv.current) return;
-        if (context) settlePlace(context, false);
+        if (context) settlePlace(context);
         if (context && s.current.photo) await identifyAndAnswer(s.current.photo);
         else setBusy(false);
     }
@@ -517,14 +528,21 @@ export default function useConversation() {
         push({ type: 'image', url, catchKey: key });
     }
 
-    /** Photo -> location (from the photo, the last catch's, or the angler's) -> identify -> answer */
-    async function runPhoto(file) {
+    /**
+     * Photo -> location (from the photo, the phone, the last catch's, or the angler's) -> identify -> answer
+     * `camera`: taken just now with a camera button (PhotoPicker), rather than picked from the library
+     */
+    async function runPhoto(file, { camera = false } = {}) {
         const id = conv.current;
         const st = s.current;
         beginCatch(file);
 
         setBusy(true);
         const t = typing('Checking where it was caught');
+        // Location already allowed and a photo just taken with the camera: find the phone's position
+        // while the photo is checked, in case it has no GPS (the usual case on a phone)
+        const access = await locationAccess();
+        const pending = access === 'granted' && camera ? startDevicePosition() : null;
         let photoContext = null;
         try {
             photoContext = await api.locatePhoto(file);
@@ -534,38 +552,44 @@ export default function useConversation() {
             remove(t);
         }
         if (id !== conv.current) return;
+        const fresh = isFresh(photoContext, { camera });
 
         if (photoContext && photoContext.found) {
             // The photo's own GPS: no need to ask, identify right away
-            settlePlace(photoContext, true);
+            settlePlace(photoContext, 'photo');
+        } else if (fresh && access === 'granted') {
+            // Just taken, location allowed: where the angler is now, checked only if it's unclear
+            const context = await locateDevice(photoContext, { auto: true, pending });
+            if (id !== conv.current) return;
+            if (context) settlePlace(context, context.auto ? 'device' : null);
         } else if (st.place) {
             // Another fish from the same trip: keep the location, with a button to change it
             push({ type: 'place', context: st.place, reused: true });
         } else {
-            const context = await askWhere(photoContext);
+            const context = await askWhere(photoContext, { fresh, access });
             if (id !== conv.current) return;
-            if (context) settlePlace(context, false);
+            if (context) settlePlace(context);
         }
         await identifyAndAnswer(file);
     }
 
-    /** Flow 1, from the start screen: a new conversation about this photo. */
-    function startWithPhoto(file) {
+    /** Flow 1, from the start screen: a new conversation about this photo. `how`: {camera} (runPhoto). */
+    function startWithPhoto(file, how) {
         if (!file) return;
         reset();
         setScreen('chat');
-        runPhoto(file);
+        runPhoto(file, how);
     }
 
     /** Another photo during the chat: keeps the conversation going. */
-    function addPhoto(file) {
+    function addPhoto(file, how) {
         if (!file) return;
         if (screen !== 'chat') {
-            startWithPhoto(file);
+            startWithPhoto(file, how);
             return;
         }
         if (s.current.busy) return;
-        runPhoto(file);
+        runPhoto(file, how);
     }
 
     /** Switch back to an earlier catch: questions are about its species again. */
@@ -605,7 +629,7 @@ export default function useConversation() {
                           logId: fish.logId || null, from: fish.logId ? 'log' : 'explore' }]);
             setActiveKey(key);
         }
-        if (place && place.jurisdiction) settlePlace(place, false);
+        if (place && place.jurisdiction) settlePlace(place);
         else push({ type: 'setLocation' });
         addUserMessage(question);
         askQuestion(question);
@@ -648,6 +672,6 @@ export default function useConversation() {
     return {
         screen, items, busy, catchInfo, catches, activeKey, suggestions,
         startWithPhoto, addPhoto, selectCatch, startChat, goHome, send, retry, answer, changeLocation,
-        correctSpecies, startChatAbout,
+        stopAutoLocation, correctSpecies, startChatAbout,
     };
 }

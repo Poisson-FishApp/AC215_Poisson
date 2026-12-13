@@ -98,7 +98,10 @@ flowchart TD
     A["Start screen"] -->|Upload a fish photo| B["Photo sent to /locate/photo"]
     B --> C{"GPS in the photo?"}
     C -->|yes| D["Location shown with its date<br/>(Change is available)"]
-    C -->|no| E{"Where did you catch it?"}
+    C -->|"no, photo just taken,<br/>location allowed"| J["Device GPS -> /locate<br/>used as is, unless near a boundary"]
+    J -->|clear| D
+    J -->|near a boundary or coarse| F
+    C -->|no, otherwise| E{"Where did you catch it?"}
     E -->|Use my current location| F["Device GPS -> /locate<br/>Did you catch it in Florida?"]
     E -->|Choose from a list| G["/jurisdictions -> state, federal waters<br/>or outside US waters, and the date"]
     E -->|Skip| H["No location"]
@@ -122,8 +125,8 @@ flowchart TD
 
 | Step | Screen | What the angler sees and does | API calls |
 |---|---|---|---|
-| 1 | Start | Chooses **Upload a fish photo** (camera on a phone, drag-and-drop on a computer) | |
-| 2 | Location | With GPS in the photo: the place and date, with **Change**. Without: *use my current location*, *choose from a list* or *skip*. Near a boundary (state vs. federal waters), both sides are offered | `POST /locate/photo`; then `POST /locate` (device GPS or the choice); `GET /jurisdictions` for the list |
+| 1 | Start | Chooses **Upload a fish photo** (the photo library or the camera on a phone, drag-and-drop on a computer), or **Take a photo** on a phone | |
+| 2 | Location | With GPS in the photo: the place and date, with **Change**. Without GPS (the usual case for a phone photo: browsers strip it), a photo taken in the last 30 minutes (by its EXIF date, or taken with **Take a photo**) uses the phone's location once the angler has allowed it, with **Change** and **Ask me each time**. Otherwise: *use my current location*, *choose from a list* or *skip*. Near a boundary (state vs. federal waters), both sides are offered | `POST /locate/photo`; then `POST /locate` (device GPS or the choice); `GET /jurisdictions` for the list |
 | 3 | Crop | The photo with the detector's box drawn on it: drag its edges to adjust, tap another fish if several were found, then confirm, or use the full photo. Skipped when no fish is found or the detector is off | `POST /detect` (once per photo) |
 | 4 | Species | Confident: the common and scientific names and a match bar. Not confident: the top guesses with percentages. Changing the location later identifies the fish again. **Wrong species?** lets the angler name the fish: the photo and correction are kept as a labelled example, and the questions switch to that species. With more fish in the photo, "identify the next one too?" starts another catch from the next box | `POST /predict` (photo + jurisdiction); `POST /feedback` |
 | 5 | First answer | A short, fixed shape: whether the fish can be kept, its size and bag limits and season for that place and date, each with a `[1]`-style citation, and the sources folded to one line | `POST /chat` with no message, the species, its `rag_keys` and the location |

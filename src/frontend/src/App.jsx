@@ -87,8 +87,8 @@ export default function App() {
         auth.signOut();
     };
 
-    const startWithPhoto = (file) => {
-        convo.startWithPhoto(file);
+    const startWithPhoto = (file, how) => {
+        convo.startWithPhoto(file, how);
         go('chat');
     };
 
