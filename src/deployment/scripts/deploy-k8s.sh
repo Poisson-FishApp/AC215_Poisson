@@ -97,7 +97,7 @@ all_names="$(jq -cn --arg d "${domain}" --argjson a "${aliases}" '[$d] + $a')"
 certificate_map="$(output deploy_base certificate_map)"
 # Sign-in with Google: GOOGLE_CLIENT_ID (the OAuth web client, with this app's address among its
 # authorized JavaScript origins), and who may sign in, ALLOWED_DOMAINS / ALLOWED_EMAILS. Unset: the
-# values already in k8s/base/config.yaml (sign-in off) are kept
+# values in k8s/base/config.yaml are kept (sign-in on, for anyone with a Google account)
 sign_in_literals() {
     local name
     for name in GOOGLE_CLIENT_ID ALLOWED_DOMAINS ALLOWED_EMAILS; do

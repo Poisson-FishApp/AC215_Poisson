@@ -128,10 +128,6 @@ With `GOOGLE_CLIENT_ID` set, the app asks the angler to sign in with Google firs
 To turn it on:
 
 1. Create an OAuth client: Google Auth Platform › Clients › Create client › Web application, with **Authorized JavaScript origins** `https://poisson.lol` (and `http://localhost:8080` to try it locally). The consent screen's audience is External, published ("In production"); Poisson only asks for the name, email and photo, which need no review.
-2. Deploy to the cluster with it. It goes into the `poisson-config` ConfigMap, which api-service reads and the frontend's `serve.sh` writes into `config.js`:
+2. Put the client ID in `src/deployment/k8s/base/config.yaml` (`GOOGLE_CLIENT_ID`, done for the "Poisson web" client). Every deploy to the cluster, by hand or by the Deploy app workflow, then turns sign-in on: the value goes into the `poisson-config` ConfigMap, which api-service reads and the frontend's `serve.sh` writes into `config.js`. `ALLOWED_DOMAINS` / `ALLOWED_EMAILS` there limit who may sign in; empty, anyone with a Google account.
 
-```bash
-GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ALLOWED_DOMAINS=g.harvard.edu ./scripts/deploy-k8s.sh   # in src/deployment
-```
-
-Leave both lists empty to let any Google account in. On Cloud Run, `deploy.sh api-service` and `deploy.sh frontend` take the same variables.
+On Cloud Run, `deploy.sh api-service` and `deploy.sh frontend` take the same variables.

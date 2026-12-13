@@ -13,9 +13,11 @@ data:
   GCS_BUCKET_NAME: rag-regulation-docs # rag-service: the published regulation indexes
   RAG_INDEX: ""
   # Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js): the OAuth
-  # web client ID turns it on for both; empty leaves it off. It's public (it's in the page), not a
-  # secret. ALLOWED_DOMAINS / ALLOWED_EMAILS: who may sign in, comma-separated; both empty: anyone
-  # with a Google account. scripts/deploy-k8s.sh sets them from the same environment variables.
-  GOOGLE_CLIENT_ID: ""
+  # web client ID turns it on for both; empty turns it off. It's public (Google puts it in every page
+  # that signs in), not a secret: the "Poisson web" client of project ac215-poisson, whose authorized
+  # JavaScript origins are https://poisson.lol and http://localhost:8080. ALLOWED_DOMAINS /
+  # ALLOWED_EMAILS: who may sign in, comma-separated; both empty: anyone with a Google account.
+  # Set as environment variables when running scripts/deploy-k8s.sh, they override these values.
+  GOOGLE_CLIENT_ID: 493134457289-foq6kq33v6niciaqs5ii3sd5cdkdkm9b.apps.googleusercontent.com
   ALLOWED_DOMAINS: ""
   ALLOWED_EMAILS: ""
