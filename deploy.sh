@@ -2,7 +2,8 @@
 # Deploy Poisson's services to Cloud Run, in the buckets' region (us-central1).
 #
 #   ./deploy.sh setup             one time: APIs, the Artifact Registry repository, service accounts and roles,
-#                                 and the Firestore database (safe to rerun: it skips what exists)
+#                                 the Firestore database and the corrections bucket (safe to rerun: it
+#                                 skips what exists)
 #   ./deploy.sh rag-service       build the image with Cloud Build (unless that commit's image
 #                                 already exists), then deploy it
 #   ./deploy.sh location-service  the same
@@ -53,6 +54,9 @@ API_SA="api-service@$PROJECT.iam.gserviceaccount.com"
 ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
 # Where `setup` makes the Firestore database for the catch logs (only if there's none yet)
 FIRESTORE_LOCATION=${FIRESTORE_LOCATION:-$REGION}
+# The anglers' species corrections ("Wrong species?", api/feedback.py): a private bucket of their own,
+# which api-service may add to but not read, change or delete from
+FEEDBACK_BUCKET=${FEEDBACK_BUCKET:-$PROJECT-feedback}
 
 # Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js). Empty: off.
 # GOOGLE_CLIENT_ID: an OAuth 2.0 "Web application" client from APIs & Services > Credentials, with the
@@ -144,6 +148,16 @@ setup() {
     retry gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$API_SA" \
         --role roles/datastore.user --condition None >/dev/null
 
+    # The corrections bucket: private (no public access, one set of permissions for the whole bucket),
+    # made once; api-service may only create objects in it (objectCreator: no reading, overwriting or
+    # deleting), so the corrections are kept even if the service were misused
+    if ! gcloud storage buckets describe "gs://$FEEDBACK_BUCKET" --project "$PROJECT" >/dev/null 2>&1; then
+        gcloud storage buckets create "gs://$FEEDBACK_BUCKET" --location "$REGION" --project "$PROJECT" \
+            --uniform-bucket-level-access --public-access-prevention
+    fi
+    retry gcloud storage buckets add-iam-policy-binding "gs://$FEEDBACK_BUCKET" --member "serviceAccount:$API_SA" \
+        --role roles/storage.objectCreator >/dev/null
+
     # The project's (default) Firestore database, in native mode, for the catch logs. Made once: its
     # location can't change afterwards, and it holds the anglers' logs, so it's never replaced or deleted
     if ! gcloud firestore databases describe --database="(default)" --project "$PROJECT" >/dev/null 2>&1; then
@@ -158,7 +172,7 @@ setup() {
         --role roles/aiplatform.user --condition None >/dev/null
     retry gcloud storage buckets add-iam-policy-binding "gs://$RAG_BUCKET" --member "serviceAccount:$REFRESH_SA" \
         --role roles/storage.objectAdmin >/dev/null
-    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA, $REFRESH_SA, Firestore (default)"
+    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA, $REFRESH_SA, Firestore (default), gs://$FEEDBACK_BUCKET"
 }
 
 service_url() {  # a deployed service's URL, or nothing if it isn't deployed
@@ -311,7 +325,8 @@ deploy_api_service() {
     # (unreachable here), so their endpoints answer 503 until they're deployed and this is rerun.
     # The variables are separated with @, since ALLOWED_ORIGINS holds commas (gcloud's ^@^ escaping)
     # GCP_PROJECT: monitoring.py links each request's log entry to Cloud Run's log of that request
-    local env="ALLOWED_ORIGINS=$origins@GCP_PROJECT=$PROJECT"
+    # FEEDBACK_BUCKET: where species corrections are kept (made by setup)
+    local env="ALLOWED_ORIGINS=$origins@GCP_PROJECT=$PROJECT@FEEDBACK_BUCKET=$FEEDBACK_BUCKET"
     env="$env@GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID@ALLOWED_DOMAINS=$ALLOWED_DOMAINS@ALLOWED_EMAILS=$ALLOWED_EMAILS"
     if [ -n "$GOOGLE_CLIENT_ID" ]; then
         echo "Sign-in on; allowed: ${ALLOWED_DOMAINS:-any domain}${ALLOWED_EMAILS:+, plus $ALLOWED_EMAILS}"

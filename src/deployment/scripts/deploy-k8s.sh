@@ -131,6 +131,7 @@ configMapGenerator:
       - MODEL_RELEASE=${release}
       - DETECTOR_MODEL=${detector_model}
       - RAG_INDEX=${rag_index}
+      - FEEDBACK_BUCKET=${FEEDBACK_BUCKET:-${GCP_PROJECT}-feedback}
 $(sign_in_literals)
 generatorOptions:
   disableNameSuffixHash: true

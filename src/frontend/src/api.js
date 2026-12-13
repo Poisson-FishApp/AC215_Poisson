@@ -8,6 +8,7 @@
 // UI without the API running: the functions then return built-in placeholder responses instead.
 
 import { localDate } from './lib/format.js';
+import { withoutMetadata } from './lib/photo.js';
 
 const USE_PLACEHOLDERS = import.meta.env.VITE_USE_PLACEHOLDERS === 'true';
 
@@ -113,7 +114,9 @@ export async function identifyFish(imageFile, location = null, crop = true) {
 
 /**
  * The angler says the species was wrong, and what it was. The photo (the crop that was classified)
- * and the correction are kept as a labelled example (api-service's /feedback).
+ * and the correction are kept as a labelled example (api-service's /feedback). The photo is sent as a
+ * re-encoded copy (lib/photo.js), without its metadata (GPS, time, device); if it can't be re-encoded,
+ * nothing is sent and the call fails.
  * @param {{photo: File, predicted: string|null, correct: string, confidence: number|null,
  *          jurisdiction: string|null, model: string|null, note?: string}} report
  * @returns {Promise<{stored: boolean, id: string}>}
@@ -124,7 +127,7 @@ export async function sendFeedback({ photo, predicted, correct, confidence, juri
         return { stored: false, id: 'placeholder' };
     }
     const form = new FormData();
-    form.append('file', photo);
+    form.append('file', await withoutMetadata(photo));
     form.append('correct', correct);
     if (predicted) form.append('predicted', predicted);
     if (confidence != null) form.append('confidence', String(confidence));
