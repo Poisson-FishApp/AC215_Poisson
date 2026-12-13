@@ -39,6 +39,7 @@ def sign_in_on(monkeypatch):
         raise ValueError("Token expired")
 
     monkeypatch.setattr(user_auth, "GOOGLE_CLIENT_ID", "client-123.apps.googleusercontent.com")
+    monkeypatch.setattr(user_auth, "SIGN_IN_REQUIRED", True)  # these tests: the wall; optional ones below
     monkeypatch.setattr(user_auth, "ALLOWED_EMAILS", set())
     monkeypatch.setattr(user_auth, "ALLOWED_DOMAINS", set())
     monkeypatch.setattr(user_auth, "_verify", verify)
@@ -154,3 +155,45 @@ def test_a_refused_token_is_never_cached(sign_in_on, monkeypatch):
 def test_a_token_without_an_account_id_is_a_401(sign_in_on, monkeypatch):
     monkeypatch.setattr(user_auth, "_verify", lambda token: {k: v for k, v in CLAIMS.items() if k != "sub"})
     assert client.get("/me", headers=bearer("good")).status_code == 401
+
+
+# -- optional (the default) ------------------------------
+
+
+@pytest.fixture
+def optional(sign_in_on, monkeypatch):
+    monkeypatch.setattr(user_auth, "SIGN_IN_REQUIRED", False)
+    return sign_in_on
+
+
+def test_optional_lets_an_anonymous_angler_in(optional, monkeypatch):
+    async def fake_get(self, url, **kwargs):
+        return httpx.Response(
+            200, json={"states": [], "federal": [], "outside": "Outside US waters"}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    assert client.get("/jurisdictions").status_code == 200
+    assert client.get("/me").json() == {"signed_in": False}
+    assert optional == []  # nothing to verify without a token
+
+
+def test_optional_still_refuses_a_bad_or_expired_token(optional):
+    assert client.get("/me", headers=bearer("expired")).status_code == 401
+    assert client.get("/me", headers={"Authorization": "Basic good"}).status_code == 401
+
+
+def test_optional_still_signs_in_with_a_good_token(optional):
+    assert client.get("/me", headers=bearer("good")).json()["signed_in"] is True
+
+
+def test_optional_keeps_the_log_for_signed_in_anglers(optional):
+    for method, path in [
+        ("get", "/log"),
+        ("put", "/log/a1"),
+        ("patch", "/log/a1"),
+        ("delete", "/log"),
+        ("post", "/log/import"),
+    ]:
+        response = getattr(client, method)(path)
+        assert response.status_code == 401 and "Sign in" in response.json()["detail"], path

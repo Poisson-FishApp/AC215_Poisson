@@ -19,5 +19,8 @@ data:
   # ALLOWED_EMAILS: who may sign in, comma-separated; both empty: anyone with a Google account.
   # Set as environment variables when running scripts/deploy-k8s.sh, they override these values.
   GOOGLE_CLIENT_ID: 493134457289-foq6kq33v6niciaqs5ii3sd5cdkdkm9b.apps.googleusercontent.com
+  # "true": sign in before using the app; "false": signing in is optional, for keeping the catch log
+  # in your account (the frontend shows a Sign in button instead of a sign-in screen)
+  SIGN_IN_REQUIRED: "false"
   ALLOWED_DOMAINS: ""
   ALLOWED_EMAILS: ""

@@ -345,7 +345,7 @@ deploy_frontend() {
     build src/frontend "$image"
 
     # Static files; public. serve.sh writes API_BASE_URL and GOOGLE_CLIENT_ID into config.js at startup
-    echo "Deploying frontend, calling $api; sign-in ${GOOGLE_CLIENT_ID:+on}${GOOGLE_CLIENT_ID:-off}"
+    echo "Deploying frontend, calling $api; sign-in $([ -n "${GOOGLE_CLIENT_ID:-}" ] && echo on || echo off)"
     gcloud run deploy frontend --project "$PROJECT" --region "$REGION" --image "$image" \
         --allow-unauthenticated \
         --memory 256Mi --cpu 1 --concurrency 80 --timeout 30 \

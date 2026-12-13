@@ -89,6 +89,7 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 | `PREDICT_TIMEOUT` | `180` | Seconds `/predict` waits for the identifier (a cold start on Cloud Run can take over a minute); Cloud Run's request timeout is 300 s. `/detect` waits 30 s, then skips the crop step |
 | `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
 | `GOOGLE_CLIENT_ID` | empty | Turns on "Sign in with Google" (`api/user_auth.py`): every endpoint but `/health` then needs the angler's Google ID token as `Authorization: Bearer …` (`401` without a valid one). The OAuth 2.0 web client ID from APIs & Services › Credentials; the frontend gets the same ID in `config.js`. Empty: sign-in off, as in docker compose and CI |
+| `SIGN_IN_REQUIRED` | `false` | With `GOOGLE_CLIENT_ID` set: `false`, signing in is optional (a request without a token is let through as an anonymous angler; only `/log` needs one); `true`, every endpoint but `/health` needs a signed-in angler. A token that's sent must be valid either way (`401`) |
 | `ALLOWED_DOMAINS`, `ALLOWED_EMAILS` | empty | Who may sign in, comma-separated (`g.harvard.edu`, `tutor@gmail.com`); `403` for anyone else. Both empty: any Google account with a verified email |
 | `CATCH_LOG` | `firestore` | Where `/log` keeps each angler's catches: the project's (default) Firestore database, as `users/<account id>/catches/<entry id>`, with the service's own credentials (on GKE, api-service's Google service account, which needs `roles/datastore.user`). `memory`: in this process, for trying it locally |
 | `FEEDBACK_DIR` | `/tmp/poisson-feedback` | Where `/feedback` keeps the photo and record (on Cloud Run, `/tmp` is in memory and gone with the instance) |
@@ -127,7 +128,7 @@ The testing strategy, every way to run the tests and the CI pipeline: [docs/test
 
 ## Sign-in
 
-With `GOOGLE_CLIENT_ID` set, the app asks the angler to sign in with Google first. The frontend sends Google's ID token with every call; `api/user_auth.py` checks it on every endpoint but `/health`: signed by Google, for this client, not expired, a verified email, and allowed by `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`. A checked token is remembered until it expires, so its signature is verified once. Nothing is stored about the angler: the token is the session, so any instance can check it. The request log gets the account's domain, never the address.
+With `GOOGLE_CLIENT_ID` set, anglers can sign in with Google, from a **Sign in** button in the top bar; it's optional unless `SIGN_IN_REQUIRED=true`, which brings back a sign-in screen before anything else. The frontend sends Google's ID token with every call; `api/user_auth.py` checks it on every endpoint but `/health`: signed by Google, for this client, not expired, a verified email, and allowed by `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`. A checked token is remembered until it expires, so its signature is verified once. Nothing is stored about the angler: the token is the session, so any instance can check it. The request log gets the account's domain, never the address.
 
 `401` means no token, or an invalid or expired one (the app shows the sign-in screen again); `403` means a valid Google account that isn't allowed. The private services are unaffected: the API still calls them with its own service account's token.
 

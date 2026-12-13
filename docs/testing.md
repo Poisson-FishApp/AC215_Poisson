@@ -101,12 +101,12 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 42 | 94 | 5 | 97% |
+| api-service | 42 | 98 | 5 | 97% |
 | location-service | 52 | 8 | — | 88% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 77% |
-| frontend | 155 (Vitest) | | | 91% |
+| frontend | 159 (Vitest) | | | 91% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.

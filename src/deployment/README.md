@@ -273,5 +273,7 @@ cluster costs roughly $8 a day (2 nodes, Cloud NAT, the load balancer).
 
 On for anyone with a Google account: `GOOGLE_CLIENT_ID` in `k8s/base/config.yaml` (the "Poisson web" OAuth client)
 goes into the `poisson-config` ConfigMap on every deploy, by hand or by the Deploy app workflow; api-service checks
-tokens for it and the frontend puts it in `config.js`. To limit who may sign in, set `ALLOWED_DOMAINS` or
-`ALLOWED_EMAILS` there (or as environment variables for one deploy). To turn sign-in off, empty `GOOGLE_CLIENT_ID`. See [src/api-service](../api-service/README.md#sign-in) for the OAuth client and who may sign in.
+tokens for it and the frontend puts it in `config.js`. Signing in is optional (`SIGN_IN_REQUIRED: "false"`): the app
+works without it, and signing in keeps the catch log in your account; `"true"` puts a sign-in screen before
+everything. To limit who may sign in, set `ALLOWED_DOMAINS` or `ALLOWED_EMAILS` there (or as environment
+variables for one deploy). To turn sign-in off, empty `GOOGLE_CLIENT_ID`. See [src/api-service](../api-service/README.md#sign-in) for the OAuth client and who may sign in.

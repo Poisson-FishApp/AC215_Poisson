@@ -3,6 +3,7 @@ import Scene from './components/Scene.jsx';
 import Logo from './components/Logo.jsx';
 import StartScreen from './components/StartScreen.jsx';
 import SignInScreen from './components/SignInScreen.jsx';
+import SignInMenu from './components/SignInMenu.jsx';
 import CatchPanel from './components/CatchPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
 import LogScreen from './components/LogScreen.jsx';
@@ -44,9 +45,21 @@ export default function App() {
     const [logDraft, setLogDraft] = useState(null);
     useMotion();
 
+    // Sign-in on and nobody signed in: required, the sign-in screen replaces every view; optional (the
+    // default), the app works as usual and the top bar offers it
     const signedOut = auth.status === 'signedOut' || auth.status === 'checking';
-    const inChat = !signedOut && route === 'chat' && convo.screen === 'chat';
-    const tall = !signedOut && (route === 'explore' || route === 'log' || inChat);   // a shallower sky, so the panels get the room
+    const walled = auth.required && signedOut;
+    const offerSignIn = !auth.required && signedOut;
+    const [signInOpen, setSignInOpen] = useState(false);
+    if (auth.status === 'signedIn' && signInOpen) setSignInOpen(false);   // signed in: the panel's done
+    // Opened by the angler, or because a session just ended (the panel says why)
+    const signInMenuOpen = offerSignIn && (signInOpen || Boolean(auth.message));
+    const openSignIn = (open) => {
+        setSignInOpen(open);
+        if (!open) auth.clearMessage();
+    };
+    const inChat = !walled && route === 'chat' && convo.screen === 'chat';
+    const tall = !walled && (route === 'explore' || route === 'log' || inChat);   // a shallower sky, so the panels get the room
 
     // A chat can't be shown again after a refresh (it lived in this page): go to the start screen instead
     useEffect(() => {
@@ -145,12 +158,16 @@ export default function App() {
             <div className={`app ${tall ? 'app-chat' : 'app-start'}`}>
                 <header className="topbar">
                     <Logo onClick={tall ? goHome : undefined} />
-                    {!signedOut && <Tabs active={tab} onSelect={selectTab} logCount={log.entries.length} />}
+                    {!walled && <Tabs active={tab} onSelect={selectTab} logCount={log.entries.length} />}
                     <div className="topbar-actions">
                         {inChat && (
                             <button type="button" className="btn btn-secondary btn-small topbar-back" onClick={goHome}>
                                 <BackIcon /> <span>Start over</span>
                             </button>
+                        )}
+                        {offerSignIn && (
+                            <SignInMenu clientId={auth.clientId} open={signInMenuOpen} onOpenChange={openSignIn}
+                                message={auth.message} checking={auth.status === 'checking'} onCredential={auth.signIn} />
                         )}
                         {auth.status === 'signedIn' && (
                             <div className="account">
@@ -168,7 +185,7 @@ export default function App() {
                     </div>
                 </header>
 
-                {signedOut ? (
+                {walled ? (
                     <SignInScreen clientId={auth.clientId} message={auth.message}
                         checking={auth.status === 'checking'} onCredential={auth.signIn} />
                 ) : route === 'explore' ? (
@@ -177,7 +194,8 @@ export default function App() {
                     </Suspense>
                 ) : route === 'log' ? (
                     <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog}
-                        draft={logDraft} onDraftDone={() => setLogDraft(null)} />
+                        draft={logDraft} onDraftDone={() => setLogDraft(null)}
+                        onSignIn={offerSignIn ? () => openSignIn(true) : undefined} />
                 ) : inChat ? (
                     <main className="workspace">
                         <CatchPanel info={info} catches={convo.catches} activeKey={convo.activeKey}

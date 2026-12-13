@@ -1,29 +1,10 @@
-// The sign-in screen, when sign-in is on and nobody is signed in: Google's own "Sign in with Google"
-// button (rendered by Google's script into the box below), and why the angler is here again if the
-// last session ended.
+// The sign-in screen, when sign-in is required (SIGN_IN_REQUIRED) and nobody is signed in: Google's
+// button, and why the angler is here again if the last session ended. When signing in is optional,
+// the top bar's SignInMenu offers it instead.
 
-import { useEffect, useRef, useState } from 'react';
-import { loadGoogleSignIn } from '../hooks/useAuth.js';
+import GoogleButton from './GoogleButton.jsx';
 
 export default function SignInScreen({ clientId, message, checking, onCredential }) {
-    const button = useRef(null);
-    const [failed, setFailed] = useState(false);
-
-    useEffect(() => {
-        let cancelled = false;
-        loadGoogleSignIn().then((gis) => {
-            if (cancelled || !button.current) return;
-            gis.initialize({
-                client_id: clientId,
-                callback: (response) => onCredential(response.credential),
-                ux_mode: 'popup',
-            });
-            gis.renderButton(button.current, { theme: 'outline', size: 'large', shape: 'pill',
-                                               text: 'signin_with', width: 280 });
-        }).catch(() => { if (!cancelled) setFailed(true); });
-        return () => { cancelled = true; };
-    }, [clientId, onCredential]);
-
     return (
         <main className="start">
             <section className="start-hero">
@@ -40,13 +21,7 @@ export default function SignInScreen({ clientId, message, checking, onCredential
                 {message && <p className="sign-in-message" role="alert">{message}</p>}
                 {checking
                     ? <p className="sign-in-status" role="status">Signing you in…</p>
-                    : <div className="sign-in-button" ref={button} data-testid="google-sign-in" />}
-                {failed && (
-                    <p className="sign-in-message" role="alert">
-                        Google sign-in didn’t load. Check your connection, or turn off a blocker for
-                        accounts.google.com, then reload the page.
-                    </p>
-                )}
+                    : <GoogleButton clientId={clientId} onCredential={onCredential} />}
                 <p className="fine-print">
                     Poisson uses your Google account to let you in and to keep your catch log, which only
                     you can see. Your conversation stays in this browser tab.{' '}

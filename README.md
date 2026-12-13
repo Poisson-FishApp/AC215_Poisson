@@ -47,7 +47,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 **Catch log in your account.** Signed in, the catch log is kept in your account (Firestore, through new `/log` endpoints) instead of the browser, so it follows you to any device; catches logged before signing in can be added to it, and the whole log can be deleted. A catch can be logged straight from the identify chat, as identified or as one of the guesses.
 
-**Sign-in.** "Sign in with Google", off unless `GOOGLE_CLIENT_ID` is set: the API checks the angler's Google ID token on every call, optionally limited to some domains or addresses, and keeps no session or account ([src/api-service](src/api-service/README.md#sign-in)).
+**Sign-in.** "Sign in with Google" from the top bar, optional: the app works signed out, and signing in keeps your catch log in your account. `SIGN_IN_REQUIRED=true` puts a sign-in screen before everything instead. The API checks the Google ID token whenever one is sent and keeps no session ([src/api-service](src/api-service/README.md#sign-in)).
 
 **API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).
 

@@ -27,8 +27,9 @@ On Cloud Run the services are private, so every forwarded request carries an ID 
 
 Every request is logged as one structured entry for Cloud Logging (monitoring.py).
 
-With GOOGLE_CLIENT_ID set, every endpoint but /health needs the angler's Google ID
-token (user_auth.py): 401 without a valid one, 403 for an account that isn't allowed.
+With GOOGLE_CLIENT_ID set, the angler can sign in with Google (user_auth.py): a token that's sent must be
+valid (401) and allowed (403). Signing in is optional unless SIGN_IN_REQUIRED=true; the catch log (/log)
+always needs it.
 """
 
 import os
@@ -318,11 +319,13 @@ async def detect(file: UploadFile = File(...)):
 
 # The catch log: the signed-in angler's own catches (catch_log.py). Plain (not async) handlers: the
 # Firestore client blocks, so FastAPI runs them in its thread pool
-def _log_owner(request: Request):
-    """The account the log belongs to: always the verified token's, never anything in the request."""
-    user = getattr(request.state, "user", None)
+def log_owner(request: Request, user=Depends(user_auth.require_user)):
+    """Dependency: the account the log belongs to, always the verified token's, never anything in the
+    request. Checked before the body is read, so a signed-out request is told to sign in."""
     if user is None:
-        raise HTTPException(status_code=400, detail="Sign in to keep your log in your account")
+        # Signed out with sign-in on: sign in first (401); sign-in off: there are no accounts (400)
+        status = 401 if user_auth.enabled() else 400
+        raise HTTPException(status_code=status, detail="Sign in to keep your log in your account")
     monitoring.note(log_action=request.method)
     return user["id"]
 
@@ -346,29 +349,26 @@ def _log_call(fn, *args):
         raise HTTPException(status_code=503, detail="Your log isn't available right now") from error
 
 
-@app.get("/log", dependencies=SIGNED_IN)
-def get_log(request: Request):
+@app.get("/log")
+def get_log(owner: str = Depends(log_owner)):
     """Your catches, newest first."""
-    owner = _log_owner(request)
     entries = _log_call(_log_store().list, owner)
     monitoring.note(log_entries=len(entries))
     return {"entries": entries}
 
 
-@app.put("/log/{entry_id}", dependencies=SIGNED_IN)
-def put_log_entry(entry_id: str, entry: LogEntry, request: Request):
+@app.put("/log/{entry_id}")
+def put_log_entry(entry_id: str, entry: LogEntry, owner: str = Depends(log_owner)):
     """Add a catch, or replace it (the frontend makes the id, so a retried save doesn't add it twice)."""
-    owner = _log_owner(request)
     if entry.id != entry_id:
         raise HTTPException(status_code=400, detail="The entry's id doesn't match the address")
     _log_call(_log_store().put, owner, entry.model_dump())
     return entry.model_dump()
 
 
-@app.patch("/log/{entry_id}", dependencies=SIGNED_IN)
-def patch_log_entry(entry_id: str, changes: LogChanges, request: Request):
+@app.patch("/log/{entry_id}")
+def patch_log_entry(entry_id: str, changes: LogChanges, owner: str = Depends(log_owner)):
     """Change some of a catch's fields (a note, the species, the place...)."""
-    owner = _log_owner(request)
     store = _log_store()
     entry = _log_call(store.get, owner, entry_id)
     if entry is None:
@@ -382,26 +382,23 @@ def patch_log_entry(entry_id: str, changes: LogChanges, request: Request):
     return entry
 
 
-@app.delete("/log/{entry_id}", dependencies=SIGNED_IN)
-def delete_log_entry(entry_id: str, request: Request):
-    owner = _log_owner(request)
+@app.delete("/log/{entry_id}")
+def delete_log_entry(entry_id: str, owner: str = Depends(log_owner)):
     if not _log_call(_log_store().delete, owner, entry_id):
         raise HTTPException(status_code=404, detail="No such catch in your log")
     return {"deleted": 1}
 
 
-@app.delete("/log", dependencies=SIGNED_IN)
-def delete_log(request: Request):
+@app.delete("/log")
+def delete_log(owner: str = Depends(log_owner)):
     """Delete your whole log."""
-    owner = _log_owner(request)
     return {"deleted": _log_call(_log_store().delete_all, owner)}
 
 
-@app.post("/log/import", dependencies=SIGNED_IN)
-def import_log(body: LogImport, request: Request):
+@app.post("/log/import")
+def import_log(body: LogImport, owner: str = Depends(log_owner)):
     """Bring the catches kept in this browser into your account. Entries already there are left as
     they are, so importing twice adds nothing."""
-    owner = _log_owner(request)
     added = _log_call(_log_store().put_many, owner, [e.model_dump() for e in body.entries])
     monitoring.note(log_imported=added)
     return {"imported": added}

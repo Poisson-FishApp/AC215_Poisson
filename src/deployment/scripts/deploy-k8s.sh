@@ -100,7 +100,7 @@ certificate_map="$(output deploy_base certificate_map)"
 # values in k8s/base/config.yaml are kept (sign-in on, for anyone with a Google account)
 sign_in_literals() {
     local name
-    for name in GOOGLE_CLIENT_ID ALLOWED_DOMAINS ALLOWED_EMAILS; do
+    for name in GOOGLE_CLIENT_ID SIGN_IN_REQUIRED ALLOWED_DOMAINS ALLOWED_EMAILS; do
         if [[ -n "${!name:-}" ]]; then echo "      - ${name}=${!name}"; fi
     done
 }

@@ -18,6 +18,12 @@ export function clientId() {
     return (typeof window !== 'undefined' && window.POISSON_GOOGLE_CLIENT_ID) || '';
 }
 
+/** Must the angler sign in before using the app? (config.js: SIGN_IN_REQUIRED). Else it's optional. */
+export function signInRequired() {
+    const value = typeof window !== 'undefined' && window.POISSON_SIGN_IN_REQUIRED;
+    return value === true || value === 'true';
+}
+
 /** A JWT's claims (not verified: the API does that), or null. */
 export function decodeToken(token) {
     try {
@@ -133,5 +139,8 @@ export default function useAuth() {
         return () => clearTimeout(timer);
     }, [state.status, state.user, signOut]);
 
-    return { ...state, clientId: clientId(), signIn, signOut };
+    // The reason shown after a session ended, once the angler has seen it
+    const clearMessage = useCallback(() => setState((s) => (s.message ? { ...s, message: '' } : s)), []);
+
+    return { ...state, clientId: clientId(), required: signInRequired(), signIn, signOut, clearMessage };
 }

@@ -290,7 +290,7 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
  * @param {{log: ReturnType<import('../hooks/useCatchLog.js').default>,
  *          onAsk: (question: string, place: object|null, fish: object) => void, onIdentify: () => void}} props
  */
-export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone }) {
+export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone, onSignIn }) {
     const [removed, setRemoved] = useState(null);   // the last deleted entry, for undo
     const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
     // null | 'new' | the entry being edited. A catch sent from the chat opens the form straight away
@@ -365,6 +365,12 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
                     </div>
                 )}
                 {log.loading && <p className="explore-status" role="status">Loading your log…</p>}
+                {onSignIn && !log.remote && (
+                    <div className="log-sign-in">
+                        <p>Sign in to keep your log in your account, on any device.</p>
+                        <button type="button" className="chip chip-solid" onClick={onSignIn}>Sign in</button>
+                    </div>
+                )}
                 {removed && (
                     <p className="log-undo" role="status">
                         Deleted {removed.species}.{' '}

@@ -1,7 +1,7 @@
 // The app with sign-in on: the sign-in screen, Google's button, the API's check, the account in the
 // top bar, signing out, and being sent back when the API refuses the token. Google's script and the
 // API are mocked.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
@@ -49,6 +49,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
     window.POISSON_GOOGLE_CLIENT_ID = 'client-123.apps.googleusercontent.com';
+    window.POISSON_SIGN_IN_REQUIRED = true;   // most tests here: the wall; the optional ones turn it off
     Element.prototype.scrollTo = vi.fn();
     installGoogle();
     api.getMe.mockResolvedValue({ signed_in: true, email: 'angler@g.harvard.edu' });
@@ -56,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
     delete window.POISSON_GOOGLE_CLIENT_ID;
+    delete window.POISSON_SIGN_IN_REQUIRED;
     delete window.google;
 });
 
@@ -164,5 +166,66 @@ describe('the catch log in your account', () => {
         await user.click(screen.getByRole('button', { name: 'Delete everything' }));
         expect(api.deleteLog).toHaveBeenCalled();
         localStorage.clear();
+    });
+});
+
+describe('sign-in optional (the default)', () => {
+    beforeEach(() => {
+        window.POISSON_SIGN_IN_REQUIRED = false;
+        window.history.replaceState(null, '', '/');   // start on the start screen, whatever the last test left
+    });
+
+    it('opens straight to the app, with Sign in in the top bar', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        expect(screen.getByRole('button', { name: /upload a fish photo/i })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Sign in to start' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Sign in' }));
+        const panel = screen.getByRole('dialog', { name: 'Sign in' });
+        expect(within(panel).getByText(/Keep your catch log in your account/)).toBeInTheDocument();
+        await within(panel).findByRole('button', { name: 'Sign in with Google' });
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('signs in from the panel: the account replaces the button, and the log moves to the account', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: 'Sign in' }));
+        await user.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+        expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        await waitFor(() => expect(api.getLog).toHaveBeenCalled());
+
+        await user.click(screen.getByRole('button', { name: 'Sign out' }));
+        expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();   // not reopened on signing out
+        expect(screen.getByRole('button', { name: /upload a fish photo/i })).toBeInTheDocument();
+    });
+
+    it('the log offers signing in, and works without it', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(screen.getByText(/Sign in to keep your log in your account/)).toBeInTheDocument();
+        await user.click(within(screen.getByText(/Sign in to keep your log/).parentElement).getByRole('button', { name: 'Sign in' }));
+        expect(screen.getByRole('dialog', { name: 'Sign in' })).toBeInTheDocument();
+        expect(api.getLog).not.toHaveBeenCalled();   // the browser's log, until signed in
+    });
+
+    it('when a session ends, says why and carries on signed out', async () => {
+        const user = userEvent.setup();
+        render(<App />);
+        await user.click(screen.getByRole('button', { name: 'Sign in' }));
+        await user.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+        await screen.findByRole('button', { name: 'Sign out' });
+        await waitFor(() => expect(api.getLog).toHaveBeenCalled());
+        const refused = api.onUnauthorized.mock.calls.map((c) => c[0]).filter(Boolean).at(-1);
+        act(() => refused(401, 'Please sign in again'));
+        expect(await screen.findByRole('dialog', { name: 'Sign in' })).toBeInTheDocument();
+        expect(screen.getByRole('alert')).toHaveTextContent(/expired/);
+        expect(screen.getByRole('button', { name: /upload a fish photo/i })).toBeInTheDocument();   // no wall
+        await user.click(screen.getByRole('button', { name: 'Sign in' }));   // closing it
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 });

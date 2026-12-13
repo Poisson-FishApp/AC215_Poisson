@@ -27,6 +27,9 @@ spec:
             - name: GOOGLE_CLIENT_ID
               valueFrom:
                 configMapKeyRef: { name: poisson-config, key: GOOGLE_CLIENT_ID, optional: true }
+            - name: SIGN_IN_REQUIRED
+              valueFrom:
+                configMapKeyRef: { name: poisson-config, key: SIGN_IN_REQUIRED, optional: true }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 256Mi }

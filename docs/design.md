@@ -535,11 +535,12 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 
 - **Exposure.** Only the frontend and api-service are public. The model and data services are private
   Cloud Run services that accept only the API's service account (Google ID tokens).
-- **Sign-in.** With `GOOGLE_CLIENT_ID` set, anglers sign in with Google. Every API call but `/health` carries
-  their Google ID token, which api-service verifies (signature, audience, expiry, verified email, and
-  `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`): `401` without a valid one, `403` for an account not allowed. The
-  token is the session, so no session store is needed and the API stays stateless; the page keeps it in
-  `sessionStorage` and signs out when it expires. Off by default (docker compose, CI).
+- **Sign-in.** With `GOOGLE_CLIENT_ID` set, anglers can sign in with Google from the top bar. It's optional by
+  default: everything works signed out, and signing in keeps the catch log in their account (`/log`, which always
+  needs it); `SIGN_IN_REQUIRED=true` puts a sign-in screen before everything instead. A Google ID token that's sent
+  is verified (signature, audience, expiry, verified email, `ALLOWED_DOMAINS` / `ALLOWED_EMAILS`): `401` if
+  invalid, `403` if the account isn't allowed. The token is the session, so no session store is needed; the page
+  keeps it in `sessionStorage` and signs out when it expires.
 - **Least privilege.** Each service runs as its own service account with only the roles it needs (read its
   bucket; rag-service also Vertex AI).
 - **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally, and Cloud Run

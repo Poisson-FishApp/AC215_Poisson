@@ -2406,3 +2406,43 @@
     font-size: 13px;
     color: var(--orange-text);
 }
+
+/* optional sign-in: the top bar's button and its panel, and the log's nudge */
+.sign-in-menu {
+    position: relative;
+}
+
+.sign-in-panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 20;
+    width: min(320px, calc(100vw - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+}
+
+.sign-in-panel h2 {
+    font-family: var(--font-display);
+    font-size: 22px;
+}
+
+.sign-in-panel p {
+    font-size: 14px;
+    color: var(--ink-soft);
+}
+
+.log-sign-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--indigo-soft);
+    font-size: 14px;
+    color: var(--ink);
+}
