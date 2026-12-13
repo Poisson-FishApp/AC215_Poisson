@@ -7,7 +7,7 @@ Kubernetes YAML (with kustomize) describes the workloads, and a GitHub Actions w
 change merged into `main`.
 
 ```
-                    http://136.81.243.75  (static IP, deploy_base)
+              https://poisson.lol        http://136.81.243.75 (static IP, deploy_base)
                                 │
                  GKE Gateway: Google's global external load balancer (k8s/gke/gateway.yaml)
                    /api/* ──────┤────────── /*
@@ -53,6 +53,8 @@ change merged into `main`.
 | `scripts/deploy-app.sh` | `deploy_images`, then `deploy-k8s.sh`: what the Deploy app workflow runs |
 | `scripts/destroy-k8s.sh` | Takes the cluster down cleanly (the Gateway's load balancer first) |
 | `scripts/load.sh` | Keeps the API busy, to watch the autoscaler |
+| `scripts/certificate.sh` | The HTTPS certificates' state; `wait` checks until Google has issued them |
+| `k8s/https-redirect/` | The redirects to `https://poisson.lol`, added by `deploy-k8s.sh` when there's a domain |
 | `scripts/scale-demo.sh` | The scaling demo, each command printed before its output: the web app scaled by hand, then the API's autoscaler under load |
 | `scripts/check.sh` | shellcheck, Ruff and a render of the YAML; CI runs it |
 
@@ -199,7 +201,7 @@ kubectl -n poisson get hpa,pods -l app=api-service -w
 ```
 and in another (`./docker-shell.sh` again joins the same container):
 ```bash
-./scripts/load.sh 5000 32 http://136.81.243.75
+./scripts/load.sh 5000 32 https://poisson.lol
 ```
 The requests ask for Florida's species list, which the API fetches and compresses: they cost CPU in the
 API but never call Gemini or the fish identifier. The extra pods leave about a minute after the load stops.
@@ -215,6 +217,33 @@ Actions**:
 - secret `GOOGLE_APPLICATION_CREDENTIALS`: the contents of `deployment.json`
 - variable `GCP_PROJECT`: `ac215-poisson`
 
+## HTTPS
+
+The app's address is **https://poisson.lol** (bought at Porkbun). `www.poisson.lol` and
+`poissonfishing.duckdns.org` (a free DuckDNS name, set up first) lead there too, and every `http://` address
+redirects to it; the bare IP keeps answering over HTTP, as a fallback (a certificate can't cover an IP).
+HTTPS, which the course's example doesn't have, comes from:
+- `deploy_base` (`app:domain` and `app:lb_domain` in `Pulumi.dev.yaml`): Google-managed certificates in
+  Certificate Manager, which Google renews on its own, and the certificate map holding them.
+  - `poisson.lol` and `www.poisson.lol` are checked through DNS: Google's proof is a CNAME record per name,
+    which the stack prints with the names' A records (`pulumi stack output dns_records`); they're added in
+    Porkbun's DNS settings, after deleting Porkbun's default parking records.
+  - `poissonfishing.duckdns.org` can't hold those CNAME records, so Google checks it through the load
+    balancer once the Gateway serves it on port 443. DuckDNS's nameservers sometimes answer the CAA lookup
+    every certificate authority must make with a malformed reply, so attempts can fail with `CAA` before
+    one succeeds (on 2026-12-12 the third did, about 15 minutes in); renewals retry the same way.
+- `k8s/gke/gateway.yaml`: a second listener, HTTPS on port 443, using the certificate map
+  (`networking.gke.io/certmap`); the app's route serves both listeners.
+- `k8s/https-redirect/`: `http://` on every name, and `https://` on the other names, redirect (301) to
+  `https://poisson.lol`. `HTTPS_REDIRECT=0 ./scripts/deploy-k8s.sh` leaves them out, e.g. for a new name
+  whose certificate isn't issued yet (the redirect would lead to a page that fails).
+
+`./scripts/certificate.sh` shows each certificate's state (`PROVISIONING`, then `ACTIVE`), and
+`./scripts/certificate.sh wait` checks every minute until all are ready. `DRY_RUN=1 ./scripts/deploy-k8s.sh`
+prints the YAML it would apply. The deployment account needs Certificate Manager Editor for this. Without a
+domain, `deploy-k8s.sh` leaves out the HTTPS listener and the redirects, and the app is HTTP only, as in the
+course's example.
+
 ## Take it down
 
 ```bash
@@ -226,9 +255,8 @@ cluster costs roughly $8 a day (2 nodes, Cloud NAT, the load balancer).
 
 ## Known limits
 
-- **HTTP only**, as in the course's example. Browsers allow "Use my location" only on HTTPS pages, so
-  Explore's location button is hidden here; tapping the map, a photo's GPS and the list all work. HTTPS
-  needs a domain name and a Google-managed certificate on the Gateway.
+- **HTTPS needs a name.** The certificates cover the names, not the bare IP, so `http://136.81.243.75`
+  stays HTTP (a fallback if DNS has trouble), and "Use my location" only appears on the HTTPS addresses.
 - The regulation-refresh job stays a Cloud Run Job (`./deploy.sh rag-refresh`), and Cloud Run keeps
   serving the app too, as a fallback.
 - `/chat`'s rate limit is kept per API pod, so with N pods a client can ask N × 10 questions a minute.

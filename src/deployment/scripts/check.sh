@@ -14,5 +14,6 @@ ruff format --check .
 # The deployment gate's tests (model_gate.py; stdlib unittest, nothing to install)
 python3 -m unittest discover -s tests
 kubectl kustomize k8s/gke >/dev/null
+kubectl kustomize k8s/https-redirect >/dev/null
 echo "k8s/gke: renders"
 echo "check.sh: all checks passed"
