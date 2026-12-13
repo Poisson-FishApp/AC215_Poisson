@@ -65,6 +65,7 @@ describe('sign-in on', () => {
         expect(screen.queryByRole('button', { name: /upload a fish photo/i })).not.toBeInTheDocument();
         await screen.findByRole('button', { name: 'Sign in with Google' });
         expect(gis.initialize).toHaveBeenCalledWith(expect.objectContaining({ client_id: 'client-123.apps.googleusercontent.com' }));
+        expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy.html');
     });
 
     it('checks the token with the API, then opens the app with the account in the top bar', async () => {

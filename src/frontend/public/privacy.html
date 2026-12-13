@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Poisson privacy policy</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <style>
+        :root { --ink: #1d2244; --soft: #4b5072; --line: rgba(29, 34, 68, 0.12); --accent: #a84a2a; --bg: #fbf6ee; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--ink);
+               font: 17px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; }
+        main { max-width: 720px; margin: 0 auto; padding: 48px 20px 64px; }
+        h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 38px; line-height: 1.15; margin: 0 0 6px; }
+        h2 { font-size: 20px; margin: 36px 0 8px; }
+        p, li { color: var(--soft); }
+        ul { padding-left: 22px; }
+        li { margin: 6px 0; }
+        a { color: var(--accent); }
+        .updated { font-size: 14px; margin-bottom: 28px; }
+        .back { display: inline-block; margin-bottom: 28px; font-weight: 600; text-decoration: none; }
+        table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+        th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+        th { color: var(--ink); }
+        td { color: var(--soft); }
+    </style>
+</head>
+<body>
+<main>
+    <a class="back" href="/">← Back to Poisson</a>
+    <h1>Privacy policy</h1>
+    <p class="updated">Last updated December 13, 2026</p>
+
+    <p>Poisson is a student project for AC215 (Harvard). It identifies a fish from a photo and answers
+        questions about the recreational fishing regulations that apply where it was caught. This page says
+        what Poisson does with your information. In short: it uses your Google account only to let you in,
+        and it keeps almost nothing about you.</p>
+
+    <h2>Signing in with Google</h2>
+    <p>When you sign in, Google tells Poisson your name, email address and profile picture. Poisson uses
+        them only to check that you are signed in, and to show your name and picture in the app. It does not
+        store them, does not create an account for you, and never sees your Google password. Your sign-in
+        lasts for the browser tab you signed in from, for up to an hour. Poisson asks Google for nothing
+        else: no access to your email, files, contacts or calendar.</p>
+
+    <h2>What Poisson uses, and whether it keeps it</h2>
+    <table>
+        <tr><th>Information</th><th>What it's for</th><th>Kept?</th></tr>
+        <tr><td>Your fish photos</td><td>Finding and identifying the fish</td>
+            <td>No: processed and discarded. Except a photo you send with a species correction (below).</td></tr>
+        <tr><td>Location: the GPS in a photo, your device's location if you allow it, or a place you
+            choose</td><td>Working out which state's or federal rules apply, and which species live there</td>
+            <td>No. Coordinates shown back to you are rounded to about 1 km.</td></tr>
+        <tr><td>Your questions and the conversation</td><td>Answering from the regulation documents</td>
+            <td>No. The conversation stays in your browser tab and is gone when you close it.</td></tr>
+        <tr><td>A species correction ("Wrong species?")</td><td>Improving and testing the fish identifier</td>
+            <td>Yes, only if you send one: the photo as it was identified, the species Poisson guessed, the
+            species you named, and the place.</td></tr>
+        <tr><td>Your catch log</td><td>Your own record of catches</td>
+            <td>Only in your browser, on your device. Poisson's servers never receive it. Clearing the
+            browser's site data deletes it.</td></tr>
+    </table>
+
+    <h2>Service logs</h2>
+    <p>To keep the app working, each request is logged with technical details: when it happened, whether it
+        worked and how long it took, the species identified and the state or waters involved. The log also
+        records the domain of your email address (for example <em>gmail.com</em>), never the full address.
+        It never records the text of your questions, your photos, your coordinates or your IP address.</p>
+
+    <h2>Services Poisson relies on</h2>
+    <ul>
+        <li><b>Google</b>: sign-in, hosting (Google Cloud), and the Gemini model that writes answers to your
+            questions from the regulation documents. Your question, the identified species and the place are
+            sent to Gemini to write the answer.</li>
+        <li><b>OpenStreetMap</b>: the map on the Explore screen. Your browser loads map images directly from
+            OpenStreetMap's servers.</li>
+    </ul>
+    <p>Poisson does not sell, rent or share your information with anyone else, shows no ads, and uses no
+        tracking or analytics cookies.</p>
+
+    <h2>Your choices</h2>
+    <ul>
+        <li>You can sign out at any time with <b>Sign out</b>.</li>
+        <li>You can remove Poisson's access to your Google account at
+            <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
+        <li>You can delete your catch log from the <b>My log</b> screen, or by clearing your browser's site
+            data for poisson.lol.</li>
+        <li>Location is always optional: you can choose a place from a list instead.</li>
+    </ul>
+
+    <h2>Not legal advice</h2>
+    <p>Poisson's answers are for general information. Always check the official regulations it cites
+        before you keep a fish.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about this policy: the support email shown on Poisson's Google sign-in screen.</p>
+</main>
+</body>
+</html>
