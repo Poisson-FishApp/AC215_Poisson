@@ -89,13 +89,7 @@ On Cloud Run, `deploy.sh api-service` and `deploy.sh frontend` take `GOOGLE_CLIE
 
 Signed in, an angler's catch log is kept in their account rather than their browser (`api/catch_log.py`), so it follows them to any device; signed out, the app keeps it in the browser. Every `/log` endpoint needs a signed-in angler (`401` when signed out, `400` with sign-in off), and the account is always the verified token's `sub`, never anything in the request, so nobody can reach someone else's log. Each catch is one Firestore document, `users/<account id>/catches/<entry id>`, with its ~20–40 KB photo inline (a document holds 1 MB); at most 300 per angler. An unreachable Firestore is a `503`, and the app undoes the change it had shown.
 
-One-time setup (done for `ac215-poisson`):
-
-```bash
-gcloud firestore databases create --location=us-central1 --project ac215-poisson
-gcloud projects add-iam-policy-binding ac215-poisson \
-  --member serviceAccount:api-service@ac215-poisson.iam.gserviceaccount.com --role roles/datastore.user
-```
+One-time setup (done for `ac215-poisson`): `./deploy.sh setup`, from the repo root, enables the Firestore API, creates the project's `(default)` Firestore database (native mode, in `us-central1`; `FIRESTORE_LOCATION` to change) if there's none yet, and grants `api-service@<project>.iam.gserviceaccount.com` `roles/datastore.user`. The GKE deployment runs as the same service account (Workload Identity), so this covers both deployments. It's safe to rerun: it skips what already exists and never replaces the database.
 
 ## Limits
 
