@@ -75,3 +75,7 @@ test-results/
 reports/
 .pytest_cache/
 .ruff_cache/
+
+# Quarto preview output for the blog page (the course site builds its own)
+docs/blog/index.html
+docs/blog/index_files/

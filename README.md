@@ -10,7 +10,7 @@ Fishing species identification and regulations guidance.
 
 Poisson helps anglers decide what to do with a fish they've caught. Take a photo: the app works out where and when it was caught, identifies the species, and explains the fishing regulations that apply there (size limit, bag limit, season), citing the official documents. Then keep asking questions in a chat ("What's the bag limit in Georgia?").
 
-![Poisson identifies a mahi-mahi caught in federal waters off Florida](screenshots/04_result_desktop.png)
+![Poisson identifies a mahi-mahi caught in federal waters off Florida](screenshots/app-result.jpg)
 
 | Document | Contents |
 |---|---|
@@ -18,7 +18,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 | [docs/testing.md](docs/testing.md) | Test strategy, what each test covers, running the tests, coverage, the CI pipeline |
 | [docs/ml-pipeline.md](docs/ml-pipeline.md) | Automated retraining, promotion and deployment of the image models |
 | [docs/model-validation.md](docs/model-validation.md) | The metrics and thresholds a model must meet before it is deployed |
-| [docs/blog/poisson-blog.md](docs/blog/poisson-blog.md) | Project write-up for a general audience |
+| [docs/blog/index.qmd](docs/blog/index.qmd) | Project write-up for a general audience (Quarto page for the course project showcase) |
 | `src/<component>/README.md` | How each component works and how to run, test and deploy it |
 
 ## Contents

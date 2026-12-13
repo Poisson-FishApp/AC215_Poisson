@@ -1,0 +1,101 @@
+---
+title: "Poisson"
+subtitle: "Know your catch. Know the rules."
+description: "Snap a photo of a fish and Poisson identifies the species, works out where it was caught, and explains the fishing regulations that apply there, citing the official documents."
+author:
+  - name: Emily Weng
+    github: emily-t-weng      # confirm username
+  - name: Katelyn Power
+    github: katelynpower
+  - name: Adriana Manjon
+    github: adriana-manjon    # confirm username
+categories: [Computer vision, Zero-shot, LLM, RAG]
+image: cover.jpg
+image-alt: "Poisson cover: an illustrated fish leaping from a lake inside a camera frame, beside a dock with a regulations sign."
+other-links:
+  - text: "Code on GitHub"
+    icon: github
+    href: https://github.com/Poisson-FishApp/AC215_Poisson
+  - text: "Demo video"
+    icon: play-btn
+    href: YOUR-DEMO-VIDEO-URL
+---
+
+## Problem
+
+You've just landed a fish. Before it goes in the cooler, you need three answers, fast: What is it? Can I keep it? How many can I take?
+
+The answers depend on the species, where you are and the time of year. A state's lakes, its coastal waters and the federal waters offshore can each have different size limits, bag limits and seasons. The rules are spread across hundreds of PDFs from state agencies and the federal Code of Regulations. Getting them wrong can mean a fine, and it can harm a fish population that may already be threatened.
+
+## Approach
+
+Poisson (French for "fish," and a nod to the Poisson distribution from statistics) is a web app, live at [poisson.lol](https://poisson.lol), that turns a photo into an answer:
+
+1. **Snap a photo.** Poisson reads where and when it was taken from the photo or your phone, or you pick a state.
+2. **Confirm the crop.** A detector boxes each fish so the background, or the person holding it, doesn't confuse the identifier.
+3. **Get the species and the rules.** Poisson identifies the species and gives you the size limit, bag limit and season, each linked to the official document it came from.
+4. **Keep asking.** A chat answers follow-up questions like "What's the bag limit in Georgia?"
+
+An Explore map shows the species recorded near any spot, and a catch log saves your catches.
+
+```{mermaid}
+flowchart LR
+    A["📷 Photo"] --> B["📍 Where & when?<br/>state · federal waters"]
+    A --> C["✂️ Find the fish<br/>YOLO detector"]
+    C --> D["🐟 What species?<br/>BioCLIP 2, ~1,970 species"]
+    B --> D
+    B --> E
+    D --> E["📖 What are the rules?<br/>search regulations + Gemini"]
+    E --> F["✅ Answer with citations<br/>size · bag limit · season"]
+```
+
+**Knowing where you are.** A location service turns coordinates into a jurisdiction: a state, one of six federal-waters regions, or outside US waters. Every later step depends on it.
+
+**Identifying the species.** Our first identifier, a standard CNN trained on 25 species, reached only 60.5% accuracy, and there wasn't enough labeled data to teach it more species. So we switched to BioCLIP 2, a biology model that can match a photo to a species name without any training photos of that species (an approach called "zero-shot"). That created the opposite problem: too many possible species. We narrowed the list to the species named in the regulations plus those recorded near fishing spots in the GBIF biodiversity database, about 1,970 in all. Location then serves as a hint, since a fish never recorded in Georgia is an unlikely answer there. When Poisson is unsure, it shows its top guesses, and anglers can pick one or type the right name. These corrections are saved to help improve Poisson.
+
+**Answering from the rulebook, not from memory.** AI language models struggle with niche, frequently changing facts like fishing regulations, and often invent answers. So Poisson uses retrieval-augmented generation (RAG). An AI agent finds and collects official federal and state fishing regulations. The documents are split into passages, tagged with the species they mention, and stored in a vector database. For each question, Poisson retrieves the most relevant passages for your location and species, and Google's Gemini answers from those passages alone, citing each statement. If no regulations are found, it says so instead of guessing.
+
+![A chat answer with citations to the official regulations](app-result.jpg){fig-alt="Screenshot of the Poisson chat identifying a fish and responding with fishing limits, with numbered citations linking to official regulation documents."}
+
+## System architecture
+
+**Keeping it current.** Regulations change at least once a year. Every month, an AI agent searches state agency websites for new documents. The job downloads them, rebuilds the search index, checks that nothing went missing and opens a pull request for a person to review. The image models are retrained on Google Cloud's Vertex AI when their code or data changes, and reach users only after passing a validation check.
+
+```{mermaid}
+flowchart LR
+    subgraph Monthly["🗓️ Every month"]
+        S["Agent finds new<br/>regulation docs"] --> R["Rebuild index"] --> G{"Quality check:<br/>any state or text lost?"}
+        G -- pass --> PR["Pull request<br/>for a person to review"]
+    end
+    PR -- merged --> L["Live app<br/>poisson.lol"]
+    subgraph Models["🔁 When code or data changes"]
+        T["Retrain on Vertex AI"] --> V{"Validation check"}
+    end
+    V -- pass --> L
+    style Monthly fill:#f3f7fa,stroke:#9fb4c4
+    style Models fill:#f3f7fa,stroke:#9fb4c4
+```
+
+**How it runs.** Six containerized services run on Google Kubernetes Engine behind one web address, and the API scales from two to six copies as traffic grows. Every change is tested automatically, and every change merged into the main branch is deployed automatically.
+
+## Results
+
+| Model | Species it can name | Result |
+|---|---|---|
+| CNN (first attempt) | 25 | 60.5% test accuracy |
+| BioCLIP 2 zero-shot, no location | ~1,970 | 70.7% top-1 on iNaturalist test photos |
+| BioCLIP 2 zero-shot, with location | ~1,970 | 77.5% top-1 on iNaturalist test photos |
+| YOLO fish detector (auto-crop) | n/a | finds 84.6% of fish |
+
+- **Seconds instead of minutes:** species, location and rules on one screen, instead of a 100-page PDF on a phone.
+- **Answers you can check:** every rule cites its source, so trust doesn't depend on the AI being right.
+- **Broad coverage:** about 1,970 species across 58 jurisdictions, from Maine lakes to Hawaiian reefs.
+- **Better for fish:** when rules are easy to follow, more people follow the limits that keep populations healthy.
+
+## What we learned
+
+- Choosing the right data mattered more than tuning the model.
+- Answers backed by cited documents earned more trust than any clever wording could.
+- Admitting uncertainty is a feature, not a failure.
+
+Poisson gives guidance, not legal advice: check the source it cites before keeping a fish.
