@@ -44,16 +44,17 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 ## Features
 
 **Identify a catch.**
-- **Location and date** from the photo's GPS, the phone's location, or a list of states and federal-waters regions.
+- **Photo** from the phone's library or camera (**Take a photo** opens the camera directly), or dragged in on a computer.
+- **Location and date** from the photo's GPS; for a photo just taken, the phone's location, used automatically once the angler allows it (phone browsers strip GPS from photos); or a list of states and federal-waters regions.
 - **Auto-crop:** a YOLO detector draws a box around every fish in the photo; the angler can drag it, pick another fish, or use the full photo.
 - **Species:** a zero-shot BioCLIP 2 classifier chooses among ~1,970 species, weighted by what's recorded where the fish was caught (77.5% top-1 on iNaturalist test photos at their real location). Below the confidence threshold it shows its top guesses instead of a single answer.
-- **Wrong species?** The angler names the fish; the photo and correction are stored as a labelled example (`/feedback`) and the chat switches to the corrected species.
+- **Wrong species?** The angler names the fish; the photo (a copy without its location data) and the correction are stored as a labelled example in a private bucket (`/feedback`), and the chat switches to the corrected species.
 
 **Regulations chat.** Retrieval-augmented generation over federal regulations (eCFR Title 50) and state regulation documents: retrieval filtered by jurisdiction and species, answers written by Gemini from the retrieved passages only, each statement cited.
 
 **Explore.** A map: tap a spot, use your location or pick a state, and see the species recorded there, regulated ones first, each one tap away from its rules in the chat.
 
-**Catch log.** Save catches (from a photo, from the chat or by hand) with photo, place, date and notes; edit them and download them as CSV. Signed out, the log stays in the browser; with the optional **Sign in with Google**, it's kept in your account (Firestore) and follows you to any device.
+**Catch log.** Save catches (from a photo, from the chat or by hand) with photo, place, date and notes; edit them and download them as CSV. **Map** shows each catch's spot (from the photo's GPS, the phone, or a pin placed on the map), and pins can be placed, moved or removed. Signed out, the log stays in the browser; with the optional **Sign in with Google**, it's kept in your account (Firestore) and follows you to any device.
 
 **Behind the scenes.**
 - Runs on GKE behind one HTTPS address, with the API autoscaling between 2 and 6 pods.
@@ -65,7 +66,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 | Component | Folder | What it does |
 |---|---|---|
-| Web app | [`src/frontend`](src/frontend/README.md) | React + Vite: Identify (photo → location → crop → species → chat), Explore and My log tabs, optional Google sign-in |
+| Web app | [`src/frontend`](src/frontend/README.md) | React + Vite: Identify (photo → location → crop → species → chat), Explore and My log tabs (with the catch map), optional Google sign-in |
 | API | [`src/api-service`](src/api-service/README.md) | FastAPI gateway the web app calls: `/locate`, `/detect`, `/predict`, `/chat`, `/feedback`, `/species`, `/log`, `/me`. Forwards to the services below; verifies sign-in tokens; size and rate limits; structured request logs |
 | Fish identifier | [`src/zero-shot-deploy`](src/zero-shot-deploy/README.md) | Serves a zero-shot release: BioCLIP 2 choosing between ~1,970 species, weighted by jurisdiction. CPU in production (~2 s a photo), GPU on a VM |
 | Zero-shot pipeline | [`src/zero-shot`](src/zero-shot/README.md) | Builds the classes (the regulations' species plus GBIF records near anglers), location tiers, jurisdiction boundaries and evaluation; publishes releases. **77.5% top-1 on iNaturalist test photos at their real location** (70.7% without it) |
@@ -86,7 +87,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
                           └─────────┬──────────┘
                                     │ /locate*  /detect  /predict  /chat  /log
                           ┌─────────▼──────────┐
-                          │ api-service        │  FastAPI gateway ──► Firestore (signed-in catch logs)
+                          │ api-service        │  FastAPI gateway ──► Firestore (signed-in catch logs),
+                          │                    │                      gs://<project>-feedback (corrections)
                           └─┬───────┬──────┬───┬┘
               /locate*      │       │      │   │ /chat: question, rag_keys, location, history
   ┌─────────────────────────▼┐ ┌────▼──────┴─┐ ┌▼──────────────────────────────────┐
@@ -226,7 +228,7 @@ Every change merged into `main` that touches a service is deployed this way by `
 The same services also deploy to Cloud Run, each scaling to zero. `deploy.sh` builds each image with Cloud Build, stores it in Artifact Registry (`us-central1-docker.pkg.dev/ac215-poisson/poisson`) and deploys it to `us-central1`. Images are tagged with the last commit that changed their folder, and an existing image isn't rebuilt (`FORCE_BUILD=1` rebuilds anyway). With `gcloud` logged in, from the repo root:
 
 ```bash
-./deploy.sh setup             # once: APIs, the image repository, service accounts and roles
+./deploy.sh setup             # once: APIs, the image repository, service accounts and roles, Firestore, the corrections bucket
 ./deploy.sh rag-service
 ./deploy.sh location-service
 ./deploy.sh zero-shot-deploy
@@ -385,6 +387,7 @@ None of these need GCP keys: the services they don't run are stubbed. The real m
 - Title 50 chunks have no species tags, so species-specific federal rules only come up through the untagged half of the search; federal documents aren't filtered by region.
 - A species name containing a state name ("Florida pompano") is read as that state in a question.
 - Species corrections from `/feedback` are stored but not yet used to score or retrain the models.
+- Phone browsers strip GPS from photos, so a photo's place comes from the phone's location only when it was just taken (and location is allowed); an older photo without GPS needs a place chosen by hand. iPhone Safari may ask for location permission again in each session unless it's set to **Allow** for the site.
 - Poisson gives guidance, not legal advice: anglers should confirm with the official source it cites.
 
 ## Troubleshooting

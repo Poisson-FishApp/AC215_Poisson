@@ -91,8 +91,8 @@ src/frontend/src/
 ├── App.test.jsx             # the app's screens and flow, with the API mocked
 ├── SignIn.test.jsx          # sign-in optional, required and off: Google's button and the API mocked
 ├── hooks/*.test.js          # sign-in state, the catch log (browser and account), routing
-├── components/*.test.jsx    # one component on its own: catch panel, box editor, crop cards, explore, map, log
-└── lib/*.test.js            # formatting and rich-text helpers
+├── components/*.test.jsx    # one component on its own: catch panel, box editor, crop cards, explore, maps, log
+└── lib/*.test.js            # formatting and rich-text helpers, the phone's location, photo re-encoding
 ```
 
 ## What the tests cover
@@ -101,28 +101,28 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 42 | 98 | 5 | 97% |
+| api-service | 42 | 100 | 5 | 97% |
 | location-service | 52 | 8 | — | 88% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 77% |
-| frontend | 159 (Vitest) | | | 91% |
+| frontend | 207 (Vitest) | | | 94% |
 
 - **api-service.**
   - *Unit:* the rate limiter (client IP, window, per-client counts, cleanup); ID tokens for private services (only for `https://`, reused and refreshed); the Cloud Logging JSON format and severities; the request models; feedback storage (local files and bucket upload).
   - *Integration:* every endpoint's response shape and what it forwards; error mapping (`400`, `502`, `503`); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never with the question's text; `/feedback` with and without a bucket.
   - *Sign-in:* off (all open), optional (anonymous requests allowed, a bad or expired token still refused) and required (`401` without a valid token, `403` for an unverified or disallowed account); verified tokens cached, refused ones never.
-  - *Catch log (`/log`):* each account sees and changes only its own catches, the account taken from the token, never the request; add, list, edit, delete one or all, import, the 300-catch cap, bad input, Firestore unavailable; the Firestore store against a fake Firestore.
+  - *Catch log (`/log`):* each account sees and changes only its own catches, the account taken from the token, never the request; add, list, edit, delete one or all, import, the 300-catch cap, bad input, Firestore unavailable; a catch's spot (kept to ~10 m, moved, removed; half a spot or an unknown source refused); the Firestore store against a fake Firestore.
 - **location-service.** *Unit:* 23 known points (state vs. federal waters at the 3 and 9 nm lines, council boundaries, the Great Lakes, Canada, the Bahamas); EXIF GPS and dates (JPEG and HEIC, edge cases such as no GPS or a blank fix); which date wins; manual choices. *Integration:* each endpoint's status codes and shapes.
 - **detector-service.** *Unit:* mapping boxes back through the letterbox, clipping, the confidence cutoff and margin, several fish sorted with duplicates merged (NMS), loading or downloading the model. *Integration:* the endpoints, several boxes, the off switch, bad uploads.
 - **zero-shot-deploy.** *Unit:* each class's location tier and weight, the confidence cutoff and `confirmed`, `top_k`, how a state changes the answer, image decoding, finding and downloading a release and its weights, refusing a release whose features don't match its classes. *Integration:* `/health` and `/predict` with `state` and `top_k`, bad requests.
 - **llm-rag.** *Unit:* citation renumbering and merging, the first answer's format, state detection in questions, history trimming, species-tag fingerprints, the discovery agent and its tools, the refresh job (its gate, bucket sync, report, GitHub calls, and whole runs with stand-ins). *Integration:* rag-service's `/chat` and `/health` with a fake index and Gemini; publishing and fetching the index with a real in-process ChromaDB. *Live (opt-in):* every state agency's entry URL.
 - **System (the running app).** The page is served and knows where the API is; CORS; **Flow 1:** a photo with GPS → Florida → crop box → species with the jurisdiction passed on → first answer → follow-up with history; **Flow 2:** a photo without GPS → the list of places → a federal choice → a question; bad input refused before it reaches a model.
 - **frontend.** Two levels, like the backend:
-  - *Flows* (`App.test.jsx`): the whole app with the API mocked: photo and skip paths, location and crop steps, chat with linked sources, retry, several fish in one photo or conversation, correcting the species, logging a catch from the chat or Explore, tabs, addresses and Back. These prove the screens chain together.
-  - *Components* (`components/*.test.jsx`): one component with fake props, so a failure names the component and state: the catch panel, box editor, crop cards, explore screen and map (Leaflet faked), log screen.
+  - *Flows* (`App.test.jsx`): the whole app with the API mocked: photo and skip paths, location and crop steps (including the phone's location for a photo just taken: used, confirmed near a boundary, offered before it's allowed, not used for an old photo), the library and camera buttons, chat with linked sources, retry, several fish in one photo or conversation, correcting the species, logging a catch from the chat or Explore, tabs, addresses and Back (including the log's map at `#/log/map`). These prove the screens chain together.
+  - *Components* (`components/*.test.jsx`): one component with fake props, so a failure names the component and state: the catch panel, box editor, crop cards, explore screen and maps (Leaflet faked: the tap-to-pin map, and the catch map's pins, placing, moving by tap or drag, removing), log screen (the log form's location from a photo, the phone or **Pick on map**; the List | Map switch; saving a moved pin with the waters it's in).
   - *Sign-in* (`SignIn.test.jsx`, `hooks/useAuth.test.js`): optional (the default: the app opens directly, signing in moves the log to the account, an ended session carries on signed out), required (the sign-in screen first, refused or expired accounts turned away, sign-out) and off. Google's script is faked.
-  - *Hooks and helpers* (`hooks/*.test.js`, `lib/*.test.js`): the catch log in the browser and in the account, formatting and rich-text helpers, the CSV export.
+  - *Hooks and helpers* (`hooks/*.test.js`, `lib/*.test.js`): the catch log in the browser and in the account (with spots), formatting and rich-text helpers, the CSV export, the phone's location (permission, "just taken", when to confirm), and the metadata-free photo copy sent with a correction.
 
 ## Running the tests yourself
 
