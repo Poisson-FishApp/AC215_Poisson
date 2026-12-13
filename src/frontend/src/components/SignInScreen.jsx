@@ -48,8 +48,8 @@ export default function SignInScreen({ clientId, message, checking, onCredential
                     </p>
                 )}
                 <p className="fine-print">
-                    Poisson uses your Google account only to let you in. It keeps no account or history
-                    for you: your conversation stays in this browser tab.{' '}
+                    Poisson uses your Google account to let you in and to keep your catch log, which only
+                    you can see. Your conversation stays in this browser tab.{' '}
                     <a href="/privacy.html">Privacy policy</a>
                 </p>
             </section>

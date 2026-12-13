@@ -17,7 +17,12 @@ This runs `docker compose up --build api-service` from the root `docker-compose.
 | Method | Path | Request | Response |
 |---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` |
-| `GET` | `/me` | | the signed-in angler: `{"signed_in": true, "email", "name", "picture"}`, or `{"signed_in": false}` with sign-in off |
+| `GET` | `/me` | | the signed-in angler: `{"signed_in": true, "id", "email", "name", "picture"}` (`id`: Google's stable account ID), or `{"signed_in": false}` with sign-in off |
+| `GET` | `/log` | | the signed-in angler's catch log, newest first: `{"entries": [...]}` |
+| `PUT` | `/log/{id}` | JSON: an entry (`id`, `savedAt`, `species`, `date`, optional `scientificName`, `confidence`, `corrected`, `ragKeys`, `jurisdiction`, `placeLabel`, `place`, `photo` as a JPEG data URL ≤ 350 KB, `note` ≤ 500) | the entry. Adds it, or replaces one with the same id (the app makes the id, so a retried save isn't added twice). `409` when the log has 300 catches |
+| `PATCH` | `/log/{id}` | JSON: the fields to change | the whole entry. `404` not in your log; `422` a change that would leave it incomplete |
+| `DELETE` | `/log/{id}`, `/log` | | `{"deleted": n}`: one catch, or the whole log |
+| `POST` | `/log/import` | JSON `{"entries": [...]}` (≤ 300) | `{"imported": n}`: adds the catches kept in the browser before signing in; ids already there are skipped, so importing twice adds nothing |
 | `POST` | `/predict` | form data: `file` (the photo), optional `jurisdiction` (a state or `Federal - <region>`; leave it out or send `none` when unknown or outside US waters); query `crop=false` makes the CNN skip its own crop | `{"species", "confidence", "common_name", "scientific_name", "confirmed", "rag_keys", "tier", "top_k", "model"}`; CNN: `{"species", "confidence"}` |
 | `POST` | `/detect` | form data: `file` | `{"enabled", "found", "width", "height", "box", "confidence", "boxes": [{"box", "confidence"}]}` (every fish found, most confident first; `box` is the first); `enabled: false` when the detector is off or down |
 | `POST` | `/feedback` | form data: `file` (the photo as classified), `correct` (the angler's name for the species, ≤ 100 characters); optional `predicted` (the class key), `confidence`, `jurisdiction`, `model`, `note` (≤ 500) | `{"stored": bool, "id": "<date>/<time>-<random>"}`. Rate-limited like `/chat`. The photo and a JSON record go under `FEEDBACK_DIR` and, if set, `gs://FEEDBACK_BUCKET/FEEDBACK_PREFIX/`; the correction is also in the request log |
@@ -85,6 +90,7 @@ Every request except `/health` is logged as one JSON line (`api/monitoring.py`):
 | `RAG_TIMEOUT` | `90` | Seconds to wait for `rag-service` |
 | `GOOGLE_CLIENT_ID` | empty | Turns on "Sign in with Google" (`api/user_auth.py`): every endpoint but `/health` then needs the angler's Google ID token as `Authorization: Bearer …` (`401` without a valid one). The OAuth 2.0 web client ID from APIs & Services › Credentials; the frontend gets the same ID in `config.js`. Empty: sign-in off, as in docker compose and CI |
 | `ALLOWED_DOMAINS`, `ALLOWED_EMAILS` | empty | Who may sign in, comma-separated (`g.harvard.edu`, `tutor@gmail.com`); `403` for anyone else. Both empty: any Google account with a verified email |
+| `CATCH_LOG` | `firestore` | Where `/log` keeps each angler's catches: the project's (default) Firestore database, as `users/<account id>/catches/<entry id>`, with the service's own credentials (on GKE, api-service's Google service account, which needs `roles/datastore.user`). `memory`: in this process, for trying it locally |
 | `FEEDBACK_DIR` | `/tmp/poisson-feedback` | Where `/feedback` keeps the photo and record (on Cloud Run, `/tmp` is in memory and gone with the instance) |
 | `FEEDBACK_BUCKET`, `FEEDBACK_PREFIX` | empty, `feedback` | Also upload each correction to `gs://<bucket>/<prefix>/<date>/<id>.{jpg,json}`, with the service account's token. The account needs `roles/storage.objectCreator` on the bucket; a failed upload is logged, not an error |
 | `GCP_PROJECT` | | On Cloud Run: groups each log entry with Cloud Run's log of the request |
@@ -131,3 +137,20 @@ To turn it on:
 2. Put the client ID in `src/deployment/k8s/base/config.yaml` (`GOOGLE_CLIENT_ID`, done for the "Poisson web" client). Every deploy to the cluster, by hand or by the Deploy app workflow, then turns sign-in on: the value goes into the `poisson-config` ConfigMap, which api-service reads and the frontend's `serve.sh` writes into `config.js`. `ALLOWED_DOMAINS` / `ALLOWED_EMAILS` there limit who may sign in; empty, anyone with a Google account.
 
 On Cloud Run, `deploy.sh api-service` and `deploy.sh frontend` take the same variables.
+
+## The catch log
+
+Signed in, an angler's catch log is kept in their account rather than their browser (`api/catch_log.py`), so it
+follows them to any device. Every `/log` endpoint needs a signed-in angler (`400` with sign-in off), and the account
+is always the verified token's `sub`, never anything in the request, so nobody can reach someone else's log. Each
+catch is one Firestore document, `users/<account id>/catches/<entry id>`, with its ~20–40 KB photo inline (a
+document holds 1 MB); at most 300 per angler. An unreachable Firestore is a `503`, and the app undoes the change
+it had shown.
+
+One-time setup (done for `ac215-poisson`):
+
+```bash
+gcloud firestore databases create --location=us-central1 --project ac215-poisson
+gcloud projects add-iam-policy-binding ac215-poisson \
+  --member serviceAccount:api-service@ac215-poisson.iam.gserviceaccount.com --role roles/datastore.user
+```

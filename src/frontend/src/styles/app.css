@@ -2387,3 +2387,22 @@
     text-align: center;
     color: var(--ink-soft);
 }
+
+/* the catch log kept in an account: the import offer, and deleting the whole log */
+.log-import {
+    display: grid;
+    gap: 8px;
+}
+
+.log-account {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.log-delete-all {
+    font-size: 13px;
+    color: var(--orange-text);
+}

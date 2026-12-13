@@ -54,6 +54,7 @@ services:
         environment:
             ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
             CLASSIFIER: zero-shot
+            CATCH_LOG: memory  # the catch log in memory: no Firestore without credentials
             ZERO_SHOT_DEPLOY_URL: http://stub-models:8100
             DETECTOR_URL: http://stub-models:8100
             RAG_SERVICE_URL: http://stub-models:8100

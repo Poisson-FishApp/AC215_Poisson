@@ -14,6 +14,12 @@ vi.mock('./api.js', () => ({
     sendChatMessage: vi.fn(),
     sendFeedback: vi.fn(),
     getMe: vi.fn(),
+    getLog: vi.fn(() => Promise.resolve({ entries: [] })),
+    putLogEntry: vi.fn(() => Promise.resolve({})),
+    patchLogEntry: vi.fn(() => Promise.resolve({})),
+    deleteLogEntry: vi.fn(() => Promise.resolve({})),
+    deleteLog: vi.fn(() => Promise.resolve({})),
+    importLog: vi.fn(() => Promise.resolve({ imported: 0 })),
     setAuthToken: vi.fn(),
     onUnauthorized: vi.fn(),
     locatePhoto: vi.fn(),
@@ -21,7 +27,7 @@ vi.mock('./api.js', () => ({
     getJurisdictions: vi.fn(),
 }));
 
-const TOKEN = fakeToken({ email: 'angler@g.harvard.edu', name: 'An Angler', picture: 'https://example.com/a.png',
+const TOKEN = fakeToken({ sub: 'acct-123', email: 'angler@g.harvard.edu', name: 'An Angler', picture: 'https://example.com/a.png',
                           exp: Math.floor(Date.now() / 1000) + 3600 });
 
 let gis;   // the fake Google Identity Services: renders a button that "signs in" with credential
@@ -78,11 +84,12 @@ describe('sign-in on', () => {
         expect(sessionStorage.getItem('poisson-id-token')).toBe(TOKEN);
     });
 
-    it('stays signed in across a reload of the tab', () => {
+    it('stays signed in across a reload of the tab', async () => {
         sessionStorage.setItem('poisson-id-token', TOKEN);
         render(<App />);
         expect(screen.getByRole('button', { name: /upload a fish photo/i })).toBeInTheDocument();
         expect(api.setAuthToken).toHaveBeenCalledWith(TOKEN);
+        await waitFor(() => expect(api.getLog).toHaveBeenCalled());   // the account's log loads too
     });
 
     it('turns away an account the API refuses', async () => {
@@ -129,5 +136,33 @@ describe('sign-in off', () => {
         render(<App />);
         expect(screen.getByRole('button', { name: /upload a fish photo/i })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+    });
+});
+
+describe('the catch log in your account', () => {
+    const SAVED = { id: 's1', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', date: '2026-11-08', note: '',
+                    placeLabel: 'Florida', jurisdiction: 'Florida' };
+
+    it('shows the account’s catches, offers this browser’s, and can delete them all', async () => {
+        const user = userEvent.setup();
+        localStorage.setItem('poisson-catch-log-v1', JSON.stringify([{ id: 'l1', savedAt: '2026-10-01T10:00:00Z',
+                                                                         species: 'Scup', date: '2026-10-01', note: '' }]));
+        api.getLog.mockResolvedValue({ entries: [SAVED] });
+        await signIn(user);
+        await screen.findByRole('button', { name: /upload a fish photo/i });
+
+        await user.click(screen.getByRole('button', { name: /my log/i }));
+        expect(await screen.findByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Scup' })).not.toBeInTheDocument();   // the browser's isn't mixed in
+        expect(screen.getByText(/Kept in your account/)).toBeInTheDocument();
+
+        expect(screen.getByText(/1 catch you logged before signing in/)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Add to my account' }));
+        expect(api.importLog).toHaveBeenCalledWith([expect.objectContaining({ id: 'l1', species: 'Scup' })]);
+
+        await user.click(screen.getByRole('button', { name: 'Delete my whole log' }));
+        await user.click(screen.getByRole('button', { name: 'Delete everything' }));
+        expect(api.deleteLog).toHaveBeenCalled();
+        localStorage.clear();
     });
 });

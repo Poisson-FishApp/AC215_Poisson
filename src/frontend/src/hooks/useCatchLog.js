@@ -1,28 +1,99 @@
-// The catch log as state: add, edit, change a note, remove, and how it's saved (lib/catchLog.js).
+// The catch log as state: add, edit, change a note, remove, and where it's kept.
+//
+// Signed in (account = the signed-in user): in the angler's account, through the API (/log, kept in
+// Firestore), so it follows them to any device and nobody else on this one sees it. Changes show at
+// once and are sent in the background; one the server refuses is undone, with a message. Catches
+// already kept in this browser before signing in can be imported once.
+//
+// Not signed in (sign-in off: docker compose, CI): in this browser's localStorage (lib/catchLog.js).
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as api from '../api.js';
 import { MAX_ENTRIES, loadLog, makeThumbnail, newId, saveLog } from '../lib/catchLog.js';
 import { localDate } from '../lib/format.js';
 
-export default function useCatchLog() {
-    const [entries, setEntries] = useState(loadLog);
+const IMPORTED_KEY = 'poisson-log-imported-';   // + account id: this browser's log was offered to it
+const SAVE_FAILED = 'That change couldn’t be saved to your account. Please try again.';
+
+function newestFirst(a, b) {
+    return a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0;
+}
+
+function importDone(accountId) {
+    try { return localStorage.getItem(IMPORTED_KEY + accountId) === '1'; } catch { return true; }
+}
+
+function markImportDone(accountId) {
+    try { localStorage.setItem(IMPORTED_KEY + accountId, '1'); } catch { /* blocked: offered again next time */ }
+}
+
+/** @param {{id: string}|null} account the signed-in user, or null for the browser's own log */
+export default function useCatchLog(account = null) {
+    const accountId = account && account.id ? account.id : null;
+    const remote = Boolean(accountId);
+    const [entries, setEntries] = useState(() => (remote ? [] : loadLog()));
     const [error, setError] = useState('');
+    const [loading, setLoading] = useState(remote);
+    const [pendingImport, setPendingImport] = useState(0);   // catches in this browser not yet offered
     // The latest list, for changes made from async code (adding waits for the thumbnail)
     const latest = useRef(entries);
     // Catches of this page's conversations already logged (their keys restart on reload, so not saved)
     const [loggedKeys, setLoggedKeys] = useState(() => new Set());
 
-    // Save, and say so when the browser won't (full, or a private window that blocks storage)
-    const commit = useCallback((next) => {
+    const show = useCallback((next) => {
         latest.current = next;
-        try {
-            saveLog(next);
-            setError('');
-        } catch {
-            setError('Your browser couldn’t save the log. It stays until you close this page; download it to keep a copy.');
-        }
         setEntries(next);
     }, []);
+
+    // Someone signed in or out: start over with that log (React's reset-on-change, during render)
+    const [shownFor, setShownFor] = useState(accountId);
+    if (shownFor !== accountId) {
+        setShownFor(accountId);
+        setEntries(accountId ? [] : loadLog());
+        setLoading(Boolean(accountId));
+        setPendingImport(0);
+        setError('');
+        setLoggedKeys(new Set());
+    }
+    // The ref follows what's shown (changes made here also set it at once, in commit)
+    useEffect(() => { latest.current = entries; }, [entries]);
+
+    // Load the account's log when someone signs in
+    useEffect(() => {
+        if (!accountId) return undefined;
+        let cancelled = false;
+        api.getLog().then((result) => {
+            if (cancelled) return;
+            show(result.entries || []);
+            const local = loadLog();
+            setPendingImport(local.length && !importDone(accountId) ? local.length : 0);
+        }).catch((e) => {
+            if (cancelled) return;
+            console.error(e);
+            setError('Your log couldn’t be loaded. Please try again in a moment.');
+        }).finally(() => { if (!cancelled) setLoading(false); });
+        return () => { cancelled = true; };
+    }, [accountId, show]);
+
+    // Keep a change: in the browser, or in the account (undone if the server refuses it)
+    const commit = useCallback((next, send, undo) => {
+        show(next);
+        if (!remote) {
+            try {
+                saveLog(next);
+                setError('');
+            } catch {
+                setError('Your browser couldn’t save the log. It stays until you close this page; download it to keep a copy.');
+            }
+            return Promise.resolve(true);
+        }
+        return send().then(() => { setError(''); return true; }).catch((e) => {
+            console.error(e);
+            show(undo(latest.current));
+            setError(SAVE_FAILED);
+            return false;
+        });
+    }, [remote, show]);
 
     /**
      * Log a catch. `fish`: {species, scientificName, confidence, corrected, ragKeys, place (a
@@ -51,7 +122,12 @@ export default function useCatchLog() {
             photo,
             note: (fish.note || '').trim(),
         };
-        commit([entry, ...latest.current].slice(0, MAX_ENTRIES));
+        const saved = await commit([entry, ...latest.current].slice(0, MAX_ENTRIES),
+            () => api.putLogEntry(entry),
+            (list) => list.filter((e) => e.id !== entry.id));
+        if (!saved && fish.catchKey != null) {
+            setLoggedKeys((keys) => { const next = new Set(keys); next.delete(fish.catchKey); return next; });
+        }
         return entry;
     }, [commit]);
 
@@ -77,26 +153,65 @@ export default function useCatchLog() {
                               label: place.label || null, catch_date: fish.date || old.date },
             ...(renamed ? { scientificName: null, confidence: null, corrected: true, ragKeys: [] } : {}),
         };
-        commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)));
+        await commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)),
+            () => api.patchLogEntry(id, changes),
+            (list) => list.map((e) => (e.id === id ? old : e)));
         return { ...old, ...changes };
     }, [commit]);
 
     const update = useCallback((id, changes) => {
-        commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)));
+        const old = latest.current.find((e) => e.id === id);
+        if (!old) return Promise.resolve(false);
+        return commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)),
+            () => api.patchLogEntry(id, changes),
+            (list) => list.map((e) => (e.id === id ? old : e)));
     }, [commit]);
 
     const remove = useCallback((id) => {
-        commit(latest.current.filter((e) => e.id !== id));
+        const old = latest.current.find((e) => e.id === id);
+        if (!old) return Promise.resolve(false);
+        return commit(latest.current.filter((e) => e.id !== id),
+            () => api.deleteLogEntry(id),
+            (list) => [...list, old].sort(newestFirst));
     }, [commit]);
 
     /** Put a deleted entry back where it was (by when it was saved): undo. */
-    const restore = useCallback((entry) => {
-        const next = [...latest.current.filter((e) => e.id !== entry.id), entry]
-            .sort((a, b) => (a.savedAt < b.savedAt ? 1 : a.savedAt > b.savedAt ? -1 : 0));
-        commit(next);
+    const restore = useCallback((entry) => commit(
+        [...latest.current.filter((e) => e.id !== entry.id), entry].sort(newestFirst),
+        () => api.putLogEntry(entry),
+        (list) => list.filter((e) => e.id !== entry.id),
+    ), [commit]);
+
+    /** Delete every catch: in the account when signed in, else in this browser. */
+    const removeAll = useCallback(async () => {
+        const old = latest.current;
+        return commit([], () => api.deleteLog(), () => old);
     }, [commit]);
+
+    /** Bring the catches kept in this browser into the account (those already there are skipped). */
+    const importLocal = useCallback(async () => {
+        if (!accountId) return 0;
+        try {
+            const result = await api.importLog(loadLog());
+            markImportDone(accountId);
+            setPendingImport(0);
+            show(((await api.getLog()).entries) || []);
+            setError('');
+            return result.imported;
+        } catch (e) {
+            console.error(e);
+            setError('Those catches couldn’t be brought into your account. Please try again.');
+            return 0;
+        }
+    }, [accountId, show]);
+
+    const dismissImport = useCallback(() => {
+        if (accountId) markImportDone(accountId);
+        setPendingImport(0);
+    }, [accountId]);
 
     const isLogged = useCallback((catchKey) => loggedKeys.has(catchKey), [loggedKeys]);
 
-    return { entries, error, add, edit, update, remove, restore, isLogged };
+    return { entries, error, loading, remote, pendingImport, add, edit, update, remove, restore, removeAll,
+             importLocal, dismissImport, isLogged };
 }

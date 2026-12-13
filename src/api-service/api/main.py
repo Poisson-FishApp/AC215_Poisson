@@ -7,6 +7,8 @@ Endpoints:
 - POST /detect         find the fish in a photo without classifying (the auto-crop preview,
                        forwarded to the detector-service; enabled is false when it's off or down)
 - GET  /me             the signed-in angler (user_auth.py)
+- GET, PUT, PATCH, DELETE /log...   the signed-in angler's catch log, kept in Firestore under their
+                       account (catch_log.py), so it follows them to any device
 - POST /feedback       the angler says the species was wrong (and what it was): the photo and the
                        correction are kept for a human-labelled test set (feedback.py)
 - POST /chat           answer a fishing-regulations question with cited sources (forwarded to the
@@ -37,9 +39,9 @@ import httpx
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from api import feedback, limits, monitoring, user_auth
+from api import catch_log, feedback, limits, monitoring, user_auth
 from api.service_auth import auth_headers
 
 monitoring.configure()
@@ -122,6 +124,60 @@ class Detection(BaseModel):
     box: list[int] | None = None  # the most confident fish: [x1, y1, x2, y2], margin-expanded, in image pixels
     confidence: float | None = None
     boxes: list[Box] = []  # every fish found, most confident first (box / confidence are boxes[0])
+
+
+class LogPlace(BaseModel):
+    jurisdiction: str = Field(max_length=100)
+    kind: Literal["state", "federal", "none"]
+    nearest_state: str | None = Field(None, max_length=100)
+    label: str | None = Field(None, max_length=200)
+    catch_date: str | None = Field(None, max_length=10)
+
+
+# A thumbnail, as the frontend makes it: a JPEG (or PNG) data URL of at most ~250 KB
+PHOTO_PATTERN = r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
+ENTRY_ID = r"^[A-Za-z0-9_-]{1,64}$"
+DATE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class LogEntry(BaseModel):
+    """One catch in an angler's log: the fields of the frontend's entry (hooks/useCatchLog.js)."""
+
+    id: str = Field(pattern=ENTRY_ID)
+    savedAt: str = Field(max_length=40)  # ISO time the catch was logged; the log is newest first
+    species: str = Field(min_length=1, max_length=limits.MAX_SPECIES_CHARS)
+    scientificName: str | None = Field(None, max_length=limits.MAX_SPECIES_CHARS)
+    confidence: float | None = Field(None, ge=0, le=1)
+    corrected: bool = False  # named by the angler, not the classifier
+    ragKeys: list[Annotated[str, Field(max_length=limits.MAX_KEY_CHARS)]] = Field([], max_length=limits.MAX_RAG_KEYS)
+    date: str = Field(pattern=DATE)
+    jurisdiction: str | None = Field(None, max_length=100)
+    placeLabel: str | None = Field(None, max_length=200)
+    place: LogPlace | None = None
+    photo: str | None = Field(None, max_length=limits.MAX_LOG_PHOTO_CHARS, pattern=PHOTO_PATTERN)
+    note: str = Field("", max_length=limits.MAX_NOTE_CHARS)
+
+
+class LogChanges(BaseModel):
+    """Fields to change on an entry (PATCH): only those sent."""
+
+    species: str | None = Field(None, min_length=1, max_length=limits.MAX_SPECIES_CHARS)
+    scientificName: str | None = Field(None, max_length=limits.MAX_SPECIES_CHARS)
+    confidence: float | None = Field(None, ge=0, le=1)
+    corrected: bool | None = None
+    ragKeys: list[Annotated[str, Field(max_length=limits.MAX_KEY_CHARS)]] | None = Field(
+        None, max_length=limits.MAX_RAG_KEYS
+    )
+    date: str | None = Field(None, pattern=DATE)
+    jurisdiction: str | None = Field(None, max_length=100)
+    placeLabel: str | None = Field(None, max_length=200)
+    place: LogPlace | None = None
+    photo: str | None = Field(None, max_length=limits.MAX_LOG_PHOTO_CHARS, pattern=PHOTO_PATTERN)
+    note: str | None = Field(None, max_length=limits.MAX_NOTE_CHARS)
+
+
+class LogImport(BaseModel):
+    entries: list[LogEntry] = Field(max_length=catch_log.MAX_ENTRIES)
 
 
 class FeedbackReceipt(BaseModel):
@@ -258,6 +314,97 @@ async def detect(file: UploadFile = File(...)):
         if error.status_code == 503:
             return {"enabled": False, "found": False, "width": 0, "height": 0}
         raise
+
+
+# The catch log: the signed-in angler's own catches (catch_log.py). Plain (not async) handlers: the
+# Firestore client blocks, so FastAPI runs them in its thread pool
+def _log_owner(request: Request):
+    """The account the log belongs to: always the verified token's, never anything in the request."""
+    user = getattr(request.state, "user", None)
+    if user is None:
+        raise HTTPException(status_code=400, detail="Sign in to keep your log in your account")
+    monitoring.note(log_action=request.method)
+    return user["id"]
+
+
+def _log_store():
+    try:
+        return catch_log.store()
+    except Exception as error:  # no credentials, Firestore not reachable
+        raise HTTPException(status_code=503, detail="Your log isn't available right now") from error
+
+
+def _log_call(fn, *args):
+    try:
+        return fn(*args)
+    except HTTPException:
+        raise
+    except catch_log.LogFull:
+        raise HTTPException(status_code=409, detail=f"Your log is full ({catch_log.MAX_ENTRIES} catches)") from None
+    except Exception as error:
+        monitoring.note(log_error=type(error).__name__)
+        raise HTTPException(status_code=503, detail="Your log isn't available right now") from error
+
+
+@app.get("/log", dependencies=SIGNED_IN)
+def get_log(request: Request):
+    """Your catches, newest first."""
+    owner = _log_owner(request)
+    entries = _log_call(_log_store().list, owner)
+    monitoring.note(log_entries=len(entries))
+    return {"entries": entries}
+
+
+@app.put("/log/{entry_id}", dependencies=SIGNED_IN)
+def put_log_entry(entry_id: str, entry: LogEntry, request: Request):
+    """Add a catch, or replace it (the frontend makes the id, so a retried save doesn't add it twice)."""
+    owner = _log_owner(request)
+    if entry.id != entry_id:
+        raise HTTPException(status_code=400, detail="The entry's id doesn't match the address")
+    _log_call(_log_store().put, owner, entry.model_dump())
+    return entry.model_dump()
+
+
+@app.patch("/log/{entry_id}", dependencies=SIGNED_IN)
+def patch_log_entry(entry_id: str, changes: LogChanges, request: Request):
+    """Change some of a catch's fields (a note, the species, the place...)."""
+    owner = _log_owner(request)
+    store = _log_store()
+    entry = _log_call(store.get, owner, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="No such catch in your log")
+    entry.update(changes.model_dump(exclude_unset=True))
+    try:
+        entry = LogEntry(**entry).model_dump()  # still a whole, valid entry (e.g. no species: null)
+    except ValidationError as error:
+        raise HTTPException(status_code=422, detail="That change would leave the catch incomplete") from error
+    _log_call(store.put, owner, entry)
+    return entry
+
+
+@app.delete("/log/{entry_id}", dependencies=SIGNED_IN)
+def delete_log_entry(entry_id: str, request: Request):
+    owner = _log_owner(request)
+    if not _log_call(_log_store().delete, owner, entry_id):
+        raise HTTPException(status_code=404, detail="No such catch in your log")
+    return {"deleted": 1}
+
+
+@app.delete("/log", dependencies=SIGNED_IN)
+def delete_log(request: Request):
+    """Delete your whole log."""
+    owner = _log_owner(request)
+    return {"deleted": _log_call(_log_store().delete_all, owner)}
+
+
+@app.post("/log/import", dependencies=SIGNED_IN)
+def import_log(body: LogImport, request: Request):
+    """Bring the catches kept in this browser into your account. Entries already there are left as
+    they are, so importing twice adds nothing."""
+    owner = _log_owner(request)
+    added = _log_call(_log_store().put_many, owner, [e.model_dump() for e in body.entries])
+    monitoring.note(log_imported=added)
+    return {"imported": added}
 
 
 @app.post("/feedback", response_model=FeedbackReceipt, dependencies=SIGNED_IN)

@@ -64,7 +64,7 @@ def allowed(email):
 
 
 def user_from_token(token):
-    """{email, name, picture} for a valid, allowed token; raises HTTPException 401 or 403 otherwise."""
+    """{id, email, name, picture} for a valid, allowed token; raises HTTPException 401 or 403 otherwise."""
     key = hashlib.sha256(token.encode()).hexdigest()
     now = time.time()
     with _lock:
@@ -81,12 +81,16 @@ def user_from_token(token):
     if claims.get("iss") not in ISSUERS:
         log.warning("Sign-in refused: issuer %r", claims.get("iss"))
         raise HTTPException(status_code=401, detail="Please sign in again")
+    if not claims.get("sub"):
+        log.warning("Sign-in refused: no account ID in the token")
+        raise HTTPException(status_code=401, detail="Please sign in again")
     email = claims.get("email") or ""
     if not email or not claims.get("email_verified"):
         raise HTTPException(status_code=403, detail="This Google account has no verified email")
     if not allowed(email):
         raise HTTPException(status_code=403, detail="This account isn't allowed to use Poisson")
-    user = {"email": email, "name": claims.get("name"), "picture": claims.get("picture")}
+    # id: Google's stable account ID (`sub`), which never changes, unlike the email; keys the catch log
+    user = {"id": claims["sub"], "email": email, "name": claims.get("name"), "picture": claims.get("picture")}
     with _lock:
         if len(_checked) > 10_000:  # forget expired tokens, so memory stays small
             for k in [k for k, (_, exp) in _checked.items() if exp <= now]:

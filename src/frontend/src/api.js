@@ -231,6 +231,44 @@ export async function getSpecies(jurisdiction) {
     return json(await call(`${API_BASE_URL}/species?${query}`), 'Species');
 }
 
+// The signed-in angler's catch log, kept in their account (api-service's /log, in Firestore). Entries
+// have the shape hooks/useCatchLog.js makes; the photo is a small JPEG data URL.
+
+/** @returns {Promise<{entries: object[]}>} the log, newest first */
+export async function getLog() {
+    return json(await call(`${API_BASE_URL}/log`), 'Log');
+}
+
+/** Add a catch, or replace it: the id is made here, so a retried save never adds it twice. */
+export async function putLogEntry(entry) {
+    return json(await call(`${API_BASE_URL}/log/${encodeURIComponent(entry.id)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry),
+    }), 'Log');
+}
+
+/** Change some of a catch's fields. */
+export async function patchLogEntry(id, changes) {
+    return json(await call(`${API_BASE_URL}/log/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes),
+    }), 'Log');
+}
+
+export async function deleteLogEntry(id) {
+    return json(await call(`${API_BASE_URL}/log/${encodeURIComponent(id)}`, { method: 'DELETE' }), 'Log');
+}
+
+/** Delete the whole log. */
+export async function deleteLog() {
+    return json(await call(`${API_BASE_URL}/log`, { method: 'DELETE' }), 'Log');
+}
+
+/** Bring catches kept in this browser into the account; those already there are left alone. */
+export async function importLog(entries) {
+    return json(await call(`${API_BASE_URL}/log/import`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ entries }),
+    }), 'Log');
+}
+
 /** The choices for picking a location by hand. */
 export async function getJurisdictions() {
     if (USE_PLACEHOLDERS) {

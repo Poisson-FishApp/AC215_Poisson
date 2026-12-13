@@ -45,6 +45,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 **Explore and the catch log.** An **Explore** tab with an OpenStreetMap map: tap a spot, use your location or pick a state, and see the species recorded there (from the classifier's own per-state tiers, via a new `GET /species`), regulated ones first, each one a tap from its rules in the chat. A **My log** tab keeps the catches you save, identified or entered by hand, with photo, place, date and notes, in the browser, editable and downloadable as CSV; each view has its own address, so Back moves between them ([src/frontend](src/frontend/README.md#what-it-does)).
 
+**Catch log in your account.** Signed in, the catch log is kept in your account (Firestore, through new `/log` endpoints) instead of the browser, so it follows you to any device; catches logged before signing in can be added to it, and the whole log can be deleted. A catch can be logged straight from the identify chat, as identified or as one of the guesses.
+
 **Sign-in.** "Sign in with Google", off unless `GOOGLE_CLIENT_ID` is set: the API checks the angler's Google ID token on every call, optionally limited to some domains or addresses, and keeps no session or account ([src/api-service](src/api-service/README.md#sign-in)).
 
 **API.** `/detect` returns `boxes` (every fish, most confident first); new `POST /feedback`, rate-limited like `/chat` ([src/api-service](src/api-service/README.md)).

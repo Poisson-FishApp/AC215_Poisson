@@ -34,8 +34,9 @@ export function decodeToken(token) {
 export function userFromToken(token, now = Date.now()) {
     const claims = token && decodeToken(token);
     if (!claims || !claims.exp || claims.exp * 1000 - now < 60_000) return null;
-    return { email: claims.email, name: claims.name || claims.email, picture: claims.picture || null,
-             expiresAt: claims.exp * 1000 };
+    // id: Google's stable account ID (the API keys the angler's catch log by the same one)
+    return { id: claims.sub || null, email: claims.email, name: claims.name || claims.email,
+             picture: claims.picture || null, expiresAt: claims.exp * 1000 };
 }
 
 function stored() {

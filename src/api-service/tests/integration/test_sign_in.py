@@ -12,6 +12,7 @@ client = TestClient(app)
 CLAIMS = {
     "iss": "https://accounts.google.com",
     "aud": "client-123.apps.googleusercontent.com",
+    "sub": "1234567890",
     "email": "angler@g.harvard.edu",
     "email_verified": True,
     "name": "An Angler",
@@ -89,6 +90,7 @@ def test_a_valid_token_signs_the_angler_in(sign_in_on):
     body = client.get("/me", headers=bearer("good")).json()
     assert body == {
         "signed_in": True,
+        "id": "1234567890",
         "email": "angler@g.harvard.edu",
         "name": "An Angler",
         "picture": "https://example.com/a.png",
@@ -147,3 +149,8 @@ def test_a_refused_token_is_never_cached(sign_in_on, monkeypatch):
     client.get("/me", headers=bearer("outsider"))
     client.get("/me", headers=bearer("outsider"))
     assert sign_in_on == ["outsider", "outsider"]
+
+
+def test_a_token_without_an_account_id_is_a_401(sign_in_on, monkeypatch):
+    monkeypatch.setattr(user_auth, "_verify", lambda token: {k: v for k, v in CLAIMS.items() if k != "sub"})
+    assert client.get("/me", headers=bearer("good")).status_code == 401

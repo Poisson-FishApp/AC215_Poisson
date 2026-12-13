@@ -101,16 +101,17 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 34 | 80 | 5 | 97% |
+| api-service | 42 | 94 | 5 | 97% |
 | location-service | 52 | 8 | — | 88% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
 | llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 77% |
-| frontend | 125 (Vitest) | | | 88% |
+| frontend | 155 (Vitest) | | | 91% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.
   - *Integration:* each endpoint's response shape; what `/predict` and `/chat` forward; `/detect` passing every fish through (and an older detector's single box); error mapping (`400`, `502`, `503` when a service is down); size limits (`422`) and rate limits (`429`, `Retry-After`); CORS; one structured log entry per request, never containing the question's text; sign-in on (every endpoint but `/health` needs a Google ID token: `401` without one or with a bad, expired or wrongly issued one, `403` for an unverified or disallowed account, a checked token not verified again, a refused one never cached) and off (all open); `/feedback` storing the photo and record, with and without a bucket, a failed upload still succeeding, nothing storable reported, bad input refused, rate-limited.
+  - *Catch log (catch_log.py, `/log`):* each account sees and changes only its own catches, the account taken from the token, never the request; add, list newest first, edit, delete one or all; a retried save replaces rather than duplicates; import skips ids already there; the 300-catch cap; bad entries and edits refused; signed out and Firestore down. The Firestore store against a fake Firestore (the `users/<account>/catches/<entry>` layout, ordering, batches).
   - *Unit (feedback.py):* ids under a date folder, the local files, the bucket upload's two objects and token, a refused upload raising.
 - **location-service.**
   - *Unit:* 23 known points (state vs. federal waters at the 3 and 9 nm lines, council boundaries, the Great Lakes, Canada, the Bahamas); photos with GPS and dates in their EXIF (JPEG and HEIC, east of 180°, southern hemisphere, no GPS, a blank fix, a stated GPS error); which date wins; manual choices; bad requests.

@@ -261,7 +261,7 @@ location-service 8003, detector-service 8004, rag-service 8005.
 |---|---|---|
 | **API gateway / backend for frontend** | api-service | One public origin for the browser (one CORS policy, one place for limits, auth and logging); the model services stay private and can change without touching the frontend |
 | **Microservices, one container per concern** | `src/*` | Each service has its own dependencies (BioCLIP's PyTorch vs. ONNX Runtime vs. Shapely), resources and scaling; a slow or failed service doesn't take the others down |
-| **Stateless services, scale to zero** | Cloud Run | No server-side session: the frontend holds the conversation and sends the history with each question; any instance can answer any request |
+| **Stateless services, scale to zero** | Cloud Run, GKE | No server-side session: the frontend holds the conversation and sends the history with each question, and the sign-in token is the session; any instance can answer any request. The one thing kept per person is their catch log, in Firestore, not in any instance |
 | **Immutable, pinned artifacts** | zero-shot releases, RAG indexes | Pipelines publish timestamped releases with metadata (model revision, data version, commit); services load a pinned one at startup and refuse mismatched versions, so deploys are reproducible and roll back by changing a name |
 | **Versioned data (DVC + Git tags)** | documents, species lists, GBIF/geo data, image datasets | Every model and index can be traced to the exact data it was built from |
 | **Retrieval-augmented generation** | rag-service | Answers come from official documents, filtered by jurisdiction and species and cited, instead of the LLM's memory |
@@ -436,7 +436,9 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | Method | Path | Request | Response (200) | Errors |
 |---|---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` | |
-| `GET` | `/me` | | `{signed_in, email?, name?, picture?}` | `401` no or bad token; `403` account not allowed |
+| `GET` | `/me` | | `{signed_in, id?, email?, name?, picture?}` | `401` no or bad token; `403` account not allowed |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/log`, `/log/{id}` | JSON entry (PUT), changed fields (PATCH) | `{entries}`; the entry; `{deleted}` | `400` signed out; `404` not yours or gone; `409` 300 catches; `422` invalid; `503` Firestore unavailable |
+| `POST` | `/log/import` | JSON `{entries}` | `{imported}` (existing ids skipped) | as above |
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
 | `GET` | `/jurisdictions` | | `{"states": [51], "federal": [7], "outside": "Outside US waters"}` | `503` |
@@ -543,10 +545,11 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 - **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally, and Cloud Run
   uses service accounts instead of keys. CI needs no credentials.
 - **Abuse limits.** Size limits and a per-client rate limit on `/chat`, capped instances per service.
-- **Privacy.** Nothing the angler sends is stored, except the photo and labels of a species correction they
-  choose to send (`/feedback`). Logs never contain the question's text, the photo or the
-  caller's IP, nor the angler's email (only its domain); coordinates returned to the browser are rounded
-  to ~1 km.
+- **Privacy.** Nothing the angler sends is stored, except what they choose to keep: their catch log, in Firestore
+  under their Google account ID, which only they can read and can delete in full from the app; and the photo and
+  labels of a species correction they send (`/feedback`). Logs never contain the question's text, the photo, the
+  caller's IP or the angler's email (only its domain); coordinates returned to the browser are rounded to ~1 km.
+  The privacy policy is at `/privacy.html`.
 
 ## 9. Known limitations
 

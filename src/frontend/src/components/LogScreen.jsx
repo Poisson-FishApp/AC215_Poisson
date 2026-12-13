@@ -1,4 +1,5 @@
-// My catch log: every catch saved, newest first, kept in this browser. A catch is saved from the
+// My catch log: every catch saved, newest first: in the angler's account when signed in (it follows
+// them to any device), else in this browser (hooks/useCatchLog.js). A catch is saved from the
 // identify screen or a chat about a species ("Add to my log"), or entered here by hand (Log a catch),
 // photo optional. Each one can be edited, given a note, deleted (with undo), or asked about again,
 // and the log downloads as CSV.
@@ -291,6 +292,7 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
  */
 export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone }) {
     const [removed, setRemoved] = useState(null);   // the last deleted entry, for undo
+    const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
     // null | 'new' | the entry being edited. A catch sent from the chat opens the form straight away
     const [form, setForm] = useState(draft ? 'new' : null);
     const { catches, species } = summarize(log.entries);
@@ -352,6 +354,17 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
                 </div>
 
                 {log.error && <p className="notice" role="alert">{log.error}</p>}
+                {log.pendingImport > 0 && (
+                    <div className="notice log-import" role="status">
+                        <p>This browser has {log.pendingImport} {log.pendingImport === 1 ? 'catch' : 'catches'} you
+                            logged before signing in. Add {log.pendingImport === 1 ? 'it' : 'them'} to your account?</p>
+                        <div className="card-actions">
+                            <button type="button" className="chip chip-solid" onClick={log.importLocal}>Add to my account</button>
+                            <button type="button" className="chip" onClick={log.dismissImport}>No thanks</button>
+                        </div>
+                    </div>
+                )}
+                {log.loading && <p className="explore-status" role="status">Loading your log…</p>}
                 {removed && (
                     <p className="log-undo" role="status">
                         Deleted {removed.species}.{' '}
@@ -361,10 +374,11 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
 
                 {form === 'new' && formView}
 
-                {catches === 0 && !form ? (
+                {log.loading ? null : catches === 0 && !form ? (
                     <div className="explore-empty">
                         <p>Log a catch here, with or without a photo, or identify a fish and choose <b>Add to my
-                            log</b>. Your log stays in this browser on this device.</p>
+                            log</b>. {log.remote ? 'Your log is kept in your account, on any device you sign in on.'
+                                : 'Your log stays in this browser on this device.'}</p>
                         <div className="card-actions log-empty-actions">
                             <button type="button" className="btn btn-primary" onClick={() => setForm('new')}>Log a catch</button>
                             <button type="button" className="btn btn-secondary" onClick={onIdentify}>Identify a fish</button>
@@ -379,8 +393,26 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
                         ))}
                     </ul>
                 )}
-                <p className="fine-print">Saved in this browser only: clearing its site data deletes the log.
-                    Download it to keep a copy.</p>
+                {log.remote ? (
+                    <div className="log-account">
+                        <p className="fine-print">Kept in your account: sign in on any device to see it. Only you can see it.</p>
+                        {catches > 0 && (confirmingDeleteAll ? (
+                            <p className="fine-print" role="alert">
+                                Delete all {catches} {catches === 1 ? 'catch' : 'catches'} from your account? This can’t be undone.{' '}
+                                <button type="button" className="link-button log-delete-all"
+                                    onClick={() => { log.removeAll(); setConfirmingDeleteAll(false); setRemoved(null); }}>
+                                    Delete everything</button>{' '}
+                                <button type="button" className="link-button" onClick={() => setConfirmingDeleteAll(false)}>Cancel</button>
+                            </p>
+                        ) : (
+                            <button type="button" className="link-button log-delete-all" onClick={() => setConfirmingDeleteAll(true)}>
+                                Delete my whole log</button>
+                        ))}
+                    </div>
+                ) : (
+                    <p className="fine-print">Saved in this browser only: clearing its site data deletes the log.
+                        Download it to keep a copy.</p>
+                )}
             </section>
         </main>
     );

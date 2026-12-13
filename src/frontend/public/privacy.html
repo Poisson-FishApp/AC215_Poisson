@@ -33,13 +33,15 @@
 
     <p>Poisson is a student project for AC215 (Harvard). It identifies a fish from a photo and answers
         questions about the recreational fishing regulations that apply where it was caught. This page says
-        what Poisson does with your information. In short: it uses your Google account only to let you in,
-        and it keeps almost nothing about you.</p>
+        what Poisson does with your information. In short: it uses your Google account to let you in and to
+        keep the catch log you choose to keep, and it keeps nothing else about you except species corrections
+        you choose to send.</p>
 
     <h2>Signing in with Google</h2>
-    <p>When you sign in, Google tells Poisson your name, email address and profile picture. Poisson uses
-        them only to check that you are signed in, and to show your name and picture in the app. It does not
-        store them, does not create an account for you, and never sees your Google password. Your sign-in
+    <p>When you sign in, Google tells Poisson your name, email address, profile picture and an account
+        number that identifies your Google account. Poisson uses them to check that you are signed in, to show
+        your name and picture in the app, and to keep your catch log under your account (below). It does not
+        store your name, email or picture, and never sees your Google password. Your sign-in
         lasts for the browser tab you signed in from, for up to an hour. Poisson asks Google for nothing
         else: no access to your email, files, contacts or calendar.</p>
 
@@ -56,9 +58,10 @@
         <tr><td>A species correction ("Wrong species?")</td><td>Improving and testing the fish identifier</td>
             <td>Yes, only if you send one: the photo as it was identified, the species Poisson guessed, the
             species you named, and the place.</td></tr>
-        <tr><td>Your catch log</td><td>Your own record of catches</td>
-            <td>Only in your browser, on your device. Poisson's servers never receive it. Clearing the
-            browser's site data deletes it.</td></tr>
+        <tr><td>Your catch log: each catch you save, with its small photo, species, place, date and
+            note</td><td>Your own record of catches, on any device you sign in on</td>
+            <td>Yes, until you delete it: stored in Google Cloud Firestore under your Google account number.
+            Only you can see it. Delete a catch, or your whole log, from the <b>My log</b> screen.</td></tr>
     </table>
 
     <h2>Service logs</h2>
@@ -83,8 +86,8 @@
         <li>You can sign out at any time with <b>Sign out</b>.</li>
         <li>You can remove Poisson's access to your Google account at
             <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
-        <li>You can delete your catch log from the <b>My log</b> screen, or by clearing your browser's site
-            data for poisson.lol.</li>
+        <li>You can delete any catch, or your whole log (<b>Delete my whole log</b>), from the <b>My log</b>
+            screen. Deleted catches are removed from Poisson's database straight away.</li>
         <li>Location is always optional: you can choose a place from a list instead.</li>
     </ul>
 
@@ -93,7 +96,7 @@
         before you keep a fish.</p>
 
     <h2>Contact</h2>
-    <p>Questions about this policy, or a request to delete a species correction you sent:
+    <p>Questions about this policy, or a request to delete your log or a species correction you sent:
         <a href="mailto:poisson.fishing.app@gmail.com">poisson.fishing.app@gmail.com</a>.</p>
 </main>
 </body>

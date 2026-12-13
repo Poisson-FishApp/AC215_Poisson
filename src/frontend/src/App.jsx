@@ -36,7 +36,8 @@ function loadExploreMemory() {
 export default function App() {
     const auth = useAuth();
     const convo = useConversation();
-    const log = useCatchLog();
+    // Signed in: the log is kept in the angler's account (the API); otherwise in this browser
+    const log = useCatchLog(auth.status === 'signedIn' ? auth.user : null);
     const [route, go] = useRoute();
     const [exploreMemory, setExploreMemory] = useState(loadExploreMemory);
     // A catch on its way to the log form ("Something else…"): its photo and place, the name to fill in

@@ -20,9 +20,9 @@ describe('decodeToken', () => {
 
 describe('userFromToken', () => {
     it('gives the user while the token has more than a minute left', () => {
-        const token = fakeToken({ email: 'a@b.c', name: 'An Angler', picture: 'p.png', exp: NOW / 1000 + HOUR });
+        const token = fakeToken({ sub: '123', email: 'a@b.c', name: 'An Angler', picture: 'p.png', exp: NOW / 1000 + HOUR });
         expect(userFromToken(token, NOW)).toEqual({
-            email: 'a@b.c', name: 'An Angler', picture: 'p.png', expiresAt: NOW + HOUR * 1000,
+            id: '123', email: 'a@b.c', name: 'An Angler', picture: 'p.png', expiresAt: NOW + HOUR * 1000,
         });
     });
 
