@@ -35,7 +35,7 @@ npm run build                              # production bundle in dist/
    - **Confident:** the common and scientific names with a match bar, then a first answer with the species' regulations for that location.
    - **Not confident:** the top guesses with their percentages; tapping one asks about its rules.
    - **No fish found:** it says so.
-   - **Wrong species?** (or **None of these?**): the angler names the fish. The photo, the prediction and the correction are sent as feedback, and the chat continues about the corrected species.
+   - **Wrong species?** (or **None of these?**): the angler names the fish. The photo, the prediction and the correction are sent as feedback, and the chat continues about the corrected species. The photo goes as a re-encoded copy, at most 2048 px, without its metadata (GPS, time, device; `src/lib/photo.js`); if the browser can't redraw it, nothing is sent.
    - Changing the location afterwards identifies the fish again. If the detector found more fish, "I also spotted another fish in this photo. Identify it too?" starts another catch from the next box.
 5. **More fish:** another photo can be added during the chat (the photo button, **Add another fish**, or dragging or pasting a photo). The newest fish becomes the one the questions are about; earlier ones are under **Your catches**. **Start over** (or the logo) begins a new conversation.
 6. **Chat:**

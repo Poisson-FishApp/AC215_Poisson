@@ -49,7 +49,7 @@ flowchart LR
     E --> F["✅ Answer with citations<br/>size · bag limit · season"]
 ```
 
-**Knowing where you are.** A location service turns coordinates into a jurisdiction: a state, one of six federal-waters regions, or outside US waters. Every later step depends on it.
+**Knowing where you are.** A location service turns coordinates into a jurisdiction: a state, one of seven federal-waters regions, or outside US waters. Every later step depends on it.
 
 **Identifying the species.** Our first identifier, a standard CNN trained on 25 species, reached only 60.5% accuracy, and there wasn't enough labeled data to teach it more species. So we switched to BioCLIP 2, a biology model that can match a photo to a species name without any training photos of that species (an approach called "zero-shot"). That created the opposite problem: too many possible species. We narrowed the list to the species named in the regulations plus those recorded near fishing spots in the GBIF biodiversity database, about 1,970 in all. Location then serves as a hint, since a fish never recorded in Georgia is an unlikely answer there. When Poisson is unsure, it shows its top guesses, and anglers can pick one or type the right name. These corrections are saved to help improve Poisson.
 

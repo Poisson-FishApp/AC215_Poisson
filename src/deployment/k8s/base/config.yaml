@@ -12,6 +12,10 @@ data:
   DETECTOR_MODEL: "" # detector-service: the fish detector's ONNX file in GCS_BUCKET
   GCS_BUCKET_NAME: rag-regulation-docs # rag-service: the published regulation indexes
   RAG_INDEX: ""
+  # api-service: the private bucket the anglers' species corrections are kept in (api/feedback.py), made by
+  # ./deploy.sh setup; scripts/deploy-k8s.sh fills it in (<project>-feedback, or FEEDBACK_BUCKET). Empty:
+  # corrections only reach the pod's temporary disk, and are lost when it restarts
+  FEEDBACK_BUCKET: ""
   # Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js): the OAuth
   # web client ID turns it on for both; empty turns it off. It's public (Google puts it in every page
   # that signs in), not a secret: the "Poisson web" client of project ac215-poisson, whose authorized
