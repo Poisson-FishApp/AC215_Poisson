@@ -67,13 +67,14 @@ export default function PhotoPicker({ onPick, dropzone = false, tile = false, la
                 <CameraIcon />
             </div>
             <div className="dropzone-actions">
-                <button type="button" className="btn btn-primary" onClick={open}>
-                    <AddPhotoIcon /> <span>{label}</span>
-                </button>
-                {/* Phones: straight to the camera, one tap (the button above offers the library too) */}
-                <button type="button" className="btn btn-secondary only-touch"
+                {/* Phones: straight to the camera, one tap, the main action (hidden with a mouse) */}
+                <button type="button" className="btn btn-primary only-touch"
                     onClick={() => camera.current && camera.current.click()}>
                     <CameraIcon /> <span>Take a photo</span>
+                </button>
+                {/* The library (or the camera); orange with a mouse, white below "Take a photo" on a phone */}
+                <button type="button" className="btn btn-primary dropzone-upload" onClick={open}>
+                    <AddPhotoIcon /> <span>{label}</span>
                 </button>
             </div>
             <p className="dropzone-hint">

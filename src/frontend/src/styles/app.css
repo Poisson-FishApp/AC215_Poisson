@@ -433,6 +433,13 @@
 /* Touch screens (phones, tablets) vs. a mouse or trackpad */
 @media (hover: none) {
     .only-pointer { display: none; }
+
+    /* "Take a photo" is the main (orange) action on a phone, so upload takes the secondary look */
+    .dropzone .dropzone-upload {
+        background: var(--secondary-bg);
+        color: var(--indigo);
+        box-shadow: inset 0 0 0 1px var(--secondary-line);
+    }
 }
 
 @media (hover: hover) {
