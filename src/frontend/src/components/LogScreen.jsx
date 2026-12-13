@@ -166,14 +166,24 @@ export function placeFor(name, choices) {
  * Log a catch by hand, or edit one: species, date, where, a note and a photo (all but the species
  * optional). `entry`: the one being edited, or null for a new catch.
  */
-function CatchForm({ entry, knownSpecies, onSave, onCancel }) {
+/**
+ * Log a catch by hand, or edit one. `entry`: the catch being edited; `draft`: a new catch from the
+ * chat, with its photo (a File or Blob) and place already known, so only the species is left to fill.
+ */
+function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
     const editing = Boolean(entry);
-    const [species, setSpecies] = useState(entry ? entry.species : '');
-    const [date, setDate] = useState(entry ? entry.date : localDate());
-    const [where, setWhere] = useState(entry && entry.place && entry.place.kind !== 'none' ? entry.place.jurisdiction : '');
+    const start = entry || draft || null;
+    const startPlace = start && start.place && start.place.kind !== 'none' ? start.place : null;
+    const [species, setSpecies] = useState(entry ? entry.species : (draft && draft.species) || '');
+    const [date, setDate] = useState(entry ? entry.date : (startPlace && startPlace.catch_date) || localDate());
+    const [where, setWhere] = useState(startPlace ? startPlace.jurisdiction : '');
     const [note, setNote] = useState(entry ? entry.note || '' : '');
-    const [photo, setPhoto] = useState(entry ? entry.photo : null);   // a File, or the entry's data URL
-    const [preview, setPreview] = useState(entry ? entry.photo : null);   // what's shown: a data or blob URL
+    const [photo, setPhoto] = useState(start ? start.photo || null : null);   // a File/Blob, or the entry's data URL
+    // what's shown: the entry's data URL, or a blob URL for a picked (or the chat's) photo
+    const [preview, setPreview] = useState(() => {
+        if (!start || !start.photo) return null;
+        return typeof start.photo === 'string' ? start.photo : URL.createObjectURL(start.photo);
+    });
     const [choices, setChoices] = useState(null);
     const [saving, setSaving] = useState(false);
     const listId = useId();
@@ -194,13 +204,13 @@ function CatchForm({ entry, knownSpecies, onSave, onCancel }) {
     }, [preview]);
 
     // The saved place keeps its name in the list even when the list isn't available
-    const savedWhere = entry && entry.place && entry.place.jurisdiction !== 'none' ? entry.place.jurisdiction : null;
+    const savedWhere = startPlace ? startPlace.jurisdiction : null;
 
     const submit = async (e) => {
         e.preventDefault();
         if (!species.trim() || saving) return;
         setSaving(true);
-        const place = where === (entry && entry.place && entry.place.jurisdiction) ? entry.place : placeFor(where, choices);
+        const place = startPlace && where === startPlace.jurisdiction ? startPlace : placeFor(where, choices);
         await onSave({ species: species.trim(), date, note, photo,
                        place: place && { ...place, catch_date: date } });
         setSaving(false);
@@ -279,12 +289,15 @@ function CatchForm({ entry, knownSpecies, onSave, onCancel }) {
  * @param {{log: ReturnType<import('../hooks/useCatchLog.js').default>,
  *          onAsk: (question: string, place: object|null, fish: object) => void, onIdentify: () => void}} props
  */
-export default function LogScreen({ log, onAsk, onIdentify }) {
+export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone }) {
     const [removed, setRemoved] = useState(null);   // the last deleted entry, for undo
-    const [form, setForm] = useState(null);         // null | 'new' | the entry being edited
+    // null | 'new' | the entry being edited. A catch sent from the chat opens the form straight away
+    const [form, setForm] = useState(draft ? 'new' : null);
     const { catches, species } = summarize(log.entries);
-    const knownSpecies = useMemo(
-        () => [...new Set(log.entries.map((e) => e.species).filter(Boolean))].sort(), [log.entries]);
+    const knownSpecies = useMemo(() => [...new Set([
+        ...((draft && draft.suggestions) || []),   // the identifier's guesses for the photo, first
+        ...log.entries.map((e) => e.species).filter(Boolean).sort(),
+    ])], [log.entries, draft]);
 
     const remove = (entry) => {
         log.remove(entry.id);
@@ -299,15 +312,20 @@ export default function LogScreen({ log, onAsk, onIdentify }) {
         { species: entry.species, ragKeys: entry.ragKeys || [], scientificName: entry.scientificName || null,
           confidence: entry.confidence ?? null, corrected: Boolean(entry.corrected), photo: entry.photo || null,
           logId: entry.id });
-    const save = async (fish) => {
-        if (form === 'new') await log.add(fish);
-        else await log.edit(form.id, fish);
+    const closeForm = () => {
         setForm(null);
+        if (draft && onDraftDone) onDraftDone();
+    };
+    const save = async (fish) => {
+        // From the chat: the same catch, so the chat shows it as logged
+        if (form === 'new') await log.add(draft ? { ...fish, catchKey: draft.catchKey, corrected: true } : fish);
+        else await log.edit(form.id, fish);
+        closeForm();
     };
 
     const formView = form && (
         <CatchForm key={form === 'new' ? 'new' : form.id} entry={form === 'new' ? null : form}
-            knownSpecies={knownSpecies} onSave={save} onCancel={() => setForm(null)} />
+            draft={form === 'new' ? draft : null} knownSpecies={knownSpecies} onSave={save} onCancel={closeForm} />
     );
 
     return (

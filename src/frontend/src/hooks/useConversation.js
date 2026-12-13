@@ -446,6 +446,8 @@ export default function useConversation() {
                     'Ask me about one of them, or try a closer photo of the fish.';
                 st.history.push({ role: 'bot', text });
                 push({ type: 'guesses', guesses });
+                // Not sure of the species: the angler can still log it, as a guess or by name
+                if (guesses.length) push({ type: 'logCatch', catchKey: key });
             }
             setBusy(false);
             offerMoreFish(file);
@@ -458,6 +460,8 @@ export default function useConversation() {
         // message null = no question typed: the species' regulations
         await askQuestion(null);
         if (id !== conv.current) return;
+        // Log it right here: the photo, species, place and date are already known
+        push({ type: 'logCatch', catchKey: key });
         offerMoreFish(file);
     }
 

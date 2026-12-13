@@ -39,6 +39,8 @@ export default function App() {
     const log = useCatchLog();
     const [route, go] = useRoute();
     const [exploreMemory, setExploreMemory] = useState(loadExploreMemory);
+    // A catch on its way to the log form ("Something else…"): its photo and place, the name to fill in
+    const [logDraft, setLogDraft] = useState(null);
     useMotion();
 
     const signedOut = auth.status === 'signedOut' || auth.status === 'checking';
@@ -102,16 +104,39 @@ export default function App() {
     const info = convo.catchInfo;
     const fromLog = Boolean(info.logId && log.entries.some((e) => e.id === info.logId));
     const canLog = Boolean(info.species) && !info.identifying && !fromLog;
-    const logCatch = () => log.add({
-        catchKey: convo.activeKey,
-        species: info.species,
-        scientificName: info.scientificName,
-        confidence: info.confidence,
-        corrected: info.corrected,
-        ragKeys: info.ragKeys,
-        place: info.place,
-        photo: info.croppedPhoto || info.photo,
-    });
+    /**
+     * Log a catch of this conversation, as identified, or as the species the angler picked from the
+     * guesses (then it's theirs: no match score, and no regulation keys of the classifier's).
+     */
+    const logFish = (key, name = null) => {
+        const fish = convo.catches.find((c) => c.key === key);
+        if (!fish) return undefined;
+        const picked = name && name !== fish.species ? (fish.guesses || []).find((g) => g.name === name) || { name } : null;
+        return log.add({
+            catchKey: key,
+            species: picked ? picked.name : fish.species,
+            scientificName: picked ? picked.scientificName || null : fish.scientificName,
+            confidence: picked ? null : fish.confidence,
+            corrected: picked ? true : fish.corrected,
+            ragKeys: picked ? [] : fish.ragKeys,
+            place: info.place,
+            photo: fish.croppedPhoto || fish.photo,
+        });
+    };
+    const logCatch = () => logFish(convo.activeKey);
+    const logging = {
+        isLogged: (key) => log.isLogged(key) || (fromLog && key === convo.activeKey),
+        log: logFish,
+        // Name it yourself: the log form, with the photo and place already in
+        logOther: (key) => {
+            const fish = convo.catches.find((c) => c.key === key);
+            if (!fish) return;
+            setLogDraft({ catchKey: key, photo: fish.croppedPhoto || fish.photo, place: info.place,
+                          suggestions: (fish.guesses || []).map((g) => g.name) });
+            go('log');
+        },
+        view: () => go('log'),
+    };
 
     return (
         <div className={`page ${tall ? 'page-chat' : 'page-start'}`}>
@@ -150,7 +175,8 @@ export default function App() {
                         <ExploreScreen onAsk={askAbout} memory={exploreMemory} onRemember={rememberExplore} />
                     </Suspense>
                 ) : route === 'log' ? (
-                    <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog} />
+                    <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog}
+                        draft={logDraft} onDraftDone={() => setLogDraft(null)} />
                 ) : inChat ? (
                     <main className="workspace">
                         <CatchPanel info={info} catches={convo.catches} activeKey={convo.activeKey}
@@ -158,7 +184,7 @@ export default function App() {
                             onPhoto={convo.addPhoto} onSelect={convo.selectCatch} onFeedback={convo.correctSpecies}
                             onLog={canLog ? logCatch : undefined} onViewLog={() => go('log')}
                             logged={fromLog || log.isLogged(convo.activeKey)} />
-                        <ChatPanel convo={convo} />
+                        <ChatPanel convo={convo} logging={logging} />
                     </main>
                 ) : (
                     <StartScreen onPhoto={startWithPhoto} onChat={startChat} />

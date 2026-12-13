@@ -130,7 +130,7 @@ describe('identifying a photo', () => {
         render(<App />);
 
         await user.upload(screen.getByTestId('photo-input'), photo());
-        await user.click(await screen.findByRole('button', { name: /bluegill/i }));
+        await user.click(await screen.findByRole('button', { name: /^bluegill/i }));
         await waitFor(() => expect(api.sendChatMessage).toHaveBeenCalledWith(expect.objectContaining({
             message: 'What are the regulations for Bluegill?',
         })));
@@ -473,5 +473,68 @@ describe('the tabs', () => {
         // Start over is the way to a new start
         await user.click(screen.getByRole('button', { name: 'Start over' }));
         expect(screen.getByRole('heading', { name: /what did you catch/i })).toBeInTheDocument();
+    });
+});
+
+describe('logging from the identify chat', () => {
+    beforeEach(() => localStorage.clear());
+    const saved = () => JSON.parse(localStorage.getItem('poisson-catch-log-v1') || '[]');
+    const unsure = { species: 'x', confidence: 0.4, confirmed: false, top_k: [
+        { species: 'scup', common_name: 'scup', scientific_name: 'Stenotomus chrysops', confidence: 0.4 },
+        { species: 'pinfish', common_name: 'pinfish', scientific_name: 'Lagodon rhomboides', confidence: 0.3 },
+    ] };
+
+    it('logs an identified catch from the chat, with its species, place and date, no typing', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue({ species: 'red_drum', common_name: 'red drum', scientific_name: 'Sciaenops ocellatus',
+                                            confidence: 0.92, confirmed: true, rag_keys: ['red_drum'] });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await user.click(await screen.findByRole('button', { name: 'Log this catch' }));
+        expect(await screen.findByText(/Saved to your log: Red drum/)).toBeInTheDocument();
+        expect(saved()).toHaveLength(1);
+        expect(saved()[0]).toMatchObject({ species: 'Red drum', scientificName: 'Sciaenops ocellatus', confidence: 0.92,
+                                           corrected: false, jurisdiction: 'Florida', date: '2026-11-08', ragKeys: ['red_drum'] });
+        // The catch panel knows too: no second way to log the same catch
+        expect(screen.queryByRole('button', { name: 'Add to my log' })).not.toBeInTheDocument();
+    });
+
+    it('logs an uncertain catch as the guess the angler picks', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue(unsure);
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await user.click(await screen.findByRole('button', { name: 'Log as Pinfish' }));
+        expect(await screen.findByText(/Saved to your log/)).toBeInTheDocument();
+        expect(saved()[0]).toMatchObject({ species: 'Pinfish', scientificName: 'Lagodon rhomboides', confidence: null,
+                                           corrected: true, ragKeys: [], jurisdiction: 'Florida' });
+    });
+
+    it('names it in the log form, with the photo and place already filled in', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(FLORIDA);
+        api.detectFish.mockResolvedValue({ enabled: false, found: false });
+        api.identifyFish.mockResolvedValue(unsure);
+        api.getJurisdictions.mockResolvedValue({ states: ['Florida', 'Maine'], federal: ['Federal - Gulf'], outside: 'Outside US waters' });
+        render(<App />);
+        await user.upload(screen.getByTestId('photo-input'), photo());
+        await user.click(await screen.findByRole('button', { name: 'Something else…' }));
+
+        const form = await screen.findByRole('form', { name: 'Log a catch' });
+        expect(within(form).getByRole('img', { name: 'Your catch' })).toBeInTheDocument();
+        expect(within(form).getByLabelText('Date')).toHaveValue('2026-11-08');
+        await waitFor(() => expect(within(form).getByLabelText('Where')).toHaveValue('Florida'));
+        await user.type(within(form).getByRole('combobox', { name: 'Species' }), 'Sheepshead');
+        await user.click(within(form).getByRole('button', { name: 'Save to log' }));
+
+        await waitFor(() => expect(saved()).toHaveLength(1));
+        expect(saved()[0]).toMatchObject({ species: 'Sheepshead', jurisdiction: 'Florida', date: '2026-11-08', corrected: true });
+        // Back in the chat, that catch shows as logged
+        await user.click(screen.getByRole('button', { name: /identify/i }));
+        expect(await screen.findByText(/Saved to your log/)).toBeInTheDocument();
     });
 });

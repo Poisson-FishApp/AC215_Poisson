@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { CropCard, MoreFishCard } from './Cards.jsx';
+import { CropCard, LogCatchCard, MoreFishCard } from './Cards.jsx';
 
 const boxes = [[100, 100, 300, 200], [500, 300, 700, 500]];
 const crop = (item = {}) => ({ url: 'blob:photo', width: 1000, height: 800, boxes, index: 0, done: false, ...item });
@@ -54,5 +54,57 @@ describe('MoreFishCard', () => {
         expect(screen.getByText(/3 more fish/i)).toBeInTheDocument();
         await user.click(screen.getAllByRole('button', { name: /no thanks/i })[1]);
         expect(answer).toHaveBeenLastCalledWith(false);
+    });
+});
+
+describe('LogCatchCard', () => {
+    const FLORIDA = { jurisdiction: 'Florida', kind: 'state', label: 'Florida', catch_date: '2026-11-08' };
+    const logging = (logged = false) => ({ isLogged: vi.fn(() => logged), log: vi.fn(), logOther: vi.fn(), view: vi.fn() });
+    const card = (fish, props = {}) => render(<LogCatchCard item={{ catchKey: 7 }} fish={fish} place={FLORIDA}
+        busy={false} logging={logging()} {...props} />);
+
+    it('logs an identified catch in one tap, saying what it will keep', async () => {
+        const user = userEvent.setup();
+        const l = logging();
+        card({ species: 'Red drum' }, { logging: l });
+        expect(screen.getByText(/Red drum, Florida, Nov 8, 2026, with your photo/)).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Log this catch' }));
+        expect(l.log).toHaveBeenCalledWith(7);
+    });
+
+    it('offers the guesses, or naming it, when the species is uncertain', async () => {
+        const user = userEvent.setup();
+        const l = logging();
+        card({ species: null, guesses: [{ name: 'Scup' }, { name: 'Pinfish' }, { name: 'Sheepshead' }, { name: 'Porgy' }] },
+            { logging: l });
+        expect(screen.getAllByRole('button', { name: /^Log as/ })).toHaveLength(3);
+        await user.click(screen.getByRole('button', { name: 'Log as Pinfish' }));
+        expect(l.log).toHaveBeenCalledWith(7, 'Pinfish');
+        await user.click(screen.getByRole('button', { name: 'Something else…' }));
+        expect(l.logOther).toHaveBeenCalledWith(7);
+    });
+
+    it('says it’s saved once logged, with a way to the log', async () => {
+        const user = userEvent.setup();
+        const l = logging(true);
+        card({ species: 'Red drum' }, { logging: l });
+        expect(screen.getByText(/Saved to your log: Red drum/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Log this catch' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Open my log' }));
+        expect(l.view).toHaveBeenCalled();
+    });
+
+    it('shows nothing while identifying, when no fish was found, or without a log', () => {
+        const { container: a } = card({ identifying: true });
+        expect(a).toBeEmptyDOMElement();
+        const { container: b } = card({ noFish: true });
+        expect(b).toBeEmptyDOMElement();
+        const { container: c } = card({ species: 'Red drum' }, { logging: null });
+        expect(c).toBeEmptyDOMElement();
+    });
+
+    it('freezes while the app is busy', () => {
+        card({ species: 'Red drum' }, { busy: true });
+        expect(screen.getByRole('button', { name: 'Log this catch' })).toBeDisabled();
     });
 });

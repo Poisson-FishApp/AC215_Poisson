@@ -183,6 +183,52 @@ export function MoreFishCard({ item, answer }) {
     );
 }
 
+/**
+ * Log this catch without typing anything: the photo, species, place and date come from the chat.
+ * Not sure of the species: log it as one of the guesses, or open the log form with the photo and
+ * place filled in to name it. `fish`: the catch ({species, guesses, photoUrl}); `logging`:
+ * {isLogged(key), log(key, name?), logOther(key), view()}.
+ */
+export function LogCatchCard({ item, fish, busy, place, logging }) {
+    if (!fish || !logging || fish.identifying || fish.noFish) return null;
+    const where = place && place.kind !== 'none' ? placeLabel(place) : null;
+    const when = place && place.catch_date ? formatDate(place.catch_date) : null;
+    const details = [where, when].filter(Boolean).join(', ');
+    if (logging.isLogged(item.catchKey)) {
+        return (
+            <div className="card card-log done">
+                <p>Saved to your log{fish.species ? `: ${fish.species}` : ''}.{' '}
+                    <button type="button" className="link-button" onClick={logging.view}>Open my log</button></p>
+            </div>
+        );
+    }
+    if (fish.species) {
+        return (
+            <div className="card card-log">
+                <p>Keep a record of this catch?{details && <span className="muted"> {fish.species}, {details}, with your photo.</span>}</p>
+                <div className="card-actions">
+                    <button type="button" className="chip chip-solid" disabled={busy}
+                        onClick={() => logging.log(item.catchKey)}>Log this catch</button>
+                </div>
+            </div>
+        );
+    }
+    const guesses = (fish.guesses || []).slice(0, 3);
+    return (
+        <div className="card card-log">
+            <p>Want to log it anyway? Pick the species, or name it yourself.</p>
+            <div className="card-actions">
+                {guesses.map((g) => (
+                    <button key={g.name} type="button" className="chip" disabled={busy}
+                        onClick={() => logging.log(item.catchKey, g.name)}>Log as {g.name}</button>
+                ))}
+                <button type="button" className="chip" disabled={busy}
+                    onClick={() => logging.logOther(item.catchKey)}>Something else…</button>
+            </div>
+        </div>
+    );
+}
+
 /** After skipping the photo: set the location for the questions. */
 export function SetLocationCard({ item, busy, onSet }) {
     return (

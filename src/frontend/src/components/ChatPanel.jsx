@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import RichText from './RichText.jsx';
-import { AskWhereCard, ChooseListCard, ConfirmWhereCard, CropCard, GuessesCard, MoreFishCard, PlaceCard, SetLocationCard } from './Cards.jsx';
+import { AskWhereCard, ChooseListCard, ConfirmWhereCard, CropCard, GuessesCard, LogCatchCard, MoreFishCard, PlaceCard, SetLocationCard } from './Cards.jsx';
 import { ChevronIcon, ExternalIcon, RetryIcon, SendIcon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import PhotoPicker from './PhotoPicker.jsx';
@@ -76,7 +76,7 @@ function Typing({ text }) {
     );
 }
 
-function Item({ item, convo }) {
+function Item({ item, convo, logging }) {
     const { busy, answer, changeLocation, send, retry, catches, activeKey, selectCatch } = convo;
     const respond = (value) => answer(item.id, value);
     switch (item.type) {
@@ -100,6 +100,10 @@ function Item({ item, convo }) {
         case 'chooseList': return <ChooseListCard item={item} answer={respond} />;
         case 'crop': return <CropCard item={item} answer={respond} />;
         case 'moreFish': return <MoreFishCard item={item} answer={respond} />;
+        case 'logCatch': return (
+            <LogCatchCard item={item} fish={catches.find((c) => c.key === item.catchKey)} busy={busy}
+                place={convo.catchInfo.place} logging={logging} />
+        );
         case 'setLocation': return <SetLocationCard item={item} busy={busy} onSet={() => changeLocation(item.id)} />;
         case 'guesses': return <GuessesCard item={item} busy={busy} onAsk={send} />;
         case 'note': return (
@@ -112,7 +116,7 @@ function Item({ item, convo }) {
 // Items the angler started: when one appears, the chat follows to the end again
 const FROM_ANGLER = new Set(['user', 'image']);
 
-const FROM_BOT = new Set(['bot', 'typing', 'place', 'askWhere', 'confirmWhere', 'chooseList', 'crop', 'moreFish', 'setLocation', 'guesses']);
+const FROM_BOT = new Set(['bot', 'typing', 'place', 'askWhere', 'confirmWhere', 'chooseList', 'crop', 'moreFish', 'logCatch', 'setLocation', 'guesses']);
 
 function Composer({ busy, onSend, onPhoto }) {
     const [text, setText] = useState('');
@@ -164,7 +168,7 @@ function Composer({ busy, onSend, onPhoto }) {
     );
 }
 
-export default function ChatPanel({ convo }) {
+export default function ChatPanel({ convo, logging }) {
     const { items, busy, suggestions, send, addPhoto } = convo;
     const scroller = useRef(null);
     const [dragging, setDragging] = useState(false);
@@ -228,7 +232,7 @@ export default function ChatPanel({ convo }) {
             <div className="messages" ref={scroller} aria-live="polite" onLoadCapture={scrollToEnd}>
                 {items.map((item, i) => {
                     if (item.type === 'note') {
-                        return <div key={item.id} className="row row-note"><Item item={item} convo={convo} /></div>;
+                        return <div key={item.id} className="row row-note"><Item item={item} convo={convo} logging={logging} /></div>;
                     }
                     const fromBot = FROM_BOT.has(item.type);
                     const prev = items[i - 1];
@@ -237,7 +241,7 @@ export default function ChatPanel({ convo }) {
                     return (
                         <div key={item.id} className={`row ${fromBot ? 'row-bot' : 'row-user'}`}>
                             {fromBot && <span className="avatar">{first && <LogoMark size={30} />}</span>}
-                            <Item item={item} convo={convo} />
+                            <Item item={item} convo={convo} logging={logging} />
                         </div>
                     );
                 })}
