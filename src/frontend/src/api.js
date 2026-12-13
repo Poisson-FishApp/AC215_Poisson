@@ -228,7 +228,7 @@ export async function getSpecies(jurisdiction) {
         ] };
     }
     const query = new URLSearchParams({ jurisdiction });
-    return json(await fetch(`${API_BASE_URL}/species?${query}`), 'Species');
+    return json(await call(`${API_BASE_URL}/species?${query}`), 'Species');
 }
 
 /** The choices for picking a location by hand. */

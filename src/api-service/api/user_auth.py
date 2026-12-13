@@ -74,8 +74,12 @@ def user_from_token(token):
     try:
         claims = _verify(token)
     except Exception as error:  # bad signature, wrong audience, expired, malformed
+        # Why, in the log (never the token): the difference between "expired" and "wrong client"
+        log.warning("Sign-in refused: %s: %s", type(error).__name__, error)
+        monitoring.note(auth_error=type(error).__name__)
         raise HTTPException(status_code=401, detail="Please sign in again") from error
     if claims.get("iss") not in ISSUERS:
+        log.warning("Sign-in refused: issuer %r", claims.get("iss"))
         raise HTTPException(status_code=401, detail="Please sign in again")
     email = claims.get("email") or ""
     if not email or not claims.get("email_verified"):
@@ -98,6 +102,7 @@ def require_user(request: Request):
     header = request.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
+        monitoring.note(auth_error="no token")
         raise HTTPException(status_code=401, detail="Please sign in", headers={"WWW-Authenticate": "Bearer"})
     user = user_from_token(token.strip())
     request.state.user = user
