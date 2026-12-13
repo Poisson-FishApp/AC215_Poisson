@@ -67,8 +67,9 @@ def test_photo_southern_hemisphere_is_outside(service):
 
 
 def test_photo_rounding_keeps_sign(service):
-    ctx = service.from_photo(photo(-33.8688, 151.2093))
-    assert (ctx.latitude, ctx.longitude) == (-33.87, 151.21)
+    # Rounded to 4 decimals (~10 m): a fishing spot for the catch log, no finer
+    ctx = service.from_photo(photo(-33.868812, 151.209296))
+    assert (ctx.latitude, ctx.longitude) == (-33.8688, 151.2093)
 
 
 def test_photo_without_gps_keeps_its_date(service):

@@ -90,7 +90,8 @@ describe('ExploreScreen', () => {
         await user.click(screen.getByRole('checkbox', { name: 'With rules only' }));
         expect(screen.getByText('No rules found')).toBeInTheDocument();
         await user.click(screen.getByRole('button', { name: 'Ask about the rules for Red drum' }));
-        expect(onAsk).toHaveBeenCalledWith('What are the regulations for Red drum?', FLORIDA,
+        // A tap on the map is a pin the angler placed: a catch logged from that chat gets it as its spot
+        expect(onAsk).toHaveBeenCalledWith('What are the regulations for Red drum?', { ...FLORIDA, pinned: true },
             { species: 'Red drum', ragKeys: ['red_drum'] });
     });
 

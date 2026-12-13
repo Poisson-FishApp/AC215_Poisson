@@ -32,4 +32,25 @@ describe('useCatchLog', () => {
         expect(result.current.entries[0]).toMatchObject({ species: 'Black drum', confidence: null, ragKeys: [],
                                                           corrected: true, jurisdiction: 'Florida' });
     });
+
+    it('keeps the spot: from the place’s coordinates, or as given; an edit keeps or clears it', async () => {
+        const { result } = renderHook(() => useCatchLog());
+        // From the chat: the photo's GPS, in the place
+        const fromPhoto = await act(() => result.current.add({ species: 'Red drum', place: {
+            ...FLORIDA, latitude: 27.950123, longitude: -82.457891, source: 'photo' } }));
+        expect(fromPhoto).toMatchObject({ latitude: 27.9501, longitude: -82.4579, spotSource: 'photo' });
+        // Picked on the form's map; and a place chosen from the list, with no spot
+        const pinned = await act(() => result.current.add({ species: 'Snook', place: FLORIDA,
+                                                             spot: { latitude: 26.1, longitude: -81.8, spotSource: 'pin' } }));
+        expect(pinned).toMatchObject({ latitude: 26.1, longitude: -81.8, spotSource: 'pin' });
+        const none = await act(() => result.current.add({ species: 'Pinfish', place: FLORIDA }));
+        expect(none).toMatchObject({ latitude: null, longitude: null, spotSource: null });
+
+        const edit = (changes) => act(() => result.current.edit(pinned.id, {
+            species: 'Snook', date: '2026-11-09', note: '', place: FLORIDA, photo: null, ...changes }));
+        await edit({});   // no spot given: kept
+        expect(result.current.entries.find((e) => e.id === pinned.id)).toMatchObject({ latitude: 26.1, spotSource: 'pin' });
+        await edit({ spot: null });
+        expect(result.current.entries.find((e) => e.id === pinned.id)).toMatchObject({ latitude: null, spotSource: null });
+    });
 });

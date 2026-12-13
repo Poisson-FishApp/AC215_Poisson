@@ -46,6 +46,33 @@ export function newId(now = Date.now()) {
     return `${now.toString(36)}-${counter.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+// A catch's spot, for the catch map: latitude and longitude kept to 4 decimals (~10 m), and where it
+// came from ('photo': its GPS; 'phone': the phone's location; 'pin': placed on a map by the angler)
+const SPOT_SCALE = 1e4;
+
+export function roundCoord(value) {
+    return Math.round(value * SPOT_SCALE) / SPOT_SCALE;
+}
+
+/** The spot in a LocationContext (its coordinates, if it has them), as an entry keeps it; or null. */
+export function spotFrom(place) {
+    if (!place || place.latitude == null || place.longitude == null) return null;
+    const spotSource = place.pinned ? 'pin' : place.source === 'photo' ? 'photo' : 'phone';
+    return { latitude: roundCoord(place.latitude), longitude: roundCoord(place.longitude), spotSource };
+}
+
+/** The entry's fields for a spot: null clears them. */
+export function spotFields(spot) {
+    return spot
+        ? { latitude: roundCoord(spot.latitude), longitude: roundCoord(spot.longitude), spotSource: spot.spotSource || 'pin' }
+        : { latitude: null, longitude: null, spotSource: null };
+}
+
+/** Is the catch on the map? */
+export function hasSpot(entry) {
+    return Boolean(entry) && entry.latitude != null && entry.longitude != null;
+}
+
 /** How many entries, and how many different species. */
 export function summarize(entries) {
     const species = new Set(entries.map((e) => (e.species || '').toLowerCase()).filter(Boolean));
@@ -58,12 +85,15 @@ const CSV_COLUMNS = [
     ['scientific_name', (e) => e.scientificName || ''],
     ['where', (e) => e.placeLabel || ''],
     ['jurisdiction', (e) => e.jurisdiction || ''],
+    ['latitude', (e) => (hasSpot(e) ? e.latitude : '')],
+    ['longitude', (e) => (hasSpot(e) ? e.longitude : '')],
     ['confidence', (e) => (e.confidence == null ? '' : Math.round(e.confidence * 100) + '%')],
     ['identified_by', (e) => (e.corrected ? 'you' : 'Poisson')],
     ['note', (e) => e.note || ''],
 ];
 
 function csvCell(value) {
+    if (typeof value === 'number') return String(value);   // e.g. a longitude: -82.4579 is a number, not a formula
     const text = String(value);
     // Quote anything with a separator, quote or line break; neutralise spreadsheet formulas
     const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;

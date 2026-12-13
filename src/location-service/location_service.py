@@ -12,7 +12,8 @@ or federal rules, and which season).
   5. List the species that may be around a jurisdiction (the explore map): the release's classes.csv
      says, for each class the classifier knows, the states and waters where it is home or nearby
 
-Coordinates are never logged or stored; responses carry them rounded to ~1 km.
+Coordinates are never logged or stored here; responses carry them rounded to ~10 m (4 decimals), which
+the app keeps only in the angler's own catch log when they log a catch.
 
 Usage:
   python location_service.py photo path/to/fish.jpg
@@ -52,7 +53,7 @@ SPECIES_FILE = os.environ.get("SPECIES_FILE")
 PORT = int(os.environ.get("PORT", "8003"))
 
 OUTSIDE = "Outside US waters"
-COORD_DECIMALS = 2  # ~1 km: enough for a map pin, not a fishing spot
+COORD_DECIMALS = 4  # ~10 m: a fishing spot, for the angler's own catch log (never stored here)
 PHOTO_ACCURACY_M = 50  # a phone's GPS when the photo doesn't say
 MAX_ALTERNATIVES_KM = 10  # beyond this the GPS is too vague to suggest neighbours: ask instead
 
@@ -73,7 +74,7 @@ class LocationContext(BaseModel):
         None, description="The state the angler likely lands in (federal waters: its rules usually apply too)"
     )
     label: str | None = Field(None, description="For the 'Is this where you caught it?' question")
-    latitude: float | None = Field(None, description="Rounded to ~1 km (2 decimals)")
+    latitude: float | None = Field(None, description="Rounded to ~10 m (4 decimals)")
     longitude: float | None = None
     accuracy_m: float | None = Field(None, description="GPS uncertainty used for `alternatives`")
     alternatives: list[str] = Field([], description="Other jurisdictions within the GPS uncertainty (up to 10 km)")

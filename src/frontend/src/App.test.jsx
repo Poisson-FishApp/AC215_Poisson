@@ -26,6 +26,10 @@ vi.mock('./api.js', () => ({
     getJurisdictions: vi.fn(),
     getSpecies: vi.fn(),
 }));
+// The catch map (Leaflet) as a stand-in
+vi.mock('./components/CatchMap.jsx', () => ({
+    default: ({ entries }) => <p>catch map: {entries.length} catches</p>,
+}));
 // Leaflet needs a real browser; the explore tests use a stand-in map that "taps" Tampa
 vi.mock('./components/MapView.jsx', () => ({
     default: ({ onPick }) => <button type="button" onClick={() => onPick(27.95, -82.46)}>tap the map</button>,
@@ -658,5 +662,29 @@ describe('logging from the identify chat', () => {
         // Back in the chat, that catch shows as logged
         await user.click(screen.getByRole('button', { name: /identify/i }));
         expect(await screen.findByText(/Saved to your log/)).toBeInTheDocument();
+    });
+});
+
+describe('the catch log as a map', () => {
+    it('has its own address, so Back returns to the list', async () => {
+        const user = userEvent.setup();
+        localStorage.setItem('poisson-catch-log-v1', JSON.stringify([{
+            id: 'a', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', date: '2026-11-08', note: '',
+            latitude: 27.95, longitude: -82.46, spotSource: 'pin',
+        }]));
+        window.history.replaceState(null, '', '/#/log');
+        render(<App />);
+
+        await user.click(screen.getByRole('button', { name: 'Map' }));
+        expect(window.location.hash).toBe('#/log/map');
+        expect(await screen.findByText('catch map: 1 catches')).toBeInTheDocument();
+
+        await act(async () => {
+            window.history.back();
+            await new Promise((resolve) => { window.addEventListener('popstate', resolve, { once: true }); });
+        });
+        expect(window.location.hash).toBe('#/log');
+        expect(await screen.findByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+        localStorage.clear();
     });
 });

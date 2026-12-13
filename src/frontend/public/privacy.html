@@ -52,16 +52,21 @@
             <td>No: processed and discarded. Except a photo you send with a species correction (below).</td></tr>
         <tr><td>Location: the GPS in a photo, your device's location if you allow it, or a place you
             choose</td><td>Working out which state's or federal rules apply, and which species live there</td>
-            <td>No. Coordinates shown back to you are rounded to about 1 km.</td></tr>
+            <td>Not when you only identify a fish or explore: coordinates are used for the answer, then
+            discarded, and shown back to you rounded to about 10 m. Yes when you save a catch to your log
+            (next rows): its spot is kept with it, for your catch map.</td></tr>
         <tr><td>Your questions and the conversation</td><td>Answering from the regulation documents</td>
             <td>No. The conversation stays in your browser tab and is gone when you close it.</td></tr>
         <tr><td>A species correction ("Wrong species?")</td><td>Improving and testing the fish identifier</td>
             <td>Yes, only if you send one: the photo as it was identified, the species Poisson guessed, the
             species you named, and the place.</td></tr>
         <tr><td>Your catch log: each catch you save, with its small photo, species, place, date and
-            note</td><td>Your own record of catches, on any device you sign in on</td>
-            <td>Yes, until you delete it: stored in Google Cloud Firestore under your Google account number.
-            Only you can see it. Delete a catch, or your whole log, from the <b>My log</b> screen.</td></tr>
+            note, and its spot (latitude and longitude, to about 10 m) if it has one</td>
+            <td>Your own record of catches and your catch map, on any device you sign in on</td>
+            <td>Yes, until you delete it: stored in Google Cloud Firestore under your Google account number
+            (signed out: only in this browser). Only you can see it. A spot comes from the photo's GPS, your
+            device's location, or a pin you place; remove a pin, a catch, or your whole log from the
+            <b>My log</b> screen. The <b>Download CSV</b> file includes the spots.</td></tr>
     </table>
 
     <h2>Service logs</h2>
@@ -75,8 +80,9 @@
         <li><b>Google</b>: sign-in, hosting (Google Cloud), and the Gemini model that writes answers to your
             questions from the regulation documents. Your question, the identified species and the place are
             sent to Gemini to write the answer.</li>
-        <li><b>OpenStreetMap</b>: the map on the Explore screen. Your browser loads map images directly from
-            OpenStreetMap's servers.</li>
+        <li><b>OpenStreetMap</b>: the maps on the Explore and <b>My log</b> screens. Your browser loads map
+            images directly from OpenStreetMap's servers (which see the area being viewed, as with any web
+            map), never your catch log.</li>
     </ul>
     <p>Poisson does not sell, rent or share your information with anyone else, shows no ads, and uses no
         tracking or analytics cookies.</p>
@@ -88,7 +94,8 @@
             <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
         <li>You can delete any catch, or your whole log (<b>Delete my whole log</b>), from the <b>My log</b>
             screen. Deleted catches are removed from Poisson's database straight away.</li>
-        <li>Location is always optional: you can choose a place from a list instead.</li>
+        <li>Location is always optional: you can choose a place from a list instead, and a catch needs no
+            spot on the map.</li>
     </ul>
 
     <h2>Not legal advice</h2>

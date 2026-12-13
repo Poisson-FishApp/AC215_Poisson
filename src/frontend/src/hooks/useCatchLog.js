@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api.js';
-import { MAX_ENTRIES, loadLog, makeThumbnail, newId, saveLog } from '../lib/catchLog.js';
+import { MAX_ENTRIES, loadLog, makeThumbnail, newId, saveLog, spotFields, spotFrom } from '../lib/catchLog.js';
 import { localDate } from '../lib/format.js';
 
 const IMPORTED_KEY = 'poisson-log-imported-';   // + account id: this browser's log was offered to it
@@ -98,7 +98,8 @@ export default function useCatchLog(account = null) {
     /**
      * Log a catch. `fish`: {species, scientificName, confidence, corrected, ragKeys, place (a
      * LocationContext), photo (a File, a Blob or a data URL), catchKey}, and for a catch entered by
-     * hand its `date` and `note`. Resolves to the new entry.
+     * hand its `date`, `note` and `spot` ({latitude, longitude, spotSource} or null; left out, the
+     * place's coordinates are used, if it has them). Resolves to the new entry.
      */
     const add = useCallback(async (fish) => {
         if (fish.catchKey != null) setLoggedKeys((keys) => new Set(keys).add(fish.catchKey));
@@ -121,6 +122,7 @@ export default function useCatchLog(account = null) {
             },
             photo,
             note: (fish.note || '').trim(),
+            ...spotFields(fish.spot !== undefined ? fish.spot : spotFrom(place)),
         };
         const saved = await commit([entry, ...latest.current].slice(0, MAX_ENTRIES),
             () => api.putLogEntry(entry),
@@ -132,9 +134,9 @@ export default function useCatchLog(account = null) {
     }, [commit]);
 
     /**
-     * Change an entry from the edit form: species, date, place, note and photo (a new File, the
-     * entry's own data URL, or null to remove it). A renamed species drops the classifier's match
-     * and regulation keys, which belonged to the old name.
+     * Change an entry from the edit form: species, date, place, note, photo (a new File, the entry's
+     * own data URL, or null to remove it) and spot (null removes it; left out, it's kept). A renamed
+     * species drops the classifier's match and regulation keys, which belonged to the old name.
      */
     const edit = useCallback(async (id, fish) => {
         const old = latest.current.find((e) => e.id === id);
@@ -152,6 +154,7 @@ export default function useCatchLog(account = null) {
             place: place && { jurisdiction: place.jurisdiction, kind: place.kind, nearest_state: place.nearest_state || null,
                               label: place.label || null, catch_date: fish.date || old.date },
             ...(renamed ? { scientificName: null, confidence: null, corrected: true, ragKeys: [] } : {}),
+            ...(fish.spot !== undefined ? spotFields(fish.spot) : {}),
         };
         await commit(latest.current.map((e) => (e.id === id ? { ...e, ...changes } : e)),
             () => api.patchLogEntry(id, changes),

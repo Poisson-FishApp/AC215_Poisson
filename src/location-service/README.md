@@ -72,7 +72,7 @@ Every endpoint that locates returns this shape, defined in `location_service.py`
 | `kind` | `state`, `federal` or `none` | llm-rag, frontend |
 | `nearest_state` | The state the angler likely lands in. In federal waters its rules usually apply too. `null` for a manual federal choice unless the frontend sends one | llm-rag |
 | `label` | For the "Is this where you caught it?" question | frontend |
-| `latitude`, `longitude` | **Rounded to 2 decimals (~1 km)**, for a map pin | frontend |
+| `latitude`, `longitude` | **Rounded to 4 decimals (~10 m)**: the catch's spot on the angler's catch map | frontend |
 | `accuracy_m` | GPS uncertainty (the photo's stated error, else 50 m; the browser's accuracy) | frontend |
 | `alternatives` | Other jurisdictions within the GPS uncertainty (up to 10 km), e.g. `["Federal - Gulf"]` just inside Florida's 9 nm line. Offered in the confirmation | frontend |
 | `catch_date` | `YYYY-MM-DD`: the day the fish was caught | llm-rag (seasons, bag limits) |
@@ -152,7 +152,7 @@ On the GKE cluster it runs from `src/deployment/k8s/base/location-service.yaml` 
 
 ## Notes
 
-- **Privacy.** Coordinates show where (and, with the date, when) someone fishes. The service never logs or stores them, and returns them rounded to ~1 km. It makes no outside calls except downloading the boundaries from the bucket.
+- **Privacy.** Coordinates show where (and, with the date, when) someone fishes. The service never logs or stores them, and returns them rounded to ~10 m. The app keeps them only when the angler logs a catch, in their own catch log (this browser, or their account), for their catch map. It makes no outside calls except downloading the boundaries from the bucket.
 - **`locate.py` is the only copy of the lookup.** `src/zero-shot`'s pipeline imports it from here (to check the boundaries it builds and to place its test photos), so a change here changes both; rerun `src/zero-shot/jurisdictions.py`'s checks after editing it.
 - **Boundaries are approximate.** MarineCadastre calls them "for visual purposes" (2018, from the 2013 limits). That's fine for a jurisdiction the angler confirms, and `alternatives` covers GPS uncertainty near a line.
 - **Regulation lists aren't mapped here.** The RAG names federal rules by list ("Federal - Atlantic", "Federal - Northeast and Mid-Atlantic"), not by council region; `llm-rag` handles that, and the mapping is in zero-shot's `regions.csv`.

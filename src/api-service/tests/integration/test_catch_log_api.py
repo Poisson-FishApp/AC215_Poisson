@@ -74,7 +74,7 @@ def test_add_list_edit_and_delete():
     client.put("/log/a2", json=entry("a2", species="Pinfish", savedAt="2026-11-09T10:00:00Z"), headers=as_("ann"))
     entries = client.get("/log", headers=as_("ann")).json()["entries"]
     assert [e["id"] for e in entries] == ["a2", "a1"]  # newest first
-    assert entries[1] == entry()
+    assert entries[1] == {**entry(), "latitude": None, "longitude": None, "spotSource": None}  # no spot
 
     changed = client.patch("/log/a1", json={"note": "24 inches, released"}, headers=as_("ann"))
     assert changed.status_code == 200 and changed.json()["note"] == "24 inches, released"
@@ -146,6 +146,45 @@ def test_an_edit_cant_break_an_entry():
         "/log/a1", json={"photo": None, "place": None, "jurisdiction": None}, headers=as_("ann")
     ).json()
     assert removed["photo"] is None and removed["place"] is None
+
+
+def test_a_catch_keeps_its_spot_for_the_map():
+    spot = {"latitude": 27.950123456, "longitude": -82.457891234, "spotSource": "photo"}
+    saved = client.put("/log/a1", json=entry(**spot), headers=as_("ann")).json()
+    # Kept to ~10 m, as location-service rounds: a fishing spot, no finer
+    assert (saved["latitude"], saved["longitude"], saved["spotSource"]) == (27.9501, -82.4579, "photo")
+
+    # The angler moves the pin: the spot, and the waters it's in now
+    moved = client.patch(
+        "/log/a1",
+        json={"latitude": 28.1, "longitude": -83.2, "spotSource": "pin", "jurisdiction": "Federal - Gulf"},
+        headers=as_("ann"),
+    ).json()
+    assert (moved["latitude"], moved["longitude"], moved["spotSource"]) == (28.1, -83.2, "pin")
+    assert moved["jurisdiction"] == "Federal - Gulf" and moved["species"] == "Red drum"
+
+    # Removing the pin clears all three
+    removed = client.patch(
+        "/log/a1", json={"latitude": None, "longitude": None, "spotSource": None}, headers=as_("ann")
+    ).json()
+    assert (removed["latitude"], removed["longitude"], removed["spotSource"]) == (None, None, None)
+
+
+def test_a_bad_spot_is_refused():
+    client.put("/log/a1", json=entry(), headers=as_("ann"))
+    for bad in (
+        {"latitude": 91, "longitude": 0},
+        {"latitude": 0, "longitude": -181},
+        {"latitude": 27.9},  # half a spot
+        {"latitude": 27.9, "longitude": -82.4, "spotSource": "satellite"},
+    ):
+        assert client.put("/log/a2", json=entry("a2", **bad), headers=as_("ann")).status_code == 422, bad
+    # An edit that would leave half a spot
+    client.put("/log/a1", json=entry(latitude=27.9, longitude=-82.4, spotSource="pin"), headers=as_("ann"))
+    assert client.patch("/log/a1", json={"longitude": None}, headers=as_("ann")).status_code == 422
+    # A source without a spot is dropped, not kept
+    saved = client.put("/log/a3", json=entry("a3", spotSource="pin"), headers=as_("ann")).json()
+    assert saved["spotSource"] is None
 
 
 def test_delete_the_whole_log():

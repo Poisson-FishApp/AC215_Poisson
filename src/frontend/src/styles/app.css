@@ -2305,6 +2305,157 @@
     justify-content: flex-end;
 }
 
+/* The catch's spot in the form, and its map ("Pick on map") */
+.log-form-spot {
+    margin: -6px 0 0;
+    font-size: 0.85rem;
+}
+
+.log-form-map {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.log-form-map p {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.log-form-map .map {
+    flex: none;
+    height: 280px;
+    border-radius: var(--radius-md);
+}
+
+/* List | Map */
+.segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--secondary-bg);
+    box-shadow: inset 0 0 0 1px var(--secondary-line);
+}
+
+.segmented button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 14px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--indigo);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.segmented button svg {
+    width: 15px;
+    height: 15px;
+}
+
+.segmented button[aria-pressed="true"] {
+    background: var(--orange);
+    color: var(--ink);
+}
+
+/* The catch map (CatchMap.jsx) */
+.catch-map {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.catch-map .catch-map-map {
+    flex: none;
+    height: min(440px, 60vh);
+    min-height: 280px;
+    border-radius: var(--radius-md);
+}
+
+.catch-map-card {
+    margin: 0;
+}
+
+.catch-map-card h3 {
+    margin: 0;
+}
+
+.catch-map-card p {
+    margin: 0 0 6px;
+}
+
+.catch-map-catch {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.catch-map-catch .log-photo {
+    width: 64px;
+    height: 64px;
+    flex: none;
+}
+
+.catch-map-source,
+.catch-map-hint {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.catch-map-message {
+    margin: 0;
+    font-weight: 600;
+    color: var(--indigo);
+}
+
+.catch-map-list h3 {
+    margin: 4px 0 6px;
+    font-size: 0.95rem;
+}
+
+.catch-map-list ul {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.catch-map-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+}
+
+.catch-map-list .link-button.chosen {
+    font-weight: 700;
+}
+
+/* A catch's pin: a CSS dot (Leaflet divIcon), orange; the chosen one larger, the one being moved indigo */
+.catch-pin {
+    border: 3px solid #fbf1e4;
+    border-radius: 50%;
+    background: var(--orange);
+    box-shadow: 0 2px 6px rgba(46, 59, 112, 0.45);
+}
+
+/* (not transform: Leaflet places the pin with it) */
+.catch-pin.selected {
+    background: var(--orange-deep);
+    box-shadow: 0 0 0 5px rgba(224, 124, 68, 0.35), 0 2px 6px rgba(46, 59, 112, 0.45);
+}
+
+.catch-pin.moving {
+    background: var(--indigo);
+    cursor: grab;
+}
+
 .log-add {
     align-self: flex-start;
     margin-top: 8px;
