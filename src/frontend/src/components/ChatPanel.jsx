@@ -94,7 +94,10 @@ function Item({ item, convo, logging }) {
         }
         case 'typing': return <Typing text={item.text} />;
         case 'bot': return <BotMessage item={item} busy={busy} onRetry={retry} />;
-        case 'place': return <PlaceCard item={item} busy={busy} onChange={() => changeLocation(item.id)} />;
+        case 'place': return (
+            <PlaceCard item={item} busy={busy} onChange={() => changeLocation(item.id)}
+                onStopAuto={convo.stopAutoLocation ? () => convo.stopAutoLocation(item.id) : null} />
+        );
         case 'askWhere': return <AskWhereCard item={item} answer={respond} />;
         case 'confirmWhere': return <ConfirmWhereCard item={item} answer={respond} />;
         case 'chooseList': return <ChooseListCard item={item} answer={respond} />;

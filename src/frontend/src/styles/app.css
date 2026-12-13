@@ -414,6 +414,13 @@
     height: 30px;
 }
 
+.dropzone-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
+
 .dropzone .btn {
     width: 100%;
 }
@@ -423,8 +430,13 @@
     color: var(--ink-faint);
 }
 
+/* Touch screens (phones, tablets) vs. a mouse or trackpad */
 @media (hover: none) {
     .only-pointer { display: none; }
+}
+
+@media (hover: hover) {
+    .only-touch { display: none !important; }   /* beats .btn's display (base.css) */
 }
 
 .divider {
@@ -2267,6 +2279,19 @@
     display: grid;
     grid-template-columns: 1fr 1.4fr;
     gap: 12px;
+}
+
+/* "Use my location", and where Where was filled from */
+.log-form-where {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-top: -4px;
+}
+
+.log-form-where-note {
+    font-size: 0.85rem;
 }
 
 .log-form-actions {

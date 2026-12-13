@@ -16,9 +16,12 @@ function DateField({ value, onChange, disabled }) {
     );
 }
 
-/** The location in use, with a button to change it. */
-export function PlaceCard({ item, busy, onChange }) {
-    const { context, fromPhoto, reused } = item;
+/**
+ * The location in use, with a button to change it. `onStopAuto`: for a place found from the phone's
+ * location without asking, turn that off ("Ask me each time").
+ */
+export function PlaceCard({ item, busy, onChange, onStopAuto }) {
+    const { context, fromPhoto, fromDevice, reused, autoOff } = item;
     return (
         <div className={`card card-place ${item.done ? 'done' : ''}`}>
             <div className="place-row">
@@ -27,34 +30,55 @@ export function PlaceCard({ item, busy, onChange }) {
                     <strong>{placeLabel(context)}</strong>
                     {context.catch_date && <span> · caught {formatDate(context.catch_date)}</span>}
                     {fromPhoto && <span className="muted"> (from your photo)</span>}
+                    {fromDevice && <span className="muted"> (your current location)</span>}
                     {reused && <span className="muted"> (same as your last catch)</span>}
                 </span>
                 <button type="button" className="link-button" onClick={onChange} disabled={item.done || busy}>Change</button>
             </div>
+            {fromDevice && onStopAuto && (autoOff
+                ? <p className="card-note">Okay: for your next photos, I'll ask where you caught the fish.</p>
+                : (
+                    <p className="card-note">Your photo didn't say where it was taken, so I used where you are now.{' '}
+                        <button type="button" className="link-button" onClick={onStopAuto}>Ask me each time</button>
+                    </p>
+                ))}
             {context.photo_age_days > 30 &&
                 <p className="card-note">This photo is from a while ago: the rules shown are today's.</p>}
         </div>
     );
 }
 
-/** No GPS in the photo: where was it caught? */
+/**
+ * No GPS in the photo: where was it caught? `fresh`: the photo was just taken, so the current location
+ * is offered first; `willAsk`: the browser will ask to share it; `autoOff`: the angler turned off using
+ * it automatically, and can turn it back on here.
+ */
 export function AskWhereCard({ item, answer }) {
-    const { photoContext, canLocate, done, value } = item;
+    const { photoContext, canLocate, fresh, willAsk, autoOff, done, value } = item;
     const taken = photoContext && photoContext.photo_taken_at;
     return (
         <div className={`card ${done ? 'done' : ''}`}>
             <p>Where did you catch it? Your photo doesn't say.
-                {taken && ` It was taken on ${formatDate(photoContext.catch_date)}.`}</p>
+                {taken && !fresh && ` It was taken on ${formatDate(photoContext.catch_date)}.`}
+                {fresh && canLocate && ' If you’re still where you caught it, I can use your current location.'}</p>
             <div className="card-actions">
                 {canLocate && (
-                    <button type="button" className={`chip ${value === 'device' ? 'chosen' : ''}`} disabled={done}
-                        onClick={() => answer('device')}><PinIcon /> Use my current location</button>
+                    <button type="button" className={`chip ${fresh ? 'chip-solid' : ''} ${value === 'device' ? 'chosen' : ''}`}
+                        disabled={done} onClick={() => answer('device')}><PinIcon /> Use my current location</button>
+                )}
+                {canLocate && fresh && autoOff && (
+                    <button type="button" className={`chip ${value === 'deviceAlways' ? 'chosen' : ''}`} disabled={done}
+                        onClick={() => answer('deviceAlways')}>Always use it for new photos</button>
                 )}
                 <button type="button" className={`chip ${value === 'list' ? 'chosen' : ''}`} disabled={done}
                     onClick={() => answer('list')}>Choose from a list</button>
                 <button type="button" className={`chip ${value === 'skip' ? 'chosen' : ''}`} disabled={done}
                     onClick={() => answer('skip')}>Skip</button>
             </div>
+            {canLocate && fresh && willAsk && !done && (
+                <p className="card-note">If your browser asks, allow location: then I’ll use it on its own for
+                    photos you’ve just taken, without asking.</p>
+            )}
         </div>
     );
 }

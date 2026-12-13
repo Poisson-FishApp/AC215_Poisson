@@ -5,17 +5,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../api.js';
 import { jurisdictionLabel, speciesName } from '../lib/format.js';
+import { canLocate as locationAvailable, devicePosition } from '../lib/deviceLocation.js';
 import MapView from './MapView.jsx';
 import { ChatIcon, PinIcon } from './Icons.jsx';
 
 const PAGE = 40;   // species shown before "Show more"
-
-function devicePosition() {
-    return new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject,
-            { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
-    });
-}
 
 function SpeciesRow({ entry, onAsk }) {
     const name = speciesName(entry);
@@ -55,7 +49,7 @@ export default function ExploreScreen({ onAsk, memory = null, onRemember = () =>
     const [kind, setKind] = useState('all');
     const [showNearby, setShowNearby] = useState(false);
     const [shown, setShown] = useState(PAGE);
-    const canLocate = typeof window !== 'undefined' && window.isSecureContext && 'geolocation' in navigator;
+    const canLocate = locationAvailable();
 
     useEffect(() => {
         api.getJurisdictions().then(setChoices).catch(() => setChoices(null));

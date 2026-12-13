@@ -33,7 +33,9 @@ describe('before a photo', () => {
         expect(onPhoto).not.toHaveBeenCalled();
         const photo = new File(['fish'], 'bass.jpg', { type: 'image/jpeg' });
         await user.upload(input, photo);
-        expect(onPhoto).toHaveBeenCalledWith(photo);
+        // From the library or the camera (the system's menu), so not known to be just taken
+        expect(screen.getByTestId('panel-photo-input')).not.toHaveAttribute('capture');
+        expect(onPhoto).toHaveBeenCalledWith(photo, { camera: false });
     });
 });
 

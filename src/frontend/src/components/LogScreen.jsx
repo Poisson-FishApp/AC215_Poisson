@@ -8,8 +8,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as api from '../api.js';
 import { formatDate, jurisdictionLabel, localDate, percent } from '../lib/format.js';
 import { summarize, toCsv } from '../lib/catchLog.js';
+import {
+    canLocate, deviceContext, isFresh, locationAccess, needsCheck, startDevicePosition,
+} from '../lib/deviceLocation.js';
 import PhotoPicker from './PhotoPicker.jsx';
-import { ChatIcon, FishIcon } from './Icons.jsx';
+import { ChatIcon, FishIcon, PinIcon } from './Icons.jsx';
 
 const NOTE_SAVE_DELAY = 500;   // ms after the last keystroke
 
@@ -166,6 +169,10 @@ export function placeFor(name, choices) {
 /**
  * Log a catch by hand, or edit one. `entry`: the catch being edited; `draft`: a new catch from the
  * chat, with its photo (a File or Blob) and place already known, so only the species is left to fill.
+ *
+ * A photo added here fills in Where (and the date) if Where isn't set yet: from the photo's GPS, or,
+ * for a photo just taken with location allowed, from the phone's location (lib/deviceLocation.js).
+ * "Use my location" fills it from the phone at any time. The angler's own choice is never replaced.
  */
 function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
     const editing = Boolean(entry);
@@ -183,6 +190,13 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
     });
     const [choices, setChoices] = useState(null);
     const [saving, setSaving] = useState(false);
+    const [located, setLocated] = useState(null);       // the LocationContext Where was filled from
+    const [locating, setLocating] = useState(false);
+    const [whereNote, setWhereNote] = useState('');     // where Where came from, or why it couldn't be found
+    const whereNow = useRef(where);                     // Where as it is now, for the lookups below
+    const autoWhere = useRef(null);                     // the value they filled in (replaceable by the next photo)
+    const dateTouched = useRef(editing);                // the angler set the date (or it's a saved catch's)
+    const lookup = useRef(0);                           // the latest lookup: an older one's answer is dropped
     const listId = useId();
     const speciesBox = useRef(null);
 
@@ -190,24 +204,100 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
         api.getJurisdictions().then(setChoices).catch(() => setChoices(null));
         speciesBox.current?.focus();
     }, []);
+    useEffect(() => () => { lookup.current += 1; }, []);   // closed: drop any lookup still running
 
-    const pickPhoto = (file) => {
+    const chooseWhere = (value) => {
+        whereNow.current = value;
+        setWhere(value);
+    };
+
+    /** Fill Where from a LocationContext; false if it's not a place the list has (outside US waters). */
+    const applyContext = (context, note) => {
+        if (!context || !context.found || context.kind === 'none' || !context.jurisdiction) return false;
+        autoWhere.current = context.jurisdiction;
+        chooseWhere(context.jurisdiction);
+        setLocated(context);
+        setWhereNote(note);
+        return true;
+    };
+
+    const deviceNote = (context) => (needsCheck(context)
+        ? 'Your current location (approximate or near a boundary: please check it)'
+        : 'Your current location');
+
+    /** A photo was added: fill Where (if the angler hasn't chosen it) and the date from it. */
+    const findPlace = async (file, camera) => {
+        const run = ++lookup.current;
+        setLocating(true);
+        try {
+            const access = await locationAccess();
+            const pending = access === 'granted' && camera ? startDevicePosition() : null;
+            let fromPhoto = null;
+            try {
+                fromPhoto = await api.locatePhoto(file);
+            } catch (error) {
+                console.warn(error);   // no location service: Where stays for the angler to choose
+            }
+            if (run !== lookup.current) return;
+            if (fromPhoto && fromPhoto.photo_taken_at && fromPhoto.catch_date && !dateTouched.current) {
+                setDate(fromPhoto.catch_date);
+            }
+            const free = !whereNow.current || whereNow.current === autoWhere.current;
+            if (!free) return;
+            if (fromPhoto && fromPhoto.found) {
+                applyContext(fromPhoto, 'From your photo');
+            } else if (access === 'granted' && isFresh(fromPhoto, { camera })) {
+                const context = await deviceContext(fromPhoto, pending).catch(() => null);
+                if (run !== lookup.current) return;
+                applyContext(context, context && deviceNote(context));
+            }
+        } finally {
+            if (run === lookup.current) setLocating(false);
+        }
+    };
+
+    /** "Use my location": the phone's location, whatever Where says (the browser may ask first). */
+    const locateMe = async () => {
+        const run = ++lookup.current;
+        setLocating(true);
+        setWhereNote('');
+        try {
+            const context = await deviceContext();
+            if (run !== lookup.current) return;
+            if (!applyContext(context, deviceNote(context))) setWhereNote('That’s outside US waters: choose from the list.');
+        } catch (error) {
+            if (run !== lookup.current) return;
+            console.warn(error);
+            setWhereNote(error.geolocation
+                ? 'Couldn’t get your location. Check that location is allowed for this site, or choose from the list.'
+                : 'Couldn’t work out where that is. Choose from the list.');
+        } finally {
+            if (run === lookup.current) setLocating(false);
+        }
+    };
+
+    const pickPhoto = (file, how = {}) => {
         setPhoto(file);
         setPreview(file ? URL.createObjectURL(file) : null);
+        if (file) findPlace(file, Boolean(how.camera));
     };
     // A picked photo's preview is released when it's replaced, and when the form closes
     useEffect(() => () => {
         if (preview && preview.startsWith('blob:')) URL.revokeObjectURL(preview);
     }, [preview]);
 
-    // The saved place keeps its name in the list even when the list isn't available
-    const savedWhere = startPlace ? startPlace.jurisdiction : null;
+    // The saved (or found) place keeps its name in the list even when the list isn't available
+    const listed = choices ? [...choices.states, ...choices.federal] : [];
+    const extraWhere = [...new Set([startPlace && startPlace.jurisdiction, located && located.jurisdiction])]
+        .filter((name) => name && !listed.includes(name));
 
     const submit = async (e) => {
         e.preventDefault();
         if (!species.trim() || saving) return;
         setSaving(true);
-        const place = startPlace && where === startPlace.jurisdiction ? startPlace : placeFor(where, choices);
+        lookup.current += 1;   // a lookup still running mustn't change the form now
+        const place = located && where === located.jurisdiction ? located
+            : startPlace && where === startPlace.jurisdiction ? startPlace : placeFor(where, choices);
         await onSave({ species: species.trim(), date, note, photo,
                        place: place && { ...place, catch_date: date } });
         setSaving(false);
@@ -222,9 +312,9 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
                         {preview ? <img src={preview} alt="Your catch" /> : <FishIcon />}
                     </div>
                     <div className="log-form-photo-actions">
-                        {/* No camera-only capture: a logged catch's photo is usually already in the gallery */}
+                        {/* The library or the camera (a logged catch's photo is usually in the library) */}
                         <PhotoPicker onPick={pickPhoto} label={preview ? 'Change photo' : 'Add photo'}
-                            className="chip" testId="log-photo-input" capture={null} />
+                            className="chip" testId="log-photo-input" />
                         {preview && (
                             <button type="button" className="chip chip-quiet" onClick={() => pickPhoto(null)}>Remove</button>
                         )}
@@ -243,15 +333,15 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
                         <label className="field">
                             <span className="field-label">Date</span>
                             <input type="date" value={date} max={localDate()} required
-                                onChange={(e) => setDate(e.target.value)} />
+                                onChange={(e) => { dateTouched.current = true; setDate(e.target.value); }} />
                         </label>
                         <label className="field">
                             <span className="field-label">Where</span>
-                            <select value={where} onChange={(e) => setWhere(e.target.value)}>
+                            <select value={where} onChange={(e) => { chooseWhere(e.target.value); setWhereNote(''); }}>
                                 <option value="">Not set</option>
-                                {savedWhere && !(choices && [...choices.states, ...choices.federal].includes(savedWhere)) && (
-                                    <option value={savedWhere}>{jurisdictionLabel(savedWhere)}</option>
-                                )}
+                                {extraWhere.map((name) => (
+                                    <option key={name} value={name}>{jurisdictionLabel(name)}</option>
+                                ))}
                                 {choices && (
                                     <>
                                         <optgroup label="States">
@@ -265,6 +355,18 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
                             </select>
                         </label>
                     </div>
+                    {(canLocate() || locating || whereNote) && (
+                        <div className="log-form-where">
+                            {canLocate() && (
+                                <button type="button" className="chip chip-quiet" onClick={locateMe} disabled={locating}>
+                                    <PinIcon /> Use my location
+                                </button>
+                            )}
+                            <span className="log-form-where-note muted" role="status">
+                                {locating ? 'Finding where you caught it…' : whereNote}
+                            </span>
+                        </div>
+                    )}
                     <label className="field">
                         <span className="field-label">Note</span>
                         <textarea rows={2} maxLength={500} value={note} placeholder="Length, weight, bait, released or kept…"

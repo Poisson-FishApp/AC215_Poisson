@@ -2,12 +2,13 @@
 // logging and editing a catch by hand, delete and undo, asking about a catch, and the CSV download.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LogScreen, { placeFor } from './LogScreen.jsx';
 import * as api from '../api.js';
 import { localDate } from '../lib/format.js';
+import { allowLocation, clearLocation } from '../test/location.js';
 
-vi.mock('../api.js', () => ({ getJurisdictions: vi.fn() }));
+vi.mock('../api.js', () => ({ getJurisdictions: vi.fn(), locatePhoto: vi.fn(), locate: vi.fn() }));
 
 const FLORIDA = { jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida', catch_date: '2026-11-08' };
 const ENTRY = { id: 'a', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', scientificName: 'Sciaenops ocellatus',
@@ -29,9 +30,13 @@ function show(log = fakeLog(), props = {}) {
 beforeEach(() => {
     vi.clearAllMocks();
     api.getJurisdictions.mockResolvedValue(CHOICES);
+    // A photo without GPS or a date, as phone browsers hand them over
+    api.locatePhoto.mockResolvedValue({ found: false, catch_date: localDate(), photo_taken_at: null });
     URL.createObjectURL = vi.fn(() => 'blob:photo');
     URL.revokeObjectURL = vi.fn();
+    localStorage.clear();
 });
+afterEach(clearLocation);
 
 describe('LogScreen', () => {
     it('offers to log a catch or identify one when the log is empty', async () => {
@@ -167,6 +172,111 @@ describe('logging a catch by hand', () => {
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByRole('form')).not.toBeInTheDocument();
         expect(log.add).not.toHaveBeenCalled();
+    });
+});
+
+describe('where a catch logged by hand was caught', () => {
+    const MAINE = { found: true, jurisdiction: 'Maine', kind: 'state', nearest_state: 'Maine', label: 'Maine',
+                    catch_date: '2026-12-02', photo_taken_at: '2026-12-02T08:00:00', alternatives: [] };
+    const HERE = { found: true, jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida',
+                   catch_date: localDate(), photo_taken_at: null, alternatives: [], accuracy_m: 20 };
+    const aPhoto = () => new File(['fish'], 'fish.jpg', { type: 'image/jpeg' });
+    // A photo without GPS whose EXIF date is a few minutes ago (local time, as /locate/photo gives it)
+    const minutesAgo = (m) => {
+        const t = new Date(Date.now() - m * 60_000);
+        return new Date(t.getTime() - t.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+    };
+    const NO_GPS_JUST_TAKEN = () => ({ found: false, catch_date: localDate(), photo_taken_at: minutesAgo(3) });
+
+    async function openForm(user) {
+        await user.click(screen.getAllByRole('button', { name: 'Log a catch' })[0]);
+        return screen.getByRole('form', { name: 'Log a catch' });
+    }
+
+    it('fills Where and the date from the photo’s GPS', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(MAINE);
+        const { log } = show(fakeLog([]));
+        const form = await openForm(user);
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+
+        expect(await within(form).findByText('From your photo')).toBeInTheDocument();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('Maine');
+        expect(within(form).getByLabelText('Date')).toHaveValue('2026-12-02');
+        expect(api.locate).not.toHaveBeenCalled();
+
+        await user.type(within(form).getByLabelText('Species'), 'Striped bass');
+        await user.click(within(form).getByRole('button', { name: 'Save to log' }));
+        expect(log.add).toHaveBeenCalledWith(expect.objectContaining({
+            date: '2026-12-02', place: expect.objectContaining({ jurisdiction: 'Maine', catch_date: '2026-12-02' }),
+        }));
+    });
+
+    it('uses the phone’s location for a photo just taken without GPS, once location is allowed', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        api.locatePhoto.mockResolvedValue(NO_GPS_JUST_TAKEN());
+        api.locate.mockResolvedValue(HERE);
+        show(fakeLog([]));
+        const form = await openForm(user);
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+
+        expect(await within(form).findByText('Your current location')).toBeInTheDocument();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('Florida');
+        expect(api.locate).toHaveBeenCalledWith(expect.objectContaining({ latitude: 27.95, longitude: -82.46 }));
+    });
+
+    it('doesn’t use the location on its own before it’s allowed, for an older photo, or one with no date', async () => {
+        const user = userEvent.setup();
+        allowLocation('prompt');
+        api.locatePhoto.mockResolvedValue(NO_GPS_JUST_TAKEN());
+        show(fakeLog([]));
+        const form = await openForm(user);
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+        await waitFor(() => expect(api.locatePhoto).toHaveBeenCalled());
+
+        allowLocation('granted');
+        api.locatePhoto.mockResolvedValue({ found: false, catch_date: '2026-11-01', photo_taken_at: '2026-11-01T09:00:00' });
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+        // No date at all (a library photo stripped of it): its file time isn't trusted, so it isn't "just taken"
+        api.locatePhoto.mockResolvedValue({ found: false, catch_date: localDate(), photo_taken_at: null });
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+        await waitFor(() => expect(api.locatePhoto).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(within(form).queryByText(/finding where/i)).not.toBeInTheDocument());
+        expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('');
+    });
+
+    it('never replaces a place the angler chose', async () => {
+        const user = userEvent.setup();
+        api.locatePhoto.mockResolvedValue(MAINE);
+        show(fakeLog([]));
+        const form = await openForm(user);
+        await user.selectOptions(await within(form).findByRole('combobox', { name: 'Where' }), 'Florida');
+        await user.upload(screen.getByTestId('log-photo-input'), aPhoto());
+        await waitFor(() => expect(within(form).getByLabelText('Date')).toHaveValue('2026-12-02'));
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('Florida');
+    });
+
+    it('fills Where from “Use my location”, and says when the location can’t be had', async () => {
+        const user = userEvent.setup();
+        allowLocation('prompt');
+        api.locate.mockResolvedValue({ ...HERE, alternatives: ['Federal - Gulf'] });
+        show(fakeLog([]));
+        const form = await openForm(user);
+
+        await user.click(within(form).getByRole('button', { name: 'Use my location' }));
+        expect(await within(form).findByText(/please check it/i)).toBeInTheDocument();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('Florida');
+
+        api.locate.mockResolvedValue({ found: true, jurisdiction: 'none', kind: 'none', label: 'Outside US waters' });
+        await user.click(within(form).getByRole('button', { name: 'Use my location' }));
+        expect(await within(form).findByText(/outside US waters/i)).toBeInTheDocument();
+
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        navigator.geolocation.getCurrentPosition.mockImplementation((ok, fail) => fail(new Error('denied')));
+        await user.click(within(form).getByRole('button', { name: 'Use my location' }));
+        expect(await within(form).findByText(/couldn’t get your location/i)).toBeInTheDocument();
     });
 });
 
