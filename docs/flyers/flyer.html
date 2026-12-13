@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poisson flyer</title>
+<!-- A one-page flyer, US Letter, in the web app's look (src/frontend: base.css, Logo.jsx, Scene.jsx).
+     Print from Chrome: Print > More settings > Margins: None, Background graphics: on (or Save as PDF).
+     The QR code is poisson_qr.svg (https://poisson.lol), next to this file (keep them together). -->
+<style>
+
+@font-face { font-family: 'Fraunces'; src: url('fonts/fraunces-latin-wght-normal.woff2') format('woff2');
+             font-weight: 100 900; font-style: normal; }
+@font-face { font-family: 'Inter'; src: url('fonts/inter-latin-wght-normal.woff2') format('woff2');
+             font-weight: 100 900; font-style: normal; }
+
+
+:root {
+    --sky-top: #4f7fb6; --sky-mid: #a5b2c8; --sky-low: #f2bd84; --sky-horizon: #ec9a54; --sun: #ffe3a1;
+    --on-sky: #1b2f57; --on-sky-soft: rgba(27, 47, 87, 0.8);
+    --water-top: #33578e; --water-mid: #22335f; --water-deep: #111c3b; --water-floor: #0b1430;
+    --panel: rgba(253, 249, 243, 0.95); --ink: #1d2244; --ink-soft: #4b5072; --ink-faint: #7a7d98;
+    --line: rgba(29, 34, 68, 0.12); --on-water: #fbf1e4; --on-water-soft: rgba(251, 241, 228, 0.8);
+    --amber: #ec9a54; --orange: #e07c44; --orange-text: #a84a2a; --amber-soft: #fbe3c6;
+    --indigo: #2e3b70; --indigo-soft: #e9ecf7; --paper: #fbf6ee;
+    --display: 'Fraunces', Georgia, 'Times New Roman', serif;
+    --body: 'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { background: #5b6078; }
+body { font-family: var(--body); color: var(--ink); }
+.sheet { position: relative; overflow: hidden; background: var(--paper); }
+@media screen {
+    body { padding: 32px 0; }
+    .sheet { margin: 0 auto 32px; box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.6); }
+    .screen-note { width: fit-content; max-width: 90vw; margin: 0 auto 20px; padding: 10px 16px;
+        border-radius: 10px; background: #fdf9f3; font: 13px/1.45 var(--body); color: var(--ink-soft); }
+}
+@media print {
+    html, body { background: none; }
+    .sheet { break-after: page; }
+    .screen-only, .screen-note { display: none !important; }
+}
+.scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+h1, h2, h3, .display { font-family: var(--display); font-weight: 600; letter-spacing: -0.01em; }
+.icon { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round; }
+
+@page { size: 8.5in 11in; margin: 0; }
+.sheet { width: 8.5in; height: 11in; }
+
+.hero { position: absolute; left: 0.62in; top: 0.6in; width: 4.7in; }
+.wordmark { display: block; width: 3.9in; height: auto; }
+.tagline { margin-top: 0.14in; font: 600 10.5pt/1 var(--body); letter-spacing: 0.16em; text-transform: uppercase;
+           color: var(--on-sky); }
+.hero h1 { margin-top: 0.42in; font-size: 30pt; line-height: 1.08; color: var(--on-sky); }
+.hero h1 em { font-style: normal; color: #8a3a1c; }
+.hero .lede { margin-top: 0.18in; font-size: 11.5pt; line-height: 1.45; color: var(--on-sky); max-width: 4.35in; }
+
+.features { position: absolute; left: 0.55in; right: 0.72in; top: 5.02in; padding: 0.3in 0.34in;
+            border-radius: 0.24in; background: var(--panel);
+            box-shadow: 0 0.24in 0.6in -0.2in rgba(8, 12, 36, 0.55);
+            display: grid; grid-template-columns: 1fr 1fr; gap: 0.26in 0.34in; }
+.feature { display: grid; grid-template-columns: 0.46in 1fr; gap: 0.14in; align-items: start; }
+.feature-icon { width: 0.46in; height: 0.46in; padding: 0.1in; border-radius: 50%; background: var(--orange);
+                 color: var(--ink); }
+.feature h3 { font-size: 15pt; line-height: 1.1; color: var(--ink); }
+.feature p { margin-top: 0.05in; font-size: 9.6pt; line-height: 1.42; color: var(--ink-soft); }
+
+.cta { position: absolute; left: 0.55in; right: 0.72in; top: 7.9in; display: grid;
+       grid-template-columns: 2.15in 1fr; gap: 0.38in; align-items: center; }
+.qr-slot { width: 2.15in; height: 2.15in; border-radius: 0.16in; background: #fff;
+           box-shadow: 0 0.16in 0.4in -0.14in rgba(0, 0, 0, 0.6); display: grid; place-items: center; }
+/* only on screen: in print the square stays blank, ready for the code */
+.qr-slot img { width: 94%; height: 94%; display: block; }
+.qr-slot .screen-only { width: 1.75in; height: 1.75in; border: 2px dashed #c9cbe0; border-radius: 0.1in; display: grid;
+                        place-items: center; text-align: center; font: 500 9pt/1.3 var(--body); color: var(--ink-faint); }
+.cta h2 { font-size: 30pt; line-height: 1; color: var(--on-water); }
+.cta .url { margin-top: 0.1in; font: 600 24pt/1 var(--display); color: var(--amber); letter-spacing: -0.01em; }
+.cta .chips { margin-top: 0.22in; display: flex; flex-wrap: wrap; gap: 0.08in; }
+.chip { padding: 0.05in 0.13in; border-radius: 999px; font: 600 9pt/1.2 var(--body); color: var(--on-water);
+        background: rgba(251, 241, 228, 0.12); box-shadow: inset 0 0 0 1px rgba(251, 241, 228, 0.35); }
+.footnote { position: absolute; left: 0; right: 0; bottom: 0.32in; text-align: center;
+            font-size: 8.5pt; color: var(--on-water-soft); }
+</style>
+</head>
+<body>
+<p class="screen-note">Print on US Letter: Margins <b>None</b>, <b>Background graphics</b> on.</p>
+<main class="sheet">
+  <svg class="scene" viewBox="0 0 850 1100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+  <symbol id="f-bass" viewBox="0 0 100 50">
+    <path d="M18,26c12-16,44-18,66-4,4,2,6,4,6,5-2,3-6,6-12,8-20,9-48,7-60-7v-2Z"/><path d="M20,27l-18-15,5,15-5,15,18-15Z"/>
+    <path d="M34.13,18.85l8.56-12.68,8.56,9.22,8.56-8.07,5.7,9.22-17.11,3.46-14.26-1.15Z"/><path d="M51.65,32.74l-2.43,12.47,10.18-6.15-7.75-6.32Z"/>
+  </symbol>
+  <symbol id="f-round" viewBox="0 0 100 50">
+    <path d="M24,25c2-19,42-23,58-5,4,4,4,8,0,11-16,17-56,13-58-6Z"/><path d="M31.91,26.3l-15.93-15.47,2.08,13.44-5.84,12.28,19.69-10.26Z"/>
+    <path d="M37.71,12.41c.88-2.24,3.42-8.01,7.58-8.38.91-.08,1.6.12,2.05.25,4.77,1.44,10.14,3.91,13.73,5.67l-23.36,2.45Z"/><path d="M42,40c6.24,7.48,13.72,7.48,17.46.94l-17.46-.94Z"/>
+  </symbol>
+  <symbol id="f-tuna" viewBox="0 0 100 50">
+    <path d="M20,25c14-13,46-13,72-1,1,1,1,2,0,2-26,12-58,12-72-1Z"/><path d="M22,25c-8-7-14-15-18-21,6,8,8,14,9,21-1,7-3,13-9,21,4-6,10-14,18-21Z"/>
+    <path d="M50,16l6-9,4,9h-10Z"/><path d="M62.29,26l-2.43,12.47,10.18-6.15-7.75-6.32Z"/>
+  </symbol>
+  <symbol id="f-small" viewBox="0 0 100 50">
+    <path d="M30,25c12-9,40-9,56,0-16,9-44,9-56,0Z"/><path d="M32,25l-14-8,3,8-3,8,14-8Z"/>
+  </symbol>
+  <symbol id="f-mark" viewBox="44 30 460 360">
+    <path d="M242.32,79.98c27.02-25.17,90.91-32.85,105.19-34.27,1.84-.19,3.61.72,4.88,2.52,7.66,10.71,34.07,49.01,22.97,53.36-10.37,4.06-96.6-2.84-130.1-5.73-5.98-.5-7.99-11.18-2.94-15.88Z"/>
+    <path d="M263.85,302.52l-16.22,64.98c-2.81,11.25,4.55,17.45,14.21,12l55.87-31.47c11.17-6.27,16.89-22.87,9.9-28.76l-39.65-33.48c-6.95-5.89-20.86,3.78-24.11,16.76v-.03Z"/>
+    <path d="M193.3,189.91L54.34,118.41c30.03,46.9,42.9,131.42,28.35,185.98l110.61-114.47h0Z"/>
+    <path d="M147.79,204.81c0-93.55,77.97-129.91,164.94-135.67,16.89-1.13,33.8,1.1,49.99,6.39,65.7,21.42,107.26,50.65,129.03,98.22,8.73,19.12,9.4,41.26,2.31,61.14-21.33,59.72-65.17,95.1-144.07,113.59-5.68,1.32-11.5,1.98-17.32,1.83-93.79-2.49-184.87-45.77-184.87-145.47v-.03Z"/>
+  </symbol>
+  <symbol id="kelp" viewBox="0 0 40 200">
+    <path d="M20 200 C10 160 30 130 18 96 C8 66 28 40 20 0" fill="none" stroke-width="5" stroke-linecap="round"/>
+    <path d="M19 150 C8 144 4 132 6 124 C14 128 20 138 19 150 Z"/><path d="M21 112 C32 106 36 94 34 86 C26 90 20 100 21 112 Z"/>
+    <path d="M19 66 C8 60 6 48 8 42 C16 46 20 56 19 66 Z"/>
+  </symbol>
+  <symbol id="cloud" viewBox="0 0 180 60">
+    <path d="M20 50 C4 50 4 30 22 30 C24 14 46 10 56 22 C64 6 96 6 102 24 C114 14 140 18 140 34 C160 30 176 50 156 50 Z"/>
+  </symbol>
+  <symbol id="boat" viewBox="0 0 200 110">
+    <g fill="#2a2441" stroke="#2a2441">
+      <path d="M2 56 L14 56 L14 72 L10 92 L6 92 L8 72 L2 70 Z"/>
+      <path d="M88 40 C92 36 106 36 110 40 L114 70 L84 70 Z"/>
+      <path d="M108 44 L128 40 L130 44 L110 52 Z"/>
+      <circle cx="99" cy="31" r="7"/>
+      <path d="M89.57,31.89l17.46-5.38c.31-.1.34-.56.04-.74,0,0-3.81-2.32-3.85-2.37-3.3-5.57-12.77-2.62-12.25,3.88l-1.85,4.03c-.14.31.14.68.45.59Z"/>
+      <rect x="40" y="58" width="26" height="12" rx="2"/>
+      <path d="M8 70 L150 70 C148 80 140 90 124 94 L34 94 C20 92 12 84 8 70 Z"/>
+      <path d="M16 88 L140 88 C134 93 128 96 120 96 L36 96 C28 96 21 93 16 88 Z"/>
+    </g>
+    <path d="M126 44 C146 26 162 14 176 8" fill="none" stroke="#2a2441" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="hook" viewBox="0 0 30 60">
+    <circle cx="15" cy="5" r="3.2" fill="none" stroke="#f3e7d3" stroke-width="2"/>
+    <path d="M15 8 V40 C15 50 4 50 4 42 L8 38" fill="none" stroke="#f3e7d3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M15 14 C21 18 21 26 15 30 C9 26 9 18 15 14 Z" fill="#ec9a54"/>
+  </symbol>
+</defs>
+<defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#4f7fb6"/><stop offset="0.38" stop-color="#a5b2c8"/>
+    <stop offset="0.68" stop-color="#f2bd84"/><stop offset="1" stop-color="#ec9a54"/>
+  </linearGradient>
+  <radialGradient id="sky-sun">
+    <stop offset="0.24" stop-color="#ffe3a1"/><stop offset="0.30" stop-color="rgb(255,214,140)" stop-opacity="0.55"/>
+    <stop offset="0.48" stop-color="rgb(255,196,120)" stop-opacity="0.22"/><stop offset="0.70" stop-color="rgb(255,190,120)" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="0" y1="444" x2="0" y2="1100">
+    <stop offset="0" stop-color="#33578e"/><stop offset="0.32" stop-color="#22335f"/>
+    <stop offset="0.70" stop-color="#111c3b"/><stop offset="1" stop-color="#0b1430"/>
+  </linearGradient>
+  <linearGradient id="water-ray" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="rgb(255,222,170)" stop-opacity="0.16"/><stop offset="1" stop-color="rgb(255,222,170)" stop-opacity="0"/>
+  </linearGradient>
+</defs>
+<rect width="850" height="472" fill="url(#sky)"/>
+<circle cx="640" cy="392" r="150" fill="url(#sky-sun)"/>
+<path d="M0 430 Q 42.5 423 85.0 430 T 170.0 430 T 255.0 430 T 340.0 430 T 425.0 430 T 510.0 430 T 595.0 430 T 680.0 430 T 765.0 430 T 850.0 430 T 935.0 430 T 1020.0 430 V 466 H 0 Z" fill="#b5a9be"/>
+<path d="M0 440 Q 57.5 434 115.0 440 T 230.0 440 T 345.0 440 T 460.0 440 T 575.0 440 T 690.0 440 T 805.0 440 T 920.0 440 T 1035.0 440 V 466 H 0 Z" fill="#5a7bb2"/>
+<use href="#boat" x="598" y="326" width="224.00000000000003" height="123.20000000000002"/>
+<line x1="795.12" y1="334.96" x2="795.12" y2="457" stroke="rgba(27,47,87,0.6)" stroke-width="1.4"/>
+<path d="M0 452 Q 35.0 447 70.0 452 T 140.0 452 T 210.0 452 T 280.0 452 T 350.0 452 T 420.0 452 T 490.0 452 T 560.0 452 T 630.0 452 T 700.0 452 T 770.0 452 T 840.0 452 T 910.0 452 T 980.0 452 V 1100 H 0 Z" fill="url(#water)"/>
+<polygon points="187.0,482 257.0,482 167.0,743.6 97.0,743.6" fill="url(#water-ray)" opacity="0.6"/>
+<polygon points="467.50000000000006,482 557.5,482 467.5,743.6 377.50000000000006,743.6" fill="url(#water-ray)" opacity="0.6"/>
+<polygon points="705.5,482 760.5,482 670.5,743.6 615.5,743.6" fill="url(#water-ray)" opacity="0.6"/>
+<line x1="795.12" y1="457" x2="795.12" y2="700" stroke="rgba(240,246,255,0.45)" stroke-width="1.4"/>
+<use href="#hook" x="783.12" y="694" width="24.0" height="48.0"/>
+<use href="#cloud" x="330" y="40" width="190" height="63.333333333333336" fill="rgba(255,232,208,0.9)" opacity="0.6"/>
+<use href="#cloud" x="600" y="92" width="130" height="43.333333333333336" fill="rgba(255,232,208,0.9)" opacity="0.42"/>
+<use href="#cloud" x="120" y="300" width="120" height="40.0" fill="rgba(255,232,208,0.9)" opacity="0.35"/>
+<g transform="translate(460 205) scale(1.0)" fill="none" stroke="rgba(27,47,87,0.5)" stroke-width="2" stroke-linecap="round"><path d="M4 16 Q10 8 16 14 Q22 8 28 16"/><path d="M40 8 Q45 2 50 6 Q55 2 60 8"/><path d="M70 20 Q74 15 78 18 Q82 15 86 20"/></g>
+<g transform="translate(790 540) scale(-1 1)"><use href="#f-tuna" width="150" height="75.0" fill="#5d6ca8" opacity="0.55"/></g>
+<use href="#f-mark" x="660" y="800" width="112" height="87.65217391304348" fill="#e07c44" opacity="0.85"/>
+<use href="#f-small" x="560.0" y="720.0" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="582.0" y="709.8461538461538" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="585.3846153846154" y="731.8461538461538" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="607.3846153846154" y="720.0" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="610.7692307692307" y="703.0769230769231" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="631.0769230769231" y="728.4615384615385" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-small" x="637.8461538461538" y="714.9230769230769" width="22" height="11.0" fill="#8a97c9" opacity="0.5"/>
+<use href="#f-bass" x="120" y="1000" width="90" height="45.0" fill="#3b4a82" opacity="0.6"/>
+<g transform="translate(398.0 1012.0) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(416.0 1003.6923076923077) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(418.7692307692308 1021.6923076923077) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(436.7692307692308 1012.0) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(439.53846153846155 998.1538461538462) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(456.15384615384613 1018.9230769230769) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<g transform="translate(461.6923076923077 1007.8461538461538) scale(-1 1)"><use href="#f-small" width="18" height="9.0" fill="#8a97c9" opacity="0.4"/></g>
+<path d="M0 1050 C110.5 1025 212.5 1065 331.5 1044 C450.5 1022 552.5 1058 671.5 1040 C756.5 1028 816.0 1037 850 1032 V1100 H0 Z" fill="#142046"/><path d="M0 1084 C127.5 1064 246.49999999999997 1096 391.0 1078 C518.5 1061 637.5 1094 765.0 1074 C807.5 1070 833.0 1072 850 1071 V1100 H0 Z" fill="#0d1734"/>
+<use href="#kelp" x="18" y="890" width="42.0" height="210" fill="#1d3a4e" stroke="#1d3a4e"/>
+<use href="#kelp" x="52" y="960" width="28.0" height="140" fill="#182a48" stroke="#182a48"/>
+<use href="#kelp" x="790" y="910" width="38.0" height="190" fill="#1d3a4e" stroke="#1d3a4e"/>
+<use href="#kelp" x="758" y="980" width="24.0" height="120" fill="#182a48" stroke="#182a48"/></svg>
+
+  <section class="hero">
+    <svg class="wordmark" viewBox="41 73 603 132" role="img" aria-label="Poisson">
+  <g fill="#1d2244">
+    <path d="M232.46,131.29c3.85,3.59,6.8,7.89,8.83,12.89s3.05,10.420,3.05,16.25-1,11.24-3.010,16.37-4.94,9.52-8.79,13.16c-4.12,3.91-9.02,6.9-14.73,8.98s-12.23,3.12-19.570,3.12c-6.36,0-12.2-.91-17.54-2.73-5.34-1.820-10.070-4.56-14.18-8.2-3.96-3.49-7.08-7.8-9.38-12.93-2.29-5.13-3.44-10.87-3.44-17.23s1-11.81,3.01-16.68c2-4.87,5.01-9.21,9.02-13.01,3.85-3.65,8.61-6.47,14.26-8.48,5.65-2,11.96-3.01,18.95-3.01s13.71,1,19.26,3.01c5.55,2.01,10.3,4.83,14.26,8.48h0Z"/>
+    <path d="M292.95,202.06h-49.38v-5.7c1.35-.1,2.68-.23,3.98-.39,1.3-.16,2.42-.42,3.36-.78,1.67-.62,2.84-1.52,3.52-2.7.68-1.17,1.02-2.72,1.02-4.65v-45.47c0-1.82-.42-3.42-1.25-4.8-.83-1.38-1.88-2.49-3.12-3.32-.94-.62-2.36-1.22-4.26-1.8-1.9-.57-3.63-.94-5.2-1.09v-5.7l38.28-2.03,1.17,1.17v62.03c0,1.82.39,3.37,1.17,4.65.78,1.28,1.9,2.23,3.36,2.85,1.04.47,2.19.89,3.44,1.25,1.25.37,2.55.62,3.91.78v5.7Z"/>
+    <ellipse cx="263.24" cy="98.54" rx="15.93" ry="16.17"/>
+    <path d="M357.31,137.76c-.88,1.37-2.86,1.53-4,.36-1.79-1.85-4.75-4.67-8.81-7.77-6.44-4.93-11.99-5.71-13.27-5.82-2.76-.23-5.59.07-8.41.94-6.66,1.85-8.86,9.92-4.56,15.07,1.2,1.39,2.91,2.41,4.56,3.16,3.46,1.630,9.06,3.36,14.35,4.69,8.45,2.22,14.91,5.12,19.32,8.73,11.6,8.97,10.35,28.62-1.28,36.81-7.95,6.1-18.95,8.34-30.58,8.12-11.41.33-22.09-4.54-27.6-13.8-3.39-4.83-4.39-12.17-4.29-17.98,1.46.37,15.27,10.53,18.86,12.82.16.17.66.36.32.52-.62.17-4.7,0-5.89.45-1.59.4-.37,1.54.45,2.09,3.31,2.22,8.03,5.03,11.71,6.15,4.55,1.16,10.59,1.04,14.84.32,2.27-.39,3.95-1.36,5.41-3.38,2.92-4.4,1.54-10.98-3.31-13.61-10.08-5.83-22.96-5.83-32.67-12.46-14.5-8.93-15.18-30.11-.7-39.13,14.82-9.23,31.61-7.15,40.32-4.67,4.87,1.39,15.84,4.52,17.27,11.72.44,2.21-.82,4.8-2.04,6.68h0Z"/>
+    <path d="M433.95,137.76c-.88,1.37-2.86,1.53-4,.36-1.79-1.85-4.75-4.67-8.81-7.77-6.44-4.93-11.99-5.71-13.27-5.82-2.76-.23-5.59.07-8.41.94-6.66,1.85-8.86,9.92-4.56,15.07,1.2,1.39,2.91,2.41,4.56,3.16,3.46,1.63,9.06,3.36,14.35,4.69,8.45,2.22,14.91,5.12,19.32,8.73,11.6,8.97,10.35,28.62-1.28,36.81-7.95,6.1-18.95,8.34-30.58,8.12-11.41.33-22.09-4.54-27.6-13.8-3.39-4.83-4.39-12.17-4.29-17.98,1.46.37,15.27,10.53,18.86,12.82.16.17.66.36.32.52-.62.17-4.7,0-5.89.45-1.59.4-.37,1.54.45,2.09,3.31,2.22,8.03,5.03,11.71,6.15,4.55,1.16,10.59,1.04,14.84.32,2.27-.39,3.95-1.36,5.41-3.38,2.92-4.4,1.54-10.98-3.31-13.61-10.08-5.83-22.96-5.83-32.67-12.46-14.5-8.93-15.18-30.11-.7-39.13,14.82-9.23,31.61-7.15,40.32-4.67,4.87,1.39,15.84,4.52,17.27,11.72.44,2.21-.82,4.8-2.04,6.68h0Z"/>
+    <path d="M537.1,144.18c-2.03-5-4.98-9.3-8.83-12.89h0c-3.96-3.66-8.71-6.48-14.26-8.49-5.55-2.01-12.27-3.01-19.26-3.01s-13.3,1.01-18.95,3.01c-5.65,2.01-10.41,4.83-14.26,8.48-4.01,3.8-7.02,8.14-9.02,13.01-2.01,4.87-3.01,10.32-3.01,16.68s1.15,12.1,3.44,17.23c2.3,5.13,5.42,9.44,9.38,12.93,4.11,3.64,8.84,6.38,14.18,8.2,5.34,1.82,11.18,2.73,17.54,2.73,7.34,0,13.86-1.04,19.57-3.12s10.61-5.07,14.73-8.98c3.85-3.64,6.78-8.03,8.79-13.16s3.01-10.54,3.01-16.37-1.02-11.25-3.05-16.25ZM489.23,187.98c-10.77,0-19.5-8.73-19.5-19.5s8.73-19.5,19.5-19.5,19.5,8.73,19.5,19.5-8.73,19.5-19.5,19.5ZM510.52,149.23c-4.69,0-8.5-3.81-8.5-8.5s3.81-8.5,8.5-8.5,8.5,3.81,8.5,8.5-3.81,8.5-8.5,8.5Z"/>
+    <path d="M641.24,202.06h-46.95v-5.7c.99-.1,2.19-.23,3.59-.39s2.47-.42,3.2-.78c1.09-.57,1.88-1.41,2.34-2.5s.7-2.71.7-4.84v-36.56c0-5.31-.98-9.31-2.94-11.99s-4.84-4.02-8.66-4.02c-2.09,0-4.04.31-5.84.94s-3.56,1.54-5.29,2.73c-1.51,1.04-2.73,2.11-3.64,3.2h0c-1.49,1.79-2.31,4.04-2.31,6.37v38.47c0,1.82.26,3.35.78,4.57s1.38,2.15,2.58,2.77c.83.47,1.88.89,3.12,1.25,1.25.37,2.47.62,3.67.78v5.7h-47.5v-5.7c1.3-.1,2.62-.25,3.95-.43s2.46-.43,3.4-.74c1.67-.57,2.81-1.46,3.44-2.66.62-1.2.94-2.76.94-4.69v-45.47c0-1.61-.42-3.2-1.25-4.77-.83-1.56-1.93-2.84-3.28-3.83-.94-.62-2.12-1.15-3.55-1.56-1.43-.42-3.01-.7-4.73-.86v-5.7l35.52-1.94c.99-.05,1.86.65,2.01,1.63l.9,5.72c0,1.05,1.12,1.72,2.04,1.22,4.39-2.39,14.51-7.82,16.94-8.51,3.12-.88,6.46-1.33,10-1.33,8.49,0,14.86,2.41,19.1,7.23s6.37,11.21,6.37,19.18v38.28c0,1.93.29,3.46.86,4.61s1.64,2.06,3.2,2.73c.83.37,1.86.73,3.090,1.09,1.22.37,2.62.62,4.18.78v5.7l.02.02Z"/>
+  </g>
+  <g fill="#e07c44">
+    <path d="M193.55,135.77c5.1-4.75,17.15-6.2,19.84-6.47.35-.04.68.14.92.48,1.44,2.02,6.43,9.25,4.33,10.07-1.96.77-18.22-.53-24.54-1.08-1.13-.1-1.510-2.11-.56-2.99Z"/>
+    <path d="M197.61,177.76l-3.06,12.26c-.53,2.12.86,3.29,2.68,2.26l10.54-5.94c2.11-1.18,3.19-4.31,1.87-5.43l-7.48-6.32c-1.31-1.11-3.94.71-4.55,3.16h0Z"/>
+    <path d="M184.3,156.51l-26.21-13.49c5.66,8.85,8.09,24.79,5.35,35.08l20.87-21.59h0Z"/>
+    <path d="M175.72,159.32c0-17.65,14.71-24.51,31.12-25.59,3.19-.21,6.38.21,9.43,1.21,12.39,4.04,20.23,9.56,24.34,18.53,1.65,3.61,1.77,7.78.44,11.53-4.02,11.27-12.29,17.94-27.18,21.43-1.07.25-2.17.37-3.27.34-17.69-.47-34.87-8.63-34.87-27.44h0Z"/>
+  </g>
+  <g fill="#fdf9f3" opacity="0.55">
+    <path d="M215.26,179.36c-.8,0-1.58-.42-1.99-1.18-5.71-10.4-5.71-27.32,0-37.72.6-1.1,1.98-1.5,3.08-.9,1.1.6,1.5,1.98.9,3.08-4.97,9.04-4.97,24.32,0,33.36.6,1.1.2,2.47-.9,3.08-.35.19-.72.28-1.09.28Z"/>
+    <path d="M228.2,157.73c-2.62,0-4.76-2.31-4.76-5.16s2.14-5.16,4.76-5.16,4.76,2.31,4.76,5.16-2.14,5.16-4.76,5.16ZM228.2,149.68c-1.37,0-2.49,1.3-2.49,2.89s1.12,2.89,2.49,2.89,2.49-1.3,2.49-2.89-1.12-2.89-2.49-2.89Z"/>
+  </g>
+  <ellipse cx="228.47" cy="152.85" rx="4.03" ry="4.47" fill="#1d2244"/>
+  <ellipse cx="230.52" cy="150.43" rx=".85" ry=".94" fill="#fff"/>
+  <path fill="#1d2244" d="M162.41,107.36c0,7.12-1.47,13.25-4.41,18.38-2.94,5.13-6.99,9.3-12.15,12.51-5.34,3.32-11.44,5.73-18.29,7.21-6.85,1.48-14.55,2.23-23.1,2.23h-10.32v35.51c0,2.14.4,3.99,1.2,5.56.8,1.57,2.33,2.83,4.58,3.78,1.19.48,3.12.98,5.79,1.51,2.67.53,4.92.89,6.76,1.07v6.94H44.03v-6.94c1.72-.18,4.01-.43,6.85-.76,2.850-.33,4.84-.73,5.96-1.2,2.31-.95,3.84-2.11,4.58-3.47.74-1.36,1.11-3.26,1.11-5.7v-89.1c0-2.08-.36-3.87-1.07-5.38-.71-1.51-2.26-2.77-4.63-3.78-1.66-.71-3.87-1.35-6.63-1.91-2.76-.56-4.82-.93-6.19-1.11v-6.94h69.69c16.32,0,28.51,2.6,36.58,7.79,8.07,5.19,12.11,13.13,12.11,23.81ZM127.7,111.89c0-9.49-1.91-16.54-5.74-21.14-3.83-4.6-10.64-6.9-20.43-6.9h-7.39v55.45h3.740c9.73,0,17.13-2.240,22.21-6.72,5.07-4.48,7.61-11.38,7.61-20.7Z"/>
+</svg>
+    <p class="tagline">Know your catch · know the rules</p>
+    <h1>Snap a photo of your fish. Get the species <em>and</em>&nbsp;the&nbsp;rules.</h1>
+    <p class="lede">Poisson identifies your catch, works out where you caught it, and tells you whether you can keep
+      it, with links to the official regulations.</p>
+  </section>
+
+  <section class="features">
+        <div class="feature">
+          <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg></div>
+          <div><h3>What is it?</h3><p>Snap a photo, from your camera or photo library. Poisson finds the fish in it and names the species, out of about 1,970.</p></div>
+        </div>
+
+        <div class="feature">
+          <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.2-6.1-6.2-11a6.2 6.2 0 0 1 12.4 0c0 4.9-6.2 11-6.2 11z"/><circle cx="12" cy="10" r="2.3"/></svg></div>
+          <div><h3>Where are you?</h3><p>From your photo or your phone, it works out whether you’re in state waters or federal waters offshore. Or pick a state.</p></div>
+        </div>
+
+        <div class="feature">
+          <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7.5L19 7.5V21H7z"/><path d="M14.5 3v4.5H19"/><path d="M9.8 14.2l2 2 3.6-4.2"/></svg></div>
+          <div><h3>Can I keep it?</h3><p>The size limit, bag limit and season for that spot, each linked to the official regulation it came from.</p></div>
+        </div>
+
+        <div class="feature">
+          <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5h15v10.5H10L5.5 19.5v-4H4.5z"/><path d="M8.5 9.5h7M8.5 12.2h4.5"/></svg></div>
+          <div><h3>Anything else?</h3><p>Ask follow-ups in plain English, explore what lives nearby, and keep a log of your catches on a map.</p></div>
+        </div>
+  </section>
+
+  <section class="cta">
+    <div class="qr-slot"><img src="poisson_qr.svg" alt="QR code for https://poisson.lol"></div>
+    <div>
+      <h2>Scan to try it</h2>
+      <p class="url">poisson.lol</p>
+      <div class="chips"><span class="chip">Free</span><span class="chip">No app to install</span>
+        <span class="chip">Works in your phone’s browser</span></div>
+    </div>
+  </section>
+
+  <p class="footnote">Guidance, not legal advice: always check the official rule Poisson cites before you keep a fish.</p>
+</main>
+</body>
+</html>

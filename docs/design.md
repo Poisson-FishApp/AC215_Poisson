@@ -138,7 +138,8 @@ and the regulations assistant answers from the documents of the state named in t
 
 **Flow 3: several fish in one trip.** During the chat the angler adds another photo (the photo button,
 **Add another fish**, drag-and-drop or paste). It runs steps 2–5 again and keeps the conversation; a photo
-without GPS reuses the last catch's location. Earlier fish stay under **Your catches**.
+without GPS uses the phone's location if it was just taken (and location is allowed), else reuses the last
+catch's location. Earlier fish stay under **Your catches**.
 
 **Flow 4: explore a place.** The **Explore** tab shows an OpenStreetMap map. The angler taps where they're fishing, uses the phone's location, or picks a state or federal waters from a list (`POST /locate`). The panel lists the species recorded there, from the same per-jurisdiction tiers the classifier weighs by (`GET /species`): those with regulations first, searchable, with shellfish and nearby waters as filters. **Rules** on a species opens the chat with that place set and its regulations asked.
 

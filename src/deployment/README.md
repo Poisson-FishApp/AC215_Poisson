@@ -74,8 +74,9 @@ change merged into `main`. This folder also holds the model registry scripts and
     --member serviceAccount:deployment@ac215-poisson.iam.gserviceaccount.com \
     --role roles/aiplatform.user --condition None
   ```
-- The Cloud Run setup done once (`./deploy.sh setup` from the repo root): the image repository and the
-  services' Google service accounts.
+- The Cloud Run setup done once (`./deploy.sh setup` from the repo root): the image repository, the
+  services' Google service accounts and their roles, the Firestore database for catch logs, and the private
+  corrections bucket (`gs://<project>-feedback`). It's safe to rerun: it skips what already exists.
 - The models registered and promoted ([Model versions](#model-versions)): `deploy-k8s.sh` stops if
   either model has no `production` version.
 
@@ -140,7 +141,7 @@ cluster costs roughly $8 a day (2 nodes, Cloud NAT, the load balancer).
 
 The app's settings are in the `poisson-config` ConfigMap, `k8s/base/config.yaml`, applied on every deploy
 (by hand or by the Deploy app workflow). `deploy-k8s.sh` adds the project-specific values (images, model
-versions, index, IP).
+versions, index, IP, the corrections bucket).
 
 **Sign-in.** `GOOGLE_CLIENT_ID` is set to the "Poisson web" OAuth client, so sign-in is on for anyone with
 a Google account; api-service checks tokens for it and the frontend puts it in `config.js`. Signing in is
@@ -149,6 +150,14 @@ angler's account (Firestore). `"true"` puts a sign-in screen before everything. 
 set `ALLOWED_DOMAINS` or `ALLOWED_EMAILS` (or set them as environment variables for one deploy). To turn
 sign-in off, empty `GOOGLE_CLIENT_ID`. See [src/api-service](../api-service/README.md#sign-in) for the
 OAuth client and the Firestore setup.
+
+**Species corrections.** `FEEDBACK_BUCKET` is where api-service keeps the corrections anglers send
+("Wrong species?"): `deploy-k8s.sh` sets it to `<project>-feedback` (`gs://ac215-poisson-feedback`), or to
+`FEEDBACK_BUCKET` if that's set when it runs. The bucket is private and made by `./deploy.sh setup` (or by
+hand in the console: region `us-central1`, uniform access, public access prevented, and
+`api-service@<project>.iam.gserviceaccount.com` given **Storage Object Creator**, so the API can add
+corrections but never read or delete them). Until it exists, corrections aren't uploaded and the app
+works as usual.
 
 ## Model versions
 
