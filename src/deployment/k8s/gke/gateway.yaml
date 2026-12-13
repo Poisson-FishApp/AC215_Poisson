@@ -1,12 +1,18 @@
 # One public entrance: a Google global external load balancer, made from these objects by GKE's
-# Gateway controller. It answers on the static IP from deploy_base.
-#   http://<ip>/api/*  -> api-service, without the /api (the API serves /chat, /predict, ...)
-#   http://<ip>/*      -> frontend
-# The page and the API share one address, so the browser needs no CORS to call the API.
+# Gateway controller. It answers on the static IP from deploy_base, and on the app's name
+# (poissonfishing.duckdns.org) over HTTPS with the Google-managed certificate from deploy_base.
+#   https://<name>/api/*  -> api-service, without the /api (the API serves /chat, /predict, ...)
+#   https://<name>/*      -> frontend
+# The page and the API share one address, so the browser needs no CORS to call the API. HTTPS also
+# lets the browser offer "Use my location". Port 80 answers the same, for the bare IP.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: poisson
+  annotations:
+    # The certificate map holding the managed certificate (deploy_base); deploy-k8s.sh sets it, and
+    # removes the HTTPS listener when no domain is configured
+    networking.gke.io/certmap: poisson-certmap
 spec:
   gatewayClassName: gke-l7-global-external-managed
   addresses:
@@ -16,6 +22,9 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
+    - name: https # the certificate comes from the certmap annotation, so no tls block
+      protocol: HTTPS
+      port: 443
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -25,6 +34,8 @@ spec:
   parentRefs:
     - name: poisson
       sectionName: http
+    - name: poisson
+      sectionName: https
   rules:
     - matches: [{ path: { type: PathPrefix, value: /api } }]
       filters:

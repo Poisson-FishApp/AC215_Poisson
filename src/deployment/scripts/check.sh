@@ -19,5 +19,6 @@ zero_shot="/src/zero-shot"
 [[ -d "${zero_shot}" ]] || zero_shot="../zero-shot"
 python3 -m unittest discover -s "${zero_shot}/tests"
 kubectl kustomize k8s/gke >/dev/null
+kubectl kustomize k8s/https-redirect >/dev/null
 echo "k8s/gke: renders"
 echo "check.sh: all checks passed"

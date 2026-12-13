@@ -244,7 +244,7 @@ Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http
 
 ## Deploying to Kubernetes (GKE)
 
-The app runs on a GKE cluster at **http://136.81.243.75**, deployed as in the course's example app: Pulumi
+The app runs on a GKE cluster at **https://poisson.lol** (also `http://136.81.243.75`), deployed as in the course's example app: Pulumi
 creates the static IP, the images and the cluster, Kubernetes YAML describes the six services, and a
 GKE Gateway (Google's load balancer) sends `/api/*` to the API and everything else to the web app. Each
 service acts as its own Google service account through Workload Identity, so no key files are in the

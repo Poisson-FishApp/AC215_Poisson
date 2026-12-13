@@ -1,0 +1,33 @@
+# One address for the app, https://poisson.lol (deploy_base's app:domain), once its certificate is ACTIVE:
+#   http://poisson.lol, http://www.poisson.lol, http://poissonfishing.duckdns.org  -> https://poisson.lol
+#   https://www.poisson.lol, https://poissonfishing.duckdns.org                      -> https://poisson.lol
+# Routes with hostnames win over the catch-all route (k8s/gke/gateway.yaml) for those names, so the bare IP
+# keeps answering over HTTP (a certificate can't cover an IP). deploy-k8s.sh adds these when deploy_base
+# has a domain, with the names filled in; with no aliases it leaves out the second route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: poisson-https-redirect
+spec:
+  parentRefs:
+    - name: poisson
+      sectionName: http
+  hostnames: [app.example] # every name: set by deploy-k8s.sh
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { scheme: https, hostname: app.example, statusCode: 301 } # the app's address
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: poisson-alias-redirect
+spec:
+  parentRefs:
+    - name: poisson
+      sectionName: https
+  hostnames: [www.app.example] # the other names: set by deploy-k8s.sh
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { hostname: app.example, statusCode: 301 }
