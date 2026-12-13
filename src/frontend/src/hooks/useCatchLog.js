@@ -5,7 +5,7 @@
 // once and are sent in the background; one the server refuses is undone, with a message. Catches
 // already kept in this browser before signing in can be imported once.
 //
-// Not signed in (sign-in off: docker compose, CI): in this browser's localStorage (lib/catchLog.js).
+// Not signed in: in this browser's localStorage (lib/catchLog.js).
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../api.js';

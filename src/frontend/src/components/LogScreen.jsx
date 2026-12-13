@@ -164,10 +164,6 @@ export function placeFor(name, choices) {
 }
 
 /**
- * Log a catch by hand, or edit one: species, date, where, a note and a photo (all but the species
- * optional). `entry`: the one being edited, or null for a new catch.
- */
-/**
  * Log a catch by hand, or edit one. `entry`: the catch being edited; `draft`: a new catch from the
  * chat, with its photo (a File or Blob) and place already known, so only the species is left to fill.
  */

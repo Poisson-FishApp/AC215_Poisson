@@ -78,6 +78,24 @@ reviewed pull request. Code changes go straight to the gate.
 | `evaluate_detector` | Validation mAP, precision, recall, then the thresholds |
 | `publish_detector` | Uploads the weights, `metrics.json` and `data.json` (how much data trained them, for the weekly check), then notifies GitHub (`model-published`) |
 
+A detector pipeline run on Vertex AI, with the evaluation step's metrics. The two data steps were cache hits
+(their inputs hadn't changed), so only training and evaluation ran again:
+
+![Vertex AI pipeline run](../screenshots/vertexai_pipeline_crop.png)
+
+### Experiment tracking
+
+Every detector training run is logged to Weights & Biases. The two runs trained before the pipeline existed
+(`run_1794008496`, `run_1794104166`, the production model) had their metrics backfilled from their training
+logs with `wandb_backfill.py`; pipeline runs (`fish_<timestamp>`) log live from the train step.
+
+![W&B runs](../screenshots/wandb_runs.png)
+
+Per-epoch validation metrics of the production detector (35 epochs, YOLO11n), converging to about 0.90
+precision, 0.85 recall and 0.91 mAP50:
+
+![W&B training curves](../screenshots/wandb_metrics.png)
+
 ## Promotion and deployment
 
 [`promote-model.yml`](../.github/workflows/promote-model.yml) runs
@@ -122,7 +140,7 @@ Before turning `AUTO_RETRAIN` on, or running a pipeline with publishing:
 5. **Turn it on:** set `AUTO_RETRAIN` to `true`.
 
 The deployment key GitHub already uses (`GOOGLE_APPLICATION_CREDENTIALS`) submits the pipelines: it needs
-Vertex AI User (added for the Model Registry), Artifact Registry and Storage access (it has them) and Service
+Vertex AI User (also used by the Model Registry), Artifact Registry and Storage access (it has them) and Service
 Account User (it has it), to run pipelines as the Compute Engine account.
 
 ## Running things by hand

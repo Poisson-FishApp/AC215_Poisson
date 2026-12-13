@@ -312,7 +312,7 @@ services:
     # 3. zero-shot-deploy, location-service and api-service start, serving the newest zero-shot release
     # 4. pipeline-check:        sends pipeline/sample_input through the API as the web app does
     #                           (locate, detect, predict, two chat answers), checks and saves each answer
-    # With the CNN instead (kept for now):
+    # With the CNN instead (alternative classifier):
     #   CLASSIFIER=cnn docker compose --profile pipeline --profile cnn-pipeline up --build --exit-code-from pipeline-check
     # adds 2b. pipeline-cnn-training: quick CNN training on dataset_v2 (1 head + 1 fine-tune epoch),
     #          model uploaded to gs://poisson-app/models/; cnn-deploy starts after it and api-service uses it.

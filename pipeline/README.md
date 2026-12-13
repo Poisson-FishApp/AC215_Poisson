@@ -1,14 +1,17 @@
 # End-to-end pipeline
 
-One command runs the pipelines in order, starts the app, and sends a sample photo and two questions through it the way the web app does, checking each answer. The check (`check.py`) also runs on its own against the deployed app on Cloud Run, as a smoke test after a deploy. It's the only test that runs the real services together; each service's own tests stub the others.
+One command runs the pipelines in order, starts the app, and sends a sample photo and two questions through it the way the web app does, checking each answer. The check (`check.py`) also runs on its own against the deployed app, as a smoke test after a deploy. It's the only test that runs the real services together; each service's own tests stub the others.
 
-## Run it
+## Running it
 
-**Against the deployed app** (about a minute; longer after idling, while Cloud Run starts the services):
+**Against the deployed app** (about a minute), set `API_URL` to the deployed API: on the GKE cluster `https://poisson.lol/api`, on Cloud Run the `api-service` URL:
 
 ```bash
+API_URL=https://poisson.lol/api docker compose --profile pipeline run --rm --no-deps pipeline-check
 API_URL=$(gcloud run services describe api-service --project ac215-poisson --region us-central1 --format 'value(status.url)') docker compose --profile pipeline run --rm --no-deps pipeline-check
 ```
+
+On Cloud Run it takes longer after idling, while the services start.
 
 **Everything, locally** (from the repo root, Git Bash on Windows), with `llm-service-account.json` and `data-service-account.json` in `../secrets`:
 
@@ -22,7 +25,7 @@ When the check finishes, Compose stops every container and exits with its exit c
 docker compose --profile pipeline logs --no-color --timestamps > pipeline/logs/00_all_containers.log
 ```
 
-On a GCP VM, add `-f docker-compose.yml -f docker-compose.gcp.yml` after `docker compose`. To run it with the CNN instead (kept, not the default), which also trains a quick CNN and needs `wandb.txt`:
+On a GCP VM, add `-f docker-compose.yml -f docker-compose.gcp.yml` after `docker compose`. To run it with the CNN instead of the zero-shot identifier, which also trains a quick CNN and needs `wandb.txt`:
 
 ```bash
 CLASSIFIER=cnn docker compose --profile pipeline --profile cnn-pipeline up --build --exit-code-from pipeline-check
@@ -58,10 +61,10 @@ The image dataset pipeline isn't rerun: training uses `dataset_v2` in GCS (rerun
 
 The log lists each call's time and request ID (to find it in Cloud Logging: `jsonPayload.request_id="<id>"`), the prediction, and each answer's sources.
 
-**The saved output and `logs/04_check.log`** are from the check against the deployed app on Nov 12, 2026 (passed: black crappie at 0.83 confidence; both answers cite the Georgia guide's daily limit of 30). `logs/01_rag.log` is from the last full local run (Oct 20, 2026).
+**Latest results.** The files in [output/](output/) and [logs/04_check.log](logs/04_check.log) are from the check against the deployed app on the GKE cluster on Dec 12, 2026: it passed, with black crappie at 0.83 confidence and both answers citing the Georgia guide's daily limit of 30. [logs/01_rag.log](logs/01_rag.log) is from the last full local run (Oct 20, 2026).
 
 ## Notes
 
 - **Timing:** several minutes for step 1, a few for step 2 (longer the first time, while the 1.7 GB of BioCLIP weights download), 10–30 minutes for step 2b on a CPU.
-- **The check waits up to 5 minutes** for the API to come up and for `/predict` to answer (a cold start on Cloud Run, or the identifier's first download locally); rerun if it times out.
+- **The check waits up to 5 minutes** for the API to come up and for `/predict` to answer (a Cloud Run cold start, or the identifier's first download locally); rerun if it times out.
 - **Missing training log** on Linux/macOS: the training container's user (uid 10001) may not be able to write here; run `chmod a+w pipeline/logs` once.

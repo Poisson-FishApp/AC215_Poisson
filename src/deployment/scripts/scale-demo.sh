@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The scaling demo, step by step, printing each command before its output (for screenshots, the video
-# and the MS5 write-up):
+# The scaling demo, step by step, printing each command before its output (for screenshots and the
+# video):
 #   1. by hand: the frontend from 2 copies to 4 and back, with `kubectl scale`
 #   2. automatically: load on the API, and its HorizontalPodAutoscaler adding copies, then removing them
 #   ./scripts/scale-demo.sh                          (both parts)

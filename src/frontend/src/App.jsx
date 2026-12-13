@@ -22,7 +22,8 @@ const ExploreScreen = lazy(() => import('./components/ExploreScreen.jsx'));
 // flow (#/chat), Explore (#/explore) and the catch log (#/log). The tabs (components/Tabs.jsx) switch
 // between the three sections: Identify (the start screen, or the chat in progress), Explore and My log.
 // Back goes to the previous view, e.g. from a chat about a species back to the map it was picked on.
-// With sign-in on (hooks/useAuth.js), the sign-in screen comes first and replaces every view.
+// Sign-in (hooks/useAuth.js) is optional, from the top bar; with SIGN_IN_REQUIRED the sign-in screen
+// comes first and replaces every view.
 
 const EXPLORE_KEY = 'poisson-explore-v1';   // the place last picked on the map, for this tab
 

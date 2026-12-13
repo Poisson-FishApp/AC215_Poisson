@@ -87,7 +87,7 @@ the metric whose failure hurts anglers most.
 
 The chat's regulation index has its own gate in the monthly refresh job (`check_index` in
 [`src/llm-rag/refresh.py`](../src/llm-rag/refresh.py), documented in
-[src/llm-rag](../src/llm-rag/README.md#3-scheduled-refresh-cloud-run-job)). It compares a new index with the
+[src/llm-rag](../src/llm-rag/README.md#scheduled-refresh-cloud-run-job)). It compares a new index with the
 published one, and publishes nothing if the new index:
 
 | Check | Threshold |

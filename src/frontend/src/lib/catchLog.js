@@ -1,6 +1,6 @@
-// The catch log: every fish the angler chose to keep a record of, in this browser (localStorage).
-// No account and no server: the log stays on this device, survives closing the page, and is
-// gone if the browser's site data is cleared. Download as CSV to keep a copy.
+// The catch log kept in this browser (localStorage), used when the angler isn't signed in: it stays
+// on this device, survives closing the page, and is gone if the browser's site data is cleared.
+// Signed in, the log is kept in the account instead (hooks/useCatchLog.js).
 
 const STORAGE_KEY = 'poisson-catch-log-v1';
 export const MAX_ENTRIES = 300;      // a season of fishing; each entry is ~20-40 KB with its photo

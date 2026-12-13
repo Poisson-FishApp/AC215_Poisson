@@ -35,26 +35,25 @@ API contract and code organization. Testing and CI are described in [testing.md]
   chat, so follow-up questions continue naturally.
 - **Works on any screen.** Two columns on wide screens (catch panel beside the chat), one column on phones.
 
-### 1.2 Earlier mockups and iterations ( MS2 / MS3)
+### 1.2 Design iterations
 
-**MS2: first working UI (October 2026).** A single-column chat layout. The start screen offers the two
-entry points that remain the core of the app: upload a photo, or skip and ask a question.
+**First working UI.** A single-column chat layout. The start screen offers the two entry points that
+remain the core of the app: upload a photo, or skip and ask a question.
 
-<img src="../screenshots/UI%202026-10-19%20191006.png" alt="MS2 start screen" width="300">
+<img src="../screenshots/early_start.png" alt="First start screen" width="300">
 
-**MS3: the photo flow with location, crop and chat.** Left to right: a photo without GPS gets "Where did
+**The photo flow with location, crop and chat.** Left to right: a photo without GPS gets "Where did
 you catch it?" (use my current location, choose from a list, or skip); after choosing Georgia and the date,
 the detector's crop is offered for confirmation; the classifier isn't confident, so it shows the top
-guesses, and the angler's question gets a cited answer from Georgia's regulations. Full flow:
-[ms3_screenshots.md](../ms3_screenshots.md).
+guesses, and the angler's question gets a cited answer from Georgia's regulations.
 
 <p>
-  <img src="../screenshots/MS3_API1.png" alt="MS3: where did you catch it?" width="32%">
-  <img src="../screenshots/MS3_API2.png" alt="MS3: location chosen, crop confirmation" width="32%">
-  <img src="../screenshots/MS3_API3.png" alt="MS3: top guesses and a cited answer" width="32%">
+  <img src="../screenshots/early_location.png" alt="Where did you catch it?" width="32%">
+  <img src="../screenshots/early_crop.png" alt="Location chosen, crop confirmation" width="32%">
+  <img src="../screenshots/early_answer.png" alt="Top guesses and a cited answer" width="32%">
 </p>
 
-**Visual direction (MS4).** The redesign includes a fishing scene: an illustrated sky, water,
+**Visual direction.** The final design is a fishing scene: an illustrated sky, water,
 boat and fish behind frosted panels, with an orange accent family and the "Poisson" wordmark. The showcase
 image:
 
@@ -140,7 +139,7 @@ without GPS reuses the last catch's location. Earlier fish stay under **Your cat
 
 **Flow 4: explore a place.** The **Explore** tab shows an OpenStreetMap map. The angler taps where they're fishing, uses the phone's location, or picks a state or federal waters from a list (`POST /locate`). The panel lists the species recorded there, from the same per-jurisdiction tiers the classifier weighs by (`GET /species`): those with regulations first, searchable, with shellfish and nearby waters as filters. **Rules** on a species opens the chat with that place set and its regulations asked.
 
-**Flow 5: the catch log.** **Add to my log** in the catch panel saves the fish (identified from a photo, or asked about from Explore) with a small copy of the photo, the place and the date; **Log a catch** on the log screen enters one by hand, photo optional. **My log** lists every logged catch with a note (saved as you type), **Rules** to ask about it again (a chat about that fish, with a button back to the log), edit, delete with undo, and a CSV download. Identify, Explore and My log are tabs (beside the logo on wide screens, along the bottom on phones), and each view has its own address (`#/explore`, `#/log`, ...), so Back moves between them. The log lives in the browser's `localStorage`: no account and nothing on a server, so it stays on that device.
+**Flow 5: the catch log.** **Add to my log** in the catch panel saves the fish (identified from a photo, or asked about from Explore) with a small copy of the photo, the place and the date; **Log a catch** on the log screen enters one by hand, photo optional. **My log** lists every logged catch with a note (saved as you type), **Rules** to ask about it again (a chat about that fish, with a button back to the log), edit, delete with undo, and a CSV download. Identify, Explore and My log are tabs (beside the logo on wide screens, along the bottom on phones), and each view has its own address (`#/explore`, `#/log`, ...), so Back moves between them. Signed out, the log lives in the browser's `localStorage` and stays on that device; signed in with Google, it is kept in the angler's account (Firestore, through `/log`) and follows them to any device. Catches logged before signing in can be added to the account, and a catch can be logged straight from the identify chat, as identified or as one of the guesses.
 
 **When something goes wrong,** the flow degrades instead of stopping: without the location service it goes
 to the list or carries on without a location; without the detector it skips the crop; a failed
@@ -159,7 +158,7 @@ those services load at startup.
 flowchart LR
     user(["Angler's browser"])
 
-    subgraph app["Application (Cloud Run / docker compose)"]
+    subgraph app["Application (GKE in production; docker compose locally)"]
         fe["frontend<br/>React + Vite"]
         api["api-service<br/>FastAPI gateway"]
         loc["location-service<br/>jurisdiction + catch date"]
@@ -207,16 +206,17 @@ flowchart LR
 
 | Component | Responsibility | Talks to |
 |---|---|---|
-| **frontend** | The web app: start screen, the photo → location → crop → species → chat flow, catch panel, chat with citations | api-service only (`src/api.js`) |
-| **api-service** | The single public entry point: validates input, applies size and rate limits, forwards to the right service, maps errors, logs each request | All four backend services |
+| **frontend** | The web app: Identify (photo → location → crop → species → chat with citations), Explore (species map) and My log tabs; optional Google sign-in | api-service only (`src/api.js`) |
+| **api-service** | The single public entry point: validates input, verifies sign-in tokens, applies size and rate limits, forwards to the right service, maps errors, logs each request; stores signed-in anglers' catch logs | All four backend services, Firestore |
 | **location-service** | The jurisdiction (state, federal-waters region, or outside US waters) and catch date, from the photo's EXIF GPS, the device's GPS or the angler's choice | Loads boundaries from the zero-shot release |
 | **detector-service** | Finds the fish in the photo and returns a crop box, for the confirm-crop step | Loads the ONNX detector from GCS |
 | **zero-shot-deploy** | Identifies the species among ~1,970 classes, weighting species by how common they are where the fish was caught | Loads the release (classes, text features) and BioCLIP 2 weights from GCS |
 | **rag-service** | Answers regulation questions: retrieves chunks filtered by state and species, prompts Gemini, returns the answer with only the cited sources | ChromaDB index (embedded), Vertex AI |
 | **llm-rag pipeline** | Downloads federal and state regulations, chunks them, tags species, embeds them and publishes the index | eCFR, agency sites, Vertex AI, GCS |
-| **zero-shot pipeline** | Builds the classes from the regulations' species and GBIF records near anglers, the location tiers and the jurisdiction boundaries; evaluates; publishes releases | GBIF, FishBase, ITIS, GCS |
+| **zero-shot pipeline** | Builds the classes from the regulations' species and GBIF records near anglers, the location tiers and the jurisdiction boundaries; evaluates; publishes releases (locally or as a Vertex AI pipeline) | GBIF, FishBase, ITIS, Vertex AI Pipelines, GCS |
 | **fish-detection** | Trains the YOLO detector on FishNet plus pseudo-labelled iNaturalist photos as a Vertex AI pipeline; exports ONNX | Vertex AI Pipelines, W&B, GCS |
-| **CNN (kept, not default)** | The earlier classifier: image-preprocessing → cnn-training → cnn-deploy; switchable with `CLASSIFIER=cnn` | GCS, W&B |
+| **deployment** | Pulumi stacks and Kubernetes YAML for the GKE cluster; the model registry and deployment gate | GKE, Artifact Registry, Vertex AI Model Registry |
+| **CNN (alternative classifier)** | The earlier classifier: image-preprocessing → cnn-training → cnn-deploy; switchable with `CLASSIFIER=cnn` | GCS, W&B |
 
 ---
 
@@ -233,25 +233,29 @@ flowchart LR
 | Location | Shapely point-in-polygon over state waters and federal fishery regions; Pillow + pillow-heif for EXIF (JPEG, HEIC) |
 | Regulations RAG | Gemini (`gemini-3.1-flash-lite`) on Vertex AI for answers and species extraction; `gemini-embedding-001` (256 dimensions); ChromaDB 1.1 (server locally, embedded in production); LangChain text splitters; PyMuPDF, trafilatura |
 | Data and versioning | Google Cloud Storage; DVC with GCS remotes; Git tags per data version |
-| ML workflow | Vertex AI Pipelines (detector training), Weights & Biases (experiment tracking) |
-| Containers and deployment | Docker (multi-stage builds), Docker Compose (local and VM), Cloud Build, Artifact Registry, Cloud Run |
-| Observability | Structured JSON logs to Cloud Logging, Error Reporting, Cloud Run metrics |
+| ML workflow | Vertex AI Pipelines (detector training, identifier evaluation), Vertex AI Model Registry, Weights & Biases (experiment tracking) |
+| Containers and deployment | Docker (multi-stage builds), Docker Compose (local and VM), Pulumi, GKE (Kubernetes, Gateway API, Workload Identity, HPA), Artifact Registry; Cloud Run as an alternative target |
+| Users | Google Identity Services (sign-in), Firestore (catch logs) |
+| Observability | Structured JSON logs to Cloud Logging, Error Reporting, GKE / Cloud Run metrics |
+| CI/CD | GitHub Actions: CI on every push and PR, deploy on merge to `main`, retraining and model promotion |
 | Quality | pytest, pytest-cov, Vitest, Testing Library, Ruff, ESLint, pre-commit, GitHub Actions |
 
 ### 3.2 Deployment views
 
-| | Local / VM (`docker-compose.yml`) | Production (Cloud Run, `deploy.sh`) | CI (`docker-compose.ci.yml`) |
-|---|---|---|---|
-| Frontend | Vite dev server, http://localhost:8080, hot reload | Built bundle on `http-server`, public | Built bundle, http://localhost:8080 |
-| API | http://localhost:9000, auto-reload | Public, 1 CPU / 512 MiB | http://localhost:9000 |
-| Model services | Containers on ports 8001–8005; zero-shot on CPU (GPU on a VM) | Private services, each with its own service account; zero-shot 4 CPU / 8 GiB | One stand-in server |
-| Regulation index | ChromaDB server container (port 8000) | Embedded: downloaded from GCS at startup, pinned by `RAG_INDEX` | Stand-in |
-| Credentials | Key files in `../secrets` | Service accounts; API → services with Google ID tokens | None |
+| | Local / VM (`docker-compose.yml`) | Production (GKE, `src/deployment`) | Alternative (Cloud Run, `deploy.sh`) | CI (`docker-compose.ci.yml`) |
+|---|---|---|---|---|
+| Address | http://localhost:8080 | https://poisson.lol: a GKE Gateway sends `/api/*` to the API, the rest to the frontend | Separate frontend and API URLs | http://localhost:8080 |
+| Frontend | Vite dev server, hot reload | Built bundle on `http-server`, 2 pods | Built bundle, public | Built bundle |
+| API | http://localhost:9000, auto-reload | 2–6 pods (HorizontalPodAutoscaler on CPU) | Public, 1 CPU / 512 MiB | http://localhost:9000 |
+| Model services | Containers on ports 8001–8005; zero-shot on CPU (GPU on a VM) | One or more pods each, always running (no cold starts), cluster-internal | Private services, scale to zero | One stand-in server |
+| Regulation index | ChromaDB server container (port 8000) | Embedded: downloaded from GCS at startup, pinned by `RAG_INDEX` | Same | Stand-in |
+| Credentials | Key files in `../secrets` | Workload Identity: each pod acts as its own Google service account | Service accounts; API → services with Google ID tokens | None |
 
 Ports locally: frontend 8080, api-service 9000, ChromaDB 8000, cnn-deploy 8001, zero-shot-deploy 8002,
 location-service 8003, detector-service 8004, rag-service 8005.
 
-**The running instance: Cloud Run services**
+The cluster, its scaling and its costs are described in [src/deployment](../src/deployment/README.md).
+The same services also deploy to Cloud Run:
 
 ![Cloud Run Services](../screenshots/cloud_run_services.png)
 
@@ -285,7 +289,7 @@ from the browser through the API to those services and back.
 ```mermaid
 flowchart LR
     subgraph ingest["1. Ingestion"]
-        i1["eCFR Title 50<br/>+ 77 state documents (18 states)"]
+        i1["eCFR Title 50<br/>+ 198 state and regional documents"]
         i2["GBIF occurrence lists<br/>FishBase, ITIS"]
         i3["Census + Natural Earth maps<br/>federal fishery regions"]
         i4["FishNet, iNaturalist photos"]
@@ -437,7 +441,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 |---|---|---|---|---|
 | `GET` | `/health` | | `{"status": "ok"}` | |
 | `GET` | `/me` | | `{signed_in, id?, email?, name?, picture?}` | `401` no or bad token; `403` account not allowed |
-| `GET`, `PUT`, `PATCH`, `DELETE` | `/log`, `/log/{id}` | JSON entry (PUT), changed fields (PATCH) | `{entries}`; the entry; `{deleted}` | `400` signed out; `404` not yours or gone; `409` 300 catches; `422` invalid; `503` Firestore unavailable |
+| `GET`, `PUT`, `PATCH`, `DELETE` | `/log`, `/log/{id}` | JSON entry (PUT), changed fields (PATCH) | `{entries}`; the entry; `{deleted}` | `401` signed out (`400` when sign-in is off); `404` not yours or gone; `409` 300 catches; `422` invalid; `503` Firestore unavailable |
 | `POST` | `/log/import` | JSON `{entries}` | `{imported}` (existing ids skipped) | as above |
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
@@ -487,25 +491,27 @@ services, `tests/`.
 
 ```
 Poisson/
-├── .github/workflows/ci.yml        # CI: lint, build, unit / integration / system tests, coverage
+├── .github/workflows/              # ci, deploy-app, retrain, promote-model, classes-refresh
 ├── docker-compose.yml              # every container (app + pipelines), local / VM
 ├── docker-compose.gcp.yml          # VM overrides (VM credentials, GPU)
 ├── docker-compose.ci.yml           # the app with stand-in models, for system tests
-├── deploy.sh                       # Cloud Run deployment
-├── docs/                           # design.md (this document), testing.md
+├── deploy.sh                       # Cloud Run deployment (alternative to GKE)
+├── docs/                           # design.md (this document), testing.md, ml-pipeline.md, model-validation.md, blog/
 ├── pipeline/                       # end-to-end pipeline and smoke test (check.py)
 ├── screenshots/
 └── src/
+    │   # ---------- operations
+    ├── deployment/                 # GKE: deployment container, Pulumi stacks, k8s/ YAML, scripts, model gate
     │   # ---------- frontend
     ├── frontend/                   # React + Vite web app
     │   └── src/  api.js · hooks/ (useConversation) · components/ · lib/ · styles/
     │   # ---------- backend (the running app)
-    ├── api-service/                # FastAPI gateway: api/ (main, limits, monitoring, service_auth), tests/
+    ├── api-service/                # FastAPI gateway: api/ (main, limits, monitoring, service_auth, user_auth, catch_log, feedback), tests/
     ├── location-service/           # jurisdiction + catch date server, tests/
     ├── detector-service/           # fish detector server (ONNX), tests/
     ├── zero-shot-deploy/           # fish identifier server (BioCLIP 2), tests/
     ├── llm-rag/                    # rag_service.py + chat.py (served), and the RAG pipeline (below), tests/
-    ├── cnn-deploy/                 # previous classifier server (kept, not default)
+    ├── cnn-deploy/                 # CNN classifier server (alternative, not the default)
     │   # ---------- data science (offline pipelines, training, evaluation)
     ├── llm-rag/  (same folder)     # cli.py: download, chunk, species tags, embed, index; regs_data_input/
     ├── zero-shot/                  # classes, location tiers, jurisdictions, evaluation, releases
@@ -519,7 +525,7 @@ Poisson/
 | **Frontend** | `src/frontend` | UI components, the conversation hook, the API client, styles, Vitest tests |
 | **Backend** | `src/api-service`, `src/location-service`, `src/detector-service`, `src/zero-shot-deploy`, `src/llm-rag` (`rag_service.py`, `chat.py`, `rag_index.py`), `src/cnn-deploy` | Long-running HTTP services; unit and integration tests per service |
 | **Data science** | `src/llm-rag` (`cli.py` and the pipeline modules), `src/zero-shot`, `src/fish-detection`, `src/image-preprocessing`, `src/cnn-training` | Data download and preprocessing, training, evaluation, publishing models and indexes; DVC pointer files |
-| **Operations** | root compose files, `deploy.sh`, `cloudbuild.dockerfile.yaml`, `.github/`, `pipeline/` | Running, deploying, CI, end-to-end checks |
+| **Operations** | `src/deployment`, root compose files, `deploy.sh`, `cloudbuild.dockerfile.yaml`, `.github/`, `pipeline/` | Running, deploying, CI, end-to-end checks |
 
 `src/llm-rag` holds both the RAG pipeline and its chat server because they share the configuration
 (`rag_config.py`), the retrieval code (`chat.py`) and the index format; they ship as two images
@@ -533,8 +539,9 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 
 ## 8. Security and privacy
 
-- **Exposure.** Only the frontend and api-service are public. The model and data services are private
-  Cloud Run services that accept only the API's service account (Google ID tokens).
+- **Exposure.** Only the frontend and api-service are public. On GKE the model and data services have only
+  cluster-internal addresses; on Cloud Run they are private services that accept only the API's service account
+  (Google ID tokens).
 - **Sign-in.** With `GOOGLE_CLIENT_ID` set, anglers can sign in with Google from the top bar. It's optional by
   default: everything works signed out, and signing in keeps the catch log in their account (`/log`, which always
   needs it); `SIGN_IN_REQUIRED=true` puts a sign-in screen before everything instead. A Google ID token that's sent
@@ -543,8 +550,8 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
   keeps it in `sessionStorage` and signs out when it expires.
 - **Least privilege.** Each service runs as its own service account with only the roles it needs (read its
   bucket; rag-service also Vertex AI).
-- **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally, and Cloud Run
-  uses service accounts instead of keys. CI needs no credentials.
+- **Secrets** never go in the repo: key files live in a `secrets/` folder next to it locally; GKE (Workload
+  Identity) and Cloud Run use service accounts instead of keys. CI's tests need no credentials.
 - **Abuse limits.** Size limits and a per-client rate limit on `/chat`, capped instances per service.
 - **Privacy.** Nothing the angler sends is stored, except what they choose to keep: their catch log, in Firestore
   under their Google account ID, which only they can read and can delete in full from the app; and the photo and
@@ -556,8 +563,9 @@ and `tests/system/`; Python code follows `ruff.toml`, JavaScript `eslint.config.
 
 - Photos of a person holding a fish can mislead the classifier; the auto-crop helps, and the angler can adjust
   it. Species no regulation covers get "cannot confirm".
-- The species corrections anglers send are stored, not yet used: scoring a release against them is a next step.
-- Regulation documents cover 18 states; elsewhere the chat answers from federal rules only and says so.
+- The species corrections anglers send are stored but not yet used to score or retrain the models.
+- Regulation documents cover 52 of the 61 listed states, territories and federal regions; elsewhere the chat answers from federal rules only and says so.
 - Federal (Title 50) chunks have no species tags, and federal documents aren't filtered by region.
-- On Cloud Run, the first photo after idling waits for the classifier to start (up to a couple of minutes).
+- On GKE, a new identifier version leaves identification unavailable for a few minutes while the new pod loads
+  (the nodes have no room for two). On Cloud Run, the first photo after idling waits for the classifier to start.
 - The app gives guidance, not legal advice; anglers should confirm with the official source it cites.
