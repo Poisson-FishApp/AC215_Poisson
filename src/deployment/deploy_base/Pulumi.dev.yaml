@@ -1,0 +1,5 @@
+config:
+  gcp:project: ac215-poisson
+  app:domain: poisson.lol
+  app:lb_domain: poissonfishing.duckdns.org
+encryptionsalt: v1:f15LR1kxXuo=:v1:UPul+2pCv/2+jFYU:hRotwf2LohE+5WT4g9y/Jg8z8dFdxQ==

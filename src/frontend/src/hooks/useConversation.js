@@ -32,6 +32,8 @@ const EMPTY_CATCH = {
     model: null,         // which classifier release answered
     feedback: null,      // 'sent' | 'failed' once the angler corrected the species
     corrected: false,    // the species is the angler's correction, not the classifier's
+    from: null,          // 'explore' | 'log': a fish asked about from there, without a new photo
+    logId: null,         // the log entry it came from
 };
 
 let nextItemId = 1;
@@ -577,10 +579,46 @@ export default function useConversation() {
                text: c.species ? `Now asking about your ${c.species.toLowerCase()}` : 'Back to this photo' });
     }
 
-    /** Flow 2: skip the photo and chat directly. */
-    function startChat() {
+    /**
+     * From the explore map or the log: a new conversation with the place set and a question about a
+     * species asked right away. fish: {species (display name), ragKeys, and from the log its
+     * scientificName, confidence, corrected, photo (the log's thumbnail, a data URL) and logId}.
+     * The fish becomes the conversation's catch, so the panel, the suggested questions and "Add to
+     * my log" are about it.
+     */
+    function startChatAbout(question, place, fish = {}) {
         reset();
         setScreen('chat');
+        const st = s.current;
+        st.species = fish.species || null;
+        st.ragKeys = fish.ragKeys || [];
+        if (st.species) {
+            const key = nextItemId++;
+            st.activeKey = key;
+            setCatches([{ ...EMPTY_CATCH, key, species: st.species, ragKeys: st.ragKeys,
+                          scientificName: fish.scientificName || null, confidence: fish.confidence ?? null,
+                          corrected: Boolean(fish.corrected), photoUrl: fish.photo || null,
+                          logId: fish.logId || null, from: fish.logId ? 'log' : 'explore' }]);
+            setActiveKey(key);
+        }
+        if (place && place.jurisdiction) settlePlace(place, false);
+        else push({ type: 'setLocation' });
+        addUserMessage(question);
+        askQuestion(question);
+    }
+
+    /**
+     * Flow 2: skip the photo and chat directly. photoFirst (from the log's "Identify a fish"): the
+     * chat opens ready for a photo instead, which then asks where it was caught as usual.
+     */
+    function startChat({ photoFirst = false } = {}) {
+        reset();
+        setScreen('chat');
+        if (photoFirst) {
+            addBotMessage("Send me a photo of your fish and I'll identify it and look up its rules. " +
+                'Tap the camera to add one, or ask me a question.');
+            return;
+        }
         addBotMessage('Hi! Ask me anything about recreational fishing regulations. ' +
             "Tell me where you're fishing for the most accurate answer.");
         push({ type: 'setLocation' });
@@ -590,12 +628,14 @@ export default function useConversation() {
         ...EMPTY_CATCH, ...(catches.find((c) => c.key === activeKey) || {}), place,
     }), [catches, activeKey, place]);
 
-    // Suggested questions: about the active species, or general ones
+    // Suggested questions: about the active species (beyond the first answer's keep / size / bag /
+    // season), or general ones
     const where = place ? placeLabel(place) : null;
     const suggestions = useMemo(() => {
         if (catchInfo.species) {
             const fish = catchInfo.species.toLowerCase();
-            return [`What's the minimum size for ${fish}?`, 'How many can I keep per day?', 'Is it in season right now?'];
+            return [`Tell me more about the ${fish} rules`, 'Any gear or bait rules?',
+                where ? `Do I need a license in ${where}?` : 'Do I need a fishing license?'];
         }
         return [where ? `What fishing license do I need in ${where}?` : 'What fishing license do I need?',
             'What are the red snapper rules?', 'Which species are catch-and-release only?'];
@@ -604,6 +644,6 @@ export default function useConversation() {
     return {
         screen, items, busy, catchInfo, catches, activeKey, suggestions,
         startWithPhoto, addPhoto, selectCatch, startChat, goHome, send, retry, answer, changeLocation,
-        correctSpecies,
+        correctSpecies, startChatAbout,
     };
 }

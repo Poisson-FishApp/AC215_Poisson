@@ -5,7 +5,7 @@ frontend sends at most MAX_HISTORY_TURNS earlier messages and caps the chat box 
 MAX_QUESTION_CHARS, so normal use never hits them. rag-service has the same limits.
 
 Rate: each client (IP address) gets CHAT_RATE_LIMIT questions per minute; more answers 429 with
-Retry-After. Kept in memory, so the limit applies per instance (Cloud Run may run a few) and resets
+Retry-After. Kept in memory, so the limit applies per instance (Cloud Run or the HPA may run a few) and resets
 when one restarts. It stops runaway scripts and casual abuse; the hard ceilings on cost are
 rag-service's max instances and the Vertex AI quota.
 """
@@ -28,16 +28,24 @@ MAX_FEEDBACK_IMAGE_BYTES = 12 * 1024 * 1024  # a phone photo is a few MB; a crop
 
 CHAT_RATE_LIMIT = int(os.environ.get("CHAT_RATE_LIMIT", "10"))  # questions per client per minute; 0: off
 WINDOW = 60.0  # seconds
+# Which X-Forwarded-For entry is the client, counted from the end: the proxies in front each append
+# one. Cloud Run's front end appends the client's address: 1 (the last). Google's external load
+# balancer (the GKE Gateway) appends the client's, then its own: 2 (k8s/base/api-service.yaml).
+TRUSTED_PROXY_HOPS = max(1, int(os.environ.get("TRUSTED_PROXY_HOPS", "1")))
 
 _recent = defaultdict(deque)  # client -> times of its questions in the last WINDOW
 
 
-def client_ip(request: Request):
-    """The caller's IP address. Cloud Run's front end appends it to X-Forwarded-For, after whatever
-    the client sent itself, so the last entry is the one the client can't fake."""
+def client_ip(request: Request, hops=None):
+    """The caller's IP address. The proxy in front appends it to X-Forwarded-For, after whatever the
+    client sent itself, so it's the entry the client can't fake: the last on Cloud Run, the second to
+    last behind Google's load balancer (TRUSTED_PROXY_HOPS)."""
+    hops = hops or TRUSTED_PROXY_HOPS
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[-1].strip()
+        entries = [entry.strip() for entry in forwarded.split(",") if entry.strip()]
+        if entries:
+            return entries[-min(hops, len(entries))]
     return request.client.host if request.client else "unknown"
 
 

@@ -1,0 +1,6 @@
+name: poisson-images
+description: The six service images, built from this repo and pushed to Artifact Registry
+runtime:
+  name: python
+  options:
+    virtualenv: /opt/venv

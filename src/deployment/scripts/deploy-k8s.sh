@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Deploy the workloads in k8s/ onto the deploy_k8s cluster, with the images deploy_images pushed.
+# Everything specific to this project goes in a generated overlay, so k8s/ stays plain YAML.
+#   ./scripts/deploy-k8s.sh                              (STACK=dev by default)
+#   RAG_INDEX=index_... ./scripts/deploy-k8s.sh          another regulation index (default: below)
+#   DRY_RUN=1 ./scripts/deploy-k8s.sh                    print the YAML it would apply, and stop
+# The models are the versions the Vertex AI Model Registry calls "production" (scripts/models.sh).
+# To try a model without promoting it, override the registry for this deploy:
+#   ZERO_SHOT_RELEASE=release_... ./scripts/deploy-k8s.sh
+#   DETECTOR_MODEL=models/fish-detector/run_.../best.onnx ./scripts/deploy-k8s.sh
+set -euo pipefail
+cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
+stack="${STACK:-dev}"
+output() { (cd "$1" && pulumi stack output --stack "${stack}" "$2"); }
+model_bucket="gs://poisson-app" # GCS_BUCKET in k8s/base/config.yaml: the services download from it
+
+# The regulation index rag-service serves: pinned, like Cloud Run's (deploy.sh), so publishing a new
+# one changes nothing until it's deployed on purpose
+rag_index="${RAG_INDEX:-index_20261204T154146Z}"
+
+# production MODEL: sets version and folder (in model_bucket, without the gs:// and a trailing /)
+production() {
+    local found
+    found="$(./scripts/models.sh production "$1")"
+    read -r version folder <<<"${found}"
+    folder="${folder%/}"
+    [[ "${folder}" == "${model_bucket}/"* ]] \
+        || { echo "$1 version ${version} is in ${folder}, outside ${model_bucket}, where the services look" >&2; exit 1; }
+    folder="${folder#"${model_bucket}/"}"
+}
+
+# The zero-shot release location-service and zero-shot-deploy share
+if [[ -n "${ZERO_SHOT_RELEASE:-}" ]]; then
+    release="${ZERO_SHOT_RELEASE}"
+    zero_shot_version="unregistered ${release}"
+else
+    production zero-shot
+    release="${folder##*/}" # models/zero-shot/release_<timestamp> -> release_<timestamp>
+    [[ "${folder}" == "models/zero-shot/${release}" ]] \
+        || { echo "zero-shot version ${version} (${folder}) is not under models/zero-shot/" >&2; exit 1; }
+    zero_shot_version="v${version} ${release}"
+fi
+# The fish detector's ONNX file, a blob name in the bucket
+if [[ -n "${DETECTOR_MODEL:-}" ]]; then
+    detector_model="${DETECTOR_MODEL}"
+    detector_version="unregistered ${detector_model}"
+else
+    production fish-detector
+    detector_model="${folder}/best.onnx"
+    detector_version="v${version} ${folder##*/}"
+fi
+
+# The cluster, from its stack; always this context, never whatever kubectl last pointed at
+cluster="$(output deploy_k8s cluster_name)"
+zone="$(output deploy_k8s cluster_location)"
+gcloud container clusters get-credentials "${cluster}" --zone "${zone}" --project "${GCP_PROJECT}"
+context="gke_${GCP_PROJECT}_${zone}_${cluster}"
+
+# image <name in k8s/> <ref from deploy_images>: name:tag@digest -> a kustomize images entry
+image() {
+    local ref="$2" name
+    name="${ref%@*}"
+    printf '  - name: %s\n    newName: %s\n    newTag: "%s"\n    digest: %s\n' \
+        "$1" "${name%:*}" "${name##*:}" "${ref#*@}"
+}
+
+# annotate <ServiceAccount>: the Google service account it acts as (Workload Identity, bound by deploy_k8s)
+annotate() {
+    cat <<YAML
+  - target: { kind: ServiceAccount, name: $1 }
+    patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          iam.gke.io/gcp-service-account: $1@${GCP_PROJECT}.iam.gserviceaccount.com
+YAML
+}
+
+# model_annotation <Deployment> <version>: record the model version on its pods. The settings above
+# reach the pods through the ConfigMap, which doesn't restart them when it changes; a new annotation
+# does, so deploying another model version rolls the pods that serve it.
+model_annotation() {
+    cat <<YAML
+  - target: { kind: Deployment, name: $1 }
+    patch: |
+      - op: add
+        path: /spec/template/metadata/annotations
+        value:
+          poisson/model-version: "$2"
+YAML
+}
+
+domain="$(output deploy_base domain)"
+# The other names (www., the DuckDNS one) redirect to domain; all_names is every one, as JSON lists
+aliases="$(cd deploy_base && pulumi stack output --stack "${stack}" aliases --json | jq -c .)"
+all_names="$(jq -cn --arg d "${domain}" --argjson a "${aliases}" '[$d] + $a')"
+certificate_map="$(output deploy_base certificate_map)"
+# Sign-in with Google: GOOGLE_CLIENT_ID (the OAuth web client, with this app's address among its
+# authorized JavaScript origins), and who may sign in, ALLOWED_DOMAINS / ALLOWED_EMAILS. Unset: the
+# values already in k8s/base/config.yaml (sign-in off) are kept
+sign_in_literals() {
+    local name
+    for name in GOOGLE_CLIENT_ID ALLOWED_DOMAINS ALLOWED_EMAILS; do
+        if [[ -n "${!name:-}" ]]; then echo "      - ${name}=${!name}"; fi
+    done
+}
+overlay=".local/k8s-${stack}"
+mkdir -p "${overlay}"
+{
+    echo "# Generated by scripts/deploy-k8s.sh: k8s/ with this project's settings. Do not edit."
+    # With a domain, also the HTTP -> HTTPS redirect for it (k8s/https-redirect), unless HTTPS_REDIRECT=0
+    # (e.g. while the certificate is still being issued: the redirect would lead to a page that fails)
+    if [[ -n "${domain}" && "${HTTPS_REDIRECT:-1}" != 0 ]]; then
+        echo "resources: [../../k8s/gke, ../../k8s/https-redirect]"
+    else
+        echo "resources: [../../k8s/gke]"
+    fi
+    echo "images:"
+    image poisson-frontend "$(output deploy_images frontend_ref)"
+    image poisson-api-service "$(output deploy_images api_service_ref)"
+    image poisson-rag-service "$(output deploy_images rag_service_ref)"
+    image poisson-location-service "$(output deploy_images location_service_ref)"
+    image poisson-detector-service "$(output deploy_images detector_service_ref)"
+    image poisson-zero-shot-deploy "$(output deploy_images zero_shot_deploy_ref)"
+    cat <<YAML
+configMapGenerator:
+  - name: poisson-config
+    behavior: merge
+    literals:
+      - GCP_PROJECT=${GCP_PROJECT}
+      - MODEL_RELEASE=${release}
+      - DETECTOR_MODEL=${detector_model}
+      - RAG_INDEX=${rag_index}
+$(sign_in_literals)
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  - target: { kind: Gateway, name: poisson }
+    patch: |
+      - op: replace
+        path: /spec/addresses/0/value
+        value: $(output deploy_base gateway_ip_name)
+YAML
+    # HTTPS: the certificate map deploy_base made for app:domain; without a domain, HTTP only
+    if [[ -n "${certificate_map}" ]]; then
+        cat <<YAML
+      - op: replace
+        path: /metadata/annotations/networking.gke.io~1certmap
+        value: ${certificate_map}
+  - target: { kind: HTTPRoute, name: poisson-https-redirect }
+    patch: |
+      - op: replace
+        path: /spec/hostnames
+        value: ${all_names}
+      - op: replace
+        path: /spec/rules/0/filters/0/requestRedirect/hostname
+        value: ${domain}
+YAML
+        if [[ "${aliases}" != "[]" ]]; then
+            cat <<YAML
+  - target: { kind: HTTPRoute, name: poisson-alias-redirect }
+    patch: |
+      - op: replace
+        path: /spec/hostnames
+        value: ${aliases}
+      - op: replace
+        path: /spec/rules/0/filters/0/requestRedirect/hostname
+        value: ${domain}
+YAML
+        else
+            cat <<YAML
+  - target: { kind: HTTPRoute, name: poisson-alias-redirect }
+    patch: |
+      \$patch: delete
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata: { name: poisson-alias-redirect }
+YAML
+        fi
+    else
+        cat <<YAML
+      - op: remove
+        path: /metadata/annotations/networking.gke.io~1certmap
+      - op: remove
+        path: /spec/listeners/1
+  - target: { kind: HTTPRoute, name: poisson }
+    patch: |
+      - op: remove
+        path: /spec/parentRefs/1
+YAML
+    fi
+    for account in api-service rag-service location-service detector-service zero-shot-deploy; do
+        annotate "${account}"
+    done
+    model_annotation zero-shot-deploy "zero-shot ${zero_shot_version}"
+    model_annotation location-service "zero-shot ${zero_shot_version}"
+    model_annotation detector-service "fish-detector ${detector_version}"
+} > "${overlay}/kustomization.yaml"
+
+# DRY_RUN=1: show what would be applied, and stop
+if [[ "${DRY_RUN:-}" == 1 ]]; then
+    kubectl kustomize "${overlay}"
+    exit 0
+fi
+
+echo "Deploying with zero-shot ${zero_shot_version}, fish-detector ${detector_version} and regulation index ${rag_index}"
+kubectl --context "${context}" apply -k "${overlay}"
+
+# The fish identifier is last and slowest: it downloads 1.7 GB of weights and loads the model
+for deployment in frontend api-service location-service detector-service rag-service zero-shot-deploy; do
+    kubectl --context "${context}" -n poisson rollout status "deployment/${deployment}" --timeout=900s
+done
+kubectl --context "${context}" -n poisson wait gateway/poisson --for=condition=Programmed --timeout=600s
+
+cat <<MSG
+
+Deployed to ${context}. The load balancer can take a few minutes more before it answers:
+  App:    ${domain:+https://${domain}  (the certificate: ./scripts/certificate.sh)
+          }http://$(output deploy_base gateway_ip)
+  Watch:  kubectl -n poisson get pods,hpa -w
+MSG

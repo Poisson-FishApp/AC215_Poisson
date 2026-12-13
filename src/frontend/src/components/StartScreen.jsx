@@ -1,8 +1,12 @@
 import PhotoPicker from './PhotoPicker.jsx';
-import { ChatIcon, FishIcon, PinIcon, ScrollIcon } from './Icons.jsx';
+import { ChatIcon, PinIcon, ScrollIcon } from './Icons.jsx';
+import { LogoMark } from './Logo.jsx';
+
+// Identify is Poisson's own fish, from the logo
+const IdentifyIcon = () => <LogoMark className="step-mark" />;
 
 const STEPS = [
-    { icon: FishIcon, title: 'Identify', text: 'A photo of your catch is all it takes to name the species.' },
+    { icon: IdentifyIcon, title: 'Identify', text: 'A photo of your catch is all it takes to name the species.' },
     { icon: PinIcon, title: 'Locate', text: 'Improve accuracy by including where it was caught, from the photo, your phone, or a list of states and federal waters.' },
     { icon: ScrollIcon, title: 'Know the rules', text: 'Ask away! Poisson keeps you informed about size, bag, and other limits, cited from the official regulations.' },
 ];
@@ -53,6 +57,7 @@ export default function StartScreen({ onPhoto, onChat }) {
                 </p>
             </div>
 
+            <div className="start-side">
             <section className="start-card panel" aria-label="Get started">
                 <h2>Start with your catch</h2>
                 <PhotoPicker onPick={onPhoto} dropzone />
@@ -65,6 +70,7 @@ export default function StartScreen({ onPhoto, onChat }) {
                     rules before you keep a fish.
                 </p>
             </section>
+            </div>
         </main>
     );
 }

@@ -1,0 +1,9 @@
+# The HTTP to HTTPS redirect for the app's name: added by deploy-k8s.sh when deploy_base has a domain
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: poisson
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: poisson
+resources:
+  - redirect.yaml

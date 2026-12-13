@@ -1,0 +1,60 @@
+# Promotion: register a published model version, run the deployment gate against production, promote it if it
+# passes and deploy it (src/deployment/scripts/promote-and-deploy.sh; docs/model-validation.md). A version the
+# gate refuses fails this run, with the gate's report on its summary page, and production stays as it was.
+#   - started by a model pipeline that published a version (repository_dispatch "model-published", sent by
+#     vertex_pipeline.py's publish step with the GitHub token in Secret Manager)
+#   - or by hand: Run workflow with the model and a gs:// folder or a registered version number
+#
+# Needs, like Deploy app: secret GOOGLE_APPLICATION_CREDENTIALS and variable GCP_PROJECT.
+name: Promote model
+run-name: Promote ${{ github.event.client_payload.model || inputs.model }} (${{ github.event.client_payload.folder || inputs.target }})
+
+on:
+  repository_dispatch:
+    types: [model-published]
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Which model
+        type: choice
+        options: [zero-shot, fish-detector]
+      target:
+        description: A published version's gs:// folder, or a registered version number
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Gate, promote and deploy
+    runs-on: ubuntu-latest
+    # One Google Cloud change at a time, shared with Deploy app
+    concurrency:
+      group: gcp-deploy
+      cancel-in-progress: false
+    timeout-minutes: 60
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      GCP_ZONE: ${{ vars.GCP_ZONE || 'us-central1-a' }}
+      MODEL: ${{ github.event.client_payload.model || inputs.model }}
+      TARGET: ${{ github.event.client_payload.folder || inputs.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the deployment key where the deployment container looks
+        env:
+          KEY: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+        run: |
+          if [[ -z "${GCP_PROJECT}" ]]; then echo "::error::Set the repository variable GCP_PROJECT"; exit 1; fi
+          mkdir -p "${RUNNER_TEMP}/secrets"
+          (umask 077 && printf '%s' "${KEY}" >"${RUNNER_TEMP}/secrets/deployment.json")
+          echo "SECRETS_DIR=${RUNNER_TEMP}/secrets" >>"${GITHUB_ENV}"
+      # promote-and-deploy.sh checks MODEL and TARGET before using them
+      - name: Register, gate, promote and deploy
+        working-directory: src/deployment
+        run: ./docker-shell.sh ./scripts/promote-and-deploy.sh "${MODEL}" "${TARGET}"
+      - name: Report
+        if: always()
+        run: cat src/deployment/.local/promote-report.md >>"${GITHUB_STEP_SUMMARY}" 2>/dev/null || true

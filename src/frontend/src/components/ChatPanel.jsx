@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import RichText from './RichText.jsx';
 import { AskWhereCard, ChooseListCard, ConfirmWhereCard, CropCard, GuessesCard, MoreFishCard, PlaceCard, SetLocationCard } from './Cards.jsx';
-import { ExternalIcon, RetryIcon, SendIcon } from './Icons.jsx';
+import { ChevronIcon, ExternalIcon, RetryIcon, SendIcon } from './Icons.jsx';
 import { LogoMark } from './Logo.jsx';
 import PhotoPicker from './PhotoPicker.jsx';
 
@@ -10,10 +10,20 @@ const MAX_QUESTION = 1000;
 // Cards that wait on the angler: no suggested questions while one is open
 const WAITING = new Set(['askWhere', 'confirmWhere', 'chooseList', 'crop']);
 
-function Sources({ sources, highlighted }) {
+/**
+ * An answer's sources, folded to one line ("3 sources · Florida, Federal") until opened, so they don't
+ * crowd the answer. Tapping a citation in the answer opens them and highlights the one it points to.
+ */
+function Sources({ sources, highlighted, open, onToggle }) {
+    const places = [...new Set(sources.map((s) => s.state).filter(Boolean))].join(', ');
     return (
-        <div className="sources">
-            <span className="sources-title">Sources</span>
+        <div className={`sources ${open ? 'open' : ''}`}>
+            <button type="button" className="sources-toggle" aria-expanded={open} onClick={onToggle}>
+                <span className="sources-title">{sources.length === 1 ? '1 source' : `${sources.length} sources`}</span>
+                {places && <span className="sources-places">{places}</span>}
+                <ChevronIcon className="sources-chevron" />
+            </button>
+            {open && (
             <ol>
                 {sources.map((source, i) => {
                     const label = `${source.state} – ${source.title}${source.section ? `, ${source.section}` : ''}`;
@@ -27,15 +37,18 @@ function Sources({ sources, highlighted }) {
                     );
                 })}
             </ol>
+            )}
         </div>
     );
 }
 
 function BotMessage({ item, busy, onRetry }) {
     const [highlighted, setHighlighted] = useState(null);
+    const [open, setOpen] = useState(false);
     const timer = useRef(null);
     useEffect(() => () => clearTimeout(timer.current), []);
     const cite = (n) => {
+        setOpen(true);
         setHighlighted(n);
         clearTimeout(timer.current);
         timer.current = setTimeout(() => setHighlighted(null), 2200);
@@ -43,7 +56,9 @@ function BotMessage({ item, busy, onRetry }) {
     return (
         <div className={`bubble bot ${item.error ? 'error' : ''}`}>
             <div className="rich"><RichText text={item.text} sources={item.sources} onCite={cite} /></div>
-            {item.sources && item.sources.length > 0 && <Sources sources={item.sources} highlighted={highlighted} />}
+            {item.sources && item.sources.length > 0 && (
+                <Sources sources={item.sources} highlighted={highlighted} open={open} onToggle={() => setOpen((o) => !o)} />
+            )}
             {item.retry && (
                 <button type="button" className="chip retry" disabled={busy}
                     onClick={() => onRetry(item.id, item.retry.message)}><RetryIcon /> Try again</button>
@@ -94,6 +109,9 @@ function Item({ item, convo }) {
     }
 }
 
+// Items the angler started: when one appears, the chat follows to the end again
+const FROM_ANGLER = new Set(['user', 'image']);
+
 const FROM_BOT = new Set(['bot', 'typing', 'place', 'askWhere', 'confirmWhere', 'chooseList', 'crop', 'moreFish', 'setLocation', 'guesses']);
 
 function Composer({ busy, onSend, onPhoto }) {
@@ -108,7 +126,12 @@ function Composer({ busy, onSend, onPhoto }) {
         el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
         el.style.overflowY = el.scrollHeight > 160 ? 'auto' : 'hidden';
     }, [text]);
-    useEffect(() => { if (!busy && box.current) box.current.focus({ preventScroll: true }); }, [busy]);
+    // Ready for the next question: focus the box, but only with a mouse or trackpad. On a phone that
+    // would open the keyboard uninvited (and hide the tab bar, which steps aside while typing).
+    useEffect(() => {
+        const finePointer = typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches;
+        if (!busy && box.current && finePointer) box.current.focus({ preventScroll: true });
+    }, [busy]);
 
     const submit = (e) => {
         e.preventDefault();
@@ -145,19 +168,44 @@ export default function ChatPanel({ convo }) {
     const { items, busy, suggestions, send, addPhoto } = convo;
     const scroller = useRef(null);
     const [dragging, setDragging] = useState(false);
+    // An answer too tall to fit is shown from its top, and the chat stays there while it's read
+    // (no following the end) until the angler sends something or scrolls to the end themselves
+    const anchored = useRef(false);
 
     // Keep the newest message in view (also once a photo has loaded)
     const scrollToEnd = () => {
         const el = scroller.current;
-        if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        if (el && !anchored.current) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     };
-    useEffect(scrollToEnd, [items]);
+    // Before the browser paints, so the end-following below never jumps past a new answer first
+    useLayoutEffect(() => {
+        const el = scroller.current;
+        const last = items[items.length - 1];
+        if (!el || !last) {
+            anchored.current = false;
+            return;
+        }
+        if (FROM_ANGLER.has(last.type)) anchored.current = false;
+        if (last.type === 'bot' && last.answer && el.lastElementChild) {
+            // The answer's top a little below the top of the chat, or the end if it all fits
+            const row = el.lastElementChild.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+            const end = el.scrollHeight - el.clientHeight;
+            const top = Math.max(0, Math.min(row - 12, end));
+            anchored.current = top < end - 1;
+            el.scrollTo({ top, behavior: 'smooth' });
+            return;
+        }
+        scrollToEnd();
+    }, [items]);
     useEffect(() => {
         const el = scroller.current;
         if (!el || typeof MutationObserver === 'undefined') return undefined;
         let atEnd = true;
-        const onScroll = () => { atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
-        const observer = new MutationObserver(() => { if (atEnd) el.scrollTo({ top: el.scrollHeight }); });
+        const onScroll = () => {
+            atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            if (el.scrollHeight - el.scrollTop - el.clientHeight < 4) anchored.current = false;   // read to the end
+        };
+        const observer = new MutationObserver(() => { if (atEnd && !anchored.current) el.scrollTo({ top: el.scrollHeight }); });
         observer.observe(el, { childList: true, subtree: true });
         el.addEventListener('scroll', onScroll, { passive: true });
         return () => { observer.disconnect(); el.removeEventListener('scroll', onScroll); };

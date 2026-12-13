@@ -45,7 +45,37 @@ function Feedback({ info, busy, onFeedback }) {
     );
 }
 
-function SpeciesSummary({ info, busy, onFeedback }) {
+/** Save this catch to the log, once; then say it's there, with a way to see it. */
+function LogButton({ logged, busy, onLog, onViewLog }) {
+    if (logged) {
+        return (
+            <p className="feedback-thanks log-saved">
+                <span className="log-saved-long">In your log.{' '}</span>
+                {onViewLog && (
+                    <button type="button" className="link-button" onClick={onViewLog} aria-label="View log">
+                        <span className="log-saved-long">View log</span>
+                        {/* phones: one short link, so it fits the catch strip's second line */}
+                        <span className="log-saved-short" aria-hidden="true">✓ In your log</span>
+                    </button>
+                )}
+            </p>
+        );
+    }
+    return (
+        <button type="button" className="btn btn-secondary btn-small log-add" disabled={busy} onClick={onLog}
+            aria-label="Add to my log">
+            {/* the short label fits the catch strip's second line on a phone */}
+            <span className="log-add-long">Add to my log</span>
+            <span className="log-add-short" aria-hidden="true">+ Log</span>
+        </button>
+    );
+}
+
+const EYEBROW = { log: 'From your log', explore: 'Asking about' };
+
+function SpeciesSummary({ info, busy, onFeedback, onLog, onViewLog, logged }) {
+    // Feedback is a labelled photo: only for a fish identified from a photo in this conversation
+    const canCorrect = Boolean(onFeedback && info.photo);
     if (info.identifying) {
         return (
             <div className="species species-loading" aria-live="polite">
@@ -58,7 +88,7 @@ function SpeciesSummary({ info, busy, onFeedback }) {
     if (info.species) {
         return (
             <div className="species">
-                <span className="eyebrow">Your catch</span>
+                <span className="eyebrow">{EYEBROW[info.from] || 'Your catch'}</span>
                 <h2 className="species-name">{info.species}</h2>
                 {info.scientificName && info.scientificName !== info.species &&
                     <p className="species-sci">{info.scientificName}</p>}
@@ -69,7 +99,9 @@ function SpeciesSummary({ info, busy, onFeedback }) {
                     </div>
                 )}
                 {info.corrected && <p className="species-sci species-help">As you told us.</p>}
-                {onFeedback && !info.corrected && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
+                {canCorrect && !info.corrected && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
+                {(onLog || logged) &&
+                    <LogButton logged={logged} busy={busy} onLog={onLog} onViewLog={onViewLog} />}
             </div>
         );
     }
@@ -83,7 +115,7 @@ function SpeciesSummary({ info, busy, onFeedback }) {
                         <li key={g.name}><span>{g.name}</span><span>{percent(g.confidence)}</span></li>
                     ))}
                 </ul>
-                {onFeedback && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
+                {canCorrect && <Feedback info={info} busy={busy} onFeedback={onFeedback} />}
             </div>
         );
     }
@@ -127,7 +159,7 @@ function CatchList({ catches, activeKey, busy, onSelect }) {
                                 disabled={busy && !active} onClick={() => onSelect(c.key)}
                                 aria-label={active ? `${name}: asking about this one` : `Ask about ${name}`}
                                 title={active ? `${name}: asking about this one` : `Ask about ${name}`}>
-                                <img src={c.photoUrl} alt="" />
+                                {c.photoUrl ? <img src={c.photoUrl} alt="" /> : <FishIcon />}
                             </button>
                         </li>
                     );
@@ -138,7 +170,8 @@ function CatchList({ catches, activeKey, busy, onSelect }) {
 }
 
 /** The catch at a glance: photo, species, where and when. A side panel on wide screens, a strip on narrow ones. */
-export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect, onFeedback }) {
+export default function CatchPanel({ info, catches = [], activeKey, busy, onChangeLocation, onPhoto, onSelect, onFeedback,
+                                     onLog, onViewLog, logged = false }) {
     const place = info.place;
     return (
         <aside className="catch panel" aria-label="Your catch">
@@ -156,7 +189,8 @@ export default function CatchPanel({ info, catches = [], activeKey, busy, onChan
             )}
 
             <div className="catch-body">
-                <SpeciesSummary info={info} busy={busy} onFeedback={onFeedback} />
+                <SpeciesSummary info={info} busy={busy} onFeedback={onFeedback} onLog={onLog} onViewLog={onViewLog}
+                    logged={logged} />
 
                 <dl className="catch-facts">
                     <div>

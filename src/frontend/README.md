@@ -55,9 +55,15 @@ npm run build                              # production bundle in dist/
    The conversation continues. A new photo with GPS uses its own location; one without GPS keeps the last catch's location, with **Change**. The newest fish becomes the one the questions are about. To go back to an earlier fish, pick its thumbnail under **Your catches**, or tap its photo in the chat on a phone. **Start over** (or the logo) begins a new conversation.
 6. **Chat:**
    - Answers render light Markdown (bold, lists).
-   - `[1]` citations are buttons that highlight the matching entry in the linked **Sources** list.
+   - Under each answer, its sources are folded to one line ("2 sources · Florida, Federal"); tapping it opens the linked list.
+   - `[1]` citations are buttons that open the sources and highlight the matching one. At most two sit side by side.
+   - A new answer too tall to fit is shown from its top, and the chat stays there while it's read; otherwise the chat follows the newest message.
    - Suggested questions appear above the input box.
-   - The box grows as you type. Enter sends; Shift+Enter starts a new line.
+   - The box grows as you type. Enter sends; Shift+Enter starts a new line. With a mouse or trackpad it's focused for the next question; on a touch screen it waits for a tap, so no keyboard opens uninvited.
+   - On phones the catch panel is two short lines (photo, name and place; then **Wrong species?** and **+ Log**), so the chat gets most of the screen.
+7. **Explore** (tab): an OpenStreetMap map (Leaflet, loaded only when the tab opens). Tap where you're fishing, **Use my location**, or choose a state or federal waters. The panel lists the species recorded there, regulated ones first, with search and filters (with rules only, nearby waters, fish or shellfish), 40 at a time. Near a boundary it offers the other side. **Rules** opens the chat with that place set and asks about that species.
+8. **My log**: **Add to my log** in the catch panel saves a catch with a 320 px copy of the photo (if there is one), the place and the date: an identified fish, or one asked about from Explore. **Log a catch** enters one by hand, photo optional (from the gallery or the camera), and **Edit** changes any of them. The log lists them newest first with a note per catch (saved as you type, and right away if the page is hidden or closed), **Rules**, delete with undo, and **Download CSV**. It's kept in `localStorage`, so it stays in that browser on that device, with no account; up to 300 catches.
+9. **Tabs and addresses**: **Identify**, **Explore** and **My log** are tabs, a pill beside the logo on wide screens and a bar along the bottom on phones (`components/Tabs.jsx`), which steps aside while the angler types so the chat keeps the room; **Identify** returns to the chat in progress, if there is one (**Start over** begins a new one), and **My log** shows how many catches are saved. Each view has its own address (`#/`, `#/chat`, `#/explore`, `#/log`; a hash, since the production server only serves files), so the browser's or phone's Back button returns to the previous view and a refresh keeps Explore (at the place picked last) or the log. A chat asked from Explore or the log is about that fish (the catch panel names it, the suggested questions are about it). A chat can't survive a refresh, so `#/chat` then shows the start screen.
 
 **Loading and errors:**
 - Long calls show animated "typing" dots with what is happening ("Identifying your fish…"), plus a light sweeping over the photo while it's identified.

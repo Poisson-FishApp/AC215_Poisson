@@ -127,7 +127,7 @@ flowchart TD
 | 2 | Location | With GPS in the photo: the place and date, with **Change**. Without: *use my current location*, *choose from a list* or *skip*. Near a boundary (state vs. federal waters), both sides are offered | `POST /locate/photo`; then `POST /locate` (device GPS or the choice); `GET /jurisdictions` for the list |
 | 3 | Crop | The photo with the detector's box drawn on it: drag its edges to adjust, tap another fish if several were found, then confirm, or use the full photo. Skipped when no fish is found or the detector is off | `POST /detect` (once per photo) |
 | 4 | Species | Confident: the common and scientific names and a match bar. Not confident: the top guesses with percentages. Changing the location later identifies the fish again. **Wrong species?** lets the angler name the fish: the photo and correction are kept as a labelled example, and the questions switch to that species. With more fish in the photo, "identify the next one too?" starts another catch from the next box | `POST /predict` (photo + jurisdiction); `POST /feedback` |
-| 5 | First answer | Whether the fish can be kept, size and bag limits and seasons for that place and date, with `[1]`-style citations and a Sources list | `POST /chat` with no message, the species, its `rag_keys` and the location |
+| 5 | First answer | A short, fixed shape: whether the fish can be kept, its size and bag limits and season for that place and date, each with a `[1]`-style citation, and the sources folded to one line | `POST /chat` with no message, the species, its `rag_keys` and the location |
 | 6 | Chat | Follow-up questions; suggested questions above the input box; another photo can be added at any time and becomes the fish the questions are about | `POST /chat` with the message and history |
 
 **Flow 2: ask a question without a photo.** From the start screen, **Ask a regulations question** opens
@@ -137,6 +137,10 @@ and the regulations assistant answers from the documents of the state named in t
 **Flow 3: several fish in one trip.** During the chat the angler adds another photo (the photo button,
 **Add another fish**, drag-and-drop or paste). It runs steps 2–5 again and keeps the conversation; a photo
 without GPS reuses the last catch's location. Earlier fish stay under **Your catches**.
+
+**Flow 4: explore a place.** The **Explore** tab shows an OpenStreetMap map. The angler taps where they're fishing, uses the phone's location, or picks a state or federal waters from a list (`POST /locate`). The panel lists the species recorded there, from the same per-jurisdiction tiers the classifier weighs by (`GET /species`): those with regulations first, searchable, with shellfish and nearby waters as filters. **Rules** on a species opens the chat with that place set and its regulations asked.
+
+**Flow 5: the catch log.** **Add to my log** in the catch panel saves the fish (identified from a photo, or asked about from Explore) with a small copy of the photo, the place and the date; **Log a catch** on the log screen enters one by hand, photo optional. **My log** lists every logged catch with a note (saved as you type), **Rules** to ask about it again (a chat about that fish, with a button back to the log), edit, delete with undo, and a CSV download. Identify, Explore and My log are tabs (beside the logo on wide screens, along the bottom on phones), and each view has its own address (`#/explore`, `#/log`, ...), so Back moves between them. The log lives in the browser's `localStorage`: no account and nothing on a server, so it stays on that device.
 
 **When something goes wrong,** the flow degrades instead of stopping: without the location service it goes
 to the list or carries on without a location; without the detector it skips the crop; a failed
@@ -381,8 +385,8 @@ sequenceDiagram
     Note over API: Size limits (422), rate limit (429)
     API->>RAG: POST /chat {question: null, species, rag_keys, location, history: []}
     RAG->>RAG: Filter chunks by Florida + federal and species tags, retrieve top 10
-    RAG->>G: Prompt (excerpts, location, catch date)
-    G-->>RAG: Answer citing excerpts
+    RAG->>G: Prompt (knowledgebase entries, location, catch date, first-answer format)
+    G-->>RAG: Answer citing entries
     RAG-->>API: {answer, sources (cited only, renumbered)}
     API-->>FE: ChatResponse
     FE-->>A: First answer with [1] citations and Sources
@@ -404,7 +408,7 @@ sequenceDiagram
     API->>API: Validate sizes, count rate limit, log request (no question text)
     API->>RAG: POST /chat (forwarded, with an ID token on Cloud Run)
     RAG->>RAG: State named in the question wins over the location -> Georgia + federal
-    RAG->>G: Prompt with the last 6 turns and the new excerpts
+    RAG->>G: Prompt with the last 6 turns and the new entries
     G-->>RAG: Answer
     RAG-->>API: {answer, sources}
     API-->>FE: 200 ChatResponse
@@ -436,6 +440,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 | `POST` | `/locate/photo` | multipart: `file` (original photo), `client_date?` (`YYYY-MM-DD`) | `LocationContext` | `400` not an image / empty; `503` location service down |
 | `POST` | `/locate` | JSON: `{latitude, longitude, accuracy_m?}` **or** `{jurisdiction, nearest_state?}`; optional `catch_date`, `photo_taken_at`, `client_date` | `LocationContext` | `400` unknown jurisdiction or bad date; `422` impossible coordinates or both/neither kind; `503` |
 | `GET` | `/jurisdictions` | | `{"states": [51], "federal": [7], "outside": "Outside US waters"}` | `503` |
+| `GET` | `/species` | query `jurisdiction` | `{jurisdiction, label, home: [...], nearby: [...]}`, each `{species, common_name, scientific_name, kind, rag_keys, regulated}`, regulated first | `400` unknown jurisdiction; `422` missing; `503` |
 | `POST` | `/detect` | multipart: `file` | `{enabled, found, width, height, box?: [x1, y1, x2, y2], confidence?, boxes: [{box, confidence}]}` (every fish, most confident first; `box` is the first) | `400` not an image; detector down → `200 {enabled: false}` |
 | `POST` | `/feedback` | multipart: `file` (the photo as classified), `correct` (the angler's species name), `predicted?`, `confidence?`, `jurisdiction?`, `model?`, `note?` | `{stored, id}` | `400` not an image / empty; `422` over the size limits; `429` rate limit |
 | `POST` | `/predict` | multipart: `file`, `jurisdiction?`; query `crop` (bool) | `{species, confidence, common_name, scientific_name, confirmed, rag_keys, tier, top_k: [...], model}` | `400` not an image / unknown jurisdiction; `502` identifier error; `503` identifier unavailable or slower than 180 s |
@@ -460,7 +465,7 @@ Full field descriptions: [src/api-service/README.md](../src/api-service/README.m
 
 | Service | Endpoint | Request | Response |
 |---|---|---|---|
-| location-service | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions`, `GET /health` | as above | `LocationContext`; `/health`: `{status, release, jurisdictions}` |
+| location-service | `POST /locate/photo`, `POST /locate`, `GET /jurisdictions`, `GET /species`, `GET /health` | as above | `LocationContext`; `/species` from the release's `classes.csv`; `/health`: `{status, release, jurisdictions, species}` |
 | detector-service | `POST /detect`, `GET /health` | multipart `file` | as above (`boxes`: duplicates merged by NMS, at most `DETECTOR_MAX_BOXES`); `/health`: `{status, enabled, model}` |
 | zero-shot-deploy | `POST /predict?state=&top_k=`, `GET /health` | multipart `file` | `{species, common_name, scientific_name, confidence, tier, confirmed, rag_keys, state, top_k, model}` |
 | rag-service | `POST /chat`, `GET /health` | JSON `{question, species, rag_keys, location, history}` | `{answer, sources}`; `/health`: `{status, chromadb, chunks, index}` |

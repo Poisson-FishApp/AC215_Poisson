@@ -12,7 +12,15 @@ export function parseInline(text) {
     const pieces = [];
     let last = 0;
     for (const match of text.matchAll(INLINE_RE)) {
-        if (match.index > last) pieces.push({ type: 'text', text: text.slice(last, match.index) });
+        const between = text.slice(last, match.index);
+        const previous = pieces[pieces.length - 1];
+        if (match[4] !== undefined && previous && previous.type === 'cite' && !between.trim()) {
+            // [1][4] or [1] [4]: one group of citations
+            previous.numbers.push(...match[4].split(/\s*,\s*/).map(Number));
+            last = match.index + match[0].length;
+            continue;
+        }
+        if (match.index > last) pieces.push({ type: 'text', text: between });
         if (match[1] !== undefined) pieces.push({ type: 'bold', text: match[1] });
         else if (match[2] !== undefined) pieces.push({ type: 'italic', text: match[2] });
         else if (match[3] !== undefined) pieces.push({ type: 'italic', text: match[3] });

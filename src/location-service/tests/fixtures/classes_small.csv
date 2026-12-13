@@ -1,0 +1,7 @@
+class_key,common_name,scientific_name,rank,kind,description,rag_keys,states,source,home_states,nearby_states
+red_drum,red drum,Sciaenops ocellatus,Species,fish,,red_drum|drums,Florida|Texas,rag,Florida|Texas|Federal - Gulf,Georgia
+pinfish,pinfish,Lagodon rhomboides,Species,fish,,,,gbif,Florida|Federal - Gulf,Georgia
+blue_crab,blue crab,Callinectes sapidus,Species,shellfish,,blue_crab,Florida|Maryland,rag,Florida|Maryland,Delaware
+striped_bass,striped bass,Morone saxatilis,Species,fish,,striped_bass,Massachusetts,rag,Massachusetts|Maryland,Florida
+procambarus_clarkii,,Procambarus clarkii,Species,shellfish,,,,gbif,Florida,
+non_fish,not a fish,,,,,,,rag,Florida|Georgia|Massachusetts|Maryland|Texas,

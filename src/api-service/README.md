@@ -25,6 +25,7 @@ This runs `docker compose up --build api-service` from the root `docker-compose.
 | `POST` | `/locate/photo` | form data: `file` (the original photo), optional `client_date` (`YYYY-MM-DD`) | a `LocationContext` |
 | `POST` | `/locate` | JSON: `{"latitude", "longitude", "accuracy_m"}` (device GPS) or `{"jurisdiction", "nearest_state"}` (the angler's choice); optional `catch_date`, `photo_taken_at`, `client_date` | a `LocationContext` |
 | `GET` | `/jurisdictions` | | `{"states": [...], "federal": [...], "outside": "Outside US waters"}` |
+| `GET` | `/species` | query `jurisdiction`: a state, `Federal - <region>` or `none` | `{jurisdiction, label, home: [...], nearby: [...]}`, each `{species, common_name, scientific_name, kind, rag_keys, regulated}`, regulated first; from location-service. Responses over 2 KB are gzip-compressed |
 
 The request and response models are in `api/main.py`.
 
@@ -124,9 +125,13 @@ With `GOOGLE_CLIENT_ID` set, the app asks the angler to sign in with Google firs
 
 `401` means no token, or an invalid or expired one (the app shows the sign-in screen again); `403` means a valid Google account that isn't allowed. The private services are unaffected: the API still calls them with its own service account's token.
 
-To turn it on: create an OAuth client (APIs & Services › Credentials › Create credentials › OAuth client ID › Web application) with the frontend's URLs as **Authorized JavaScript origins** (both of Cloud Run's addresses, and `http://localhost:8080` to try it locally), then deploy with it:
+To turn it on:
+
+1. Create an OAuth client: Google Auth Platform › Clients › Create client › Web application, with **Authorized JavaScript origins** `https://poisson.lol` (and `http://localhost:8080` to try it locally). The consent screen's audience is External, published ("In production"); Poisson only asks for the name, email and photo, which need no review.
+2. Deploy to the cluster with it. It goes into the `poisson-config` ConfigMap, which api-service reads and the frontend's `serve.sh` writes into `config.js`:
 
 ```bash
-GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ALLOWED_DOMAINS=g.harvard.edu ./deploy.sh api-service
-GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ./deploy.sh frontend
+GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com ALLOWED_DOMAINS=g.harvard.edu ./scripts/deploy-k8s.sh   # in src/deployment
 ```
+
+Leave both lists empty to let any Google account in. On Cloud Run, `deploy.sh api-service` and `deploy.sh frontend` take the same variables.

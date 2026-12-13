@@ -45,7 +45,7 @@ Three principles hold throughout:
 | Tool | Used for |
 |---|---|
 | [pytest](https://docs.pytest.org/) | All Python tests (unit, integration, system) |
-| [pytest-cov](https://pytest-cov.readthedocs.io/) (coverage.py) | Python coverage reports (terminal, XML, HTML) and the 50% minimum |
+| [pytest-cov](https://pytest-cov.readthedocs.io/) (coverage.py) | Python coverage reports (terminal, XML, HTML) and the 70% minimum |
 | FastAPI's `TestClient` (httpx) | Integration tests: calls a service's app in-process, without starting a server |
 | [httpx](https://www.python-httpx.org/) | System tests: real HTTP requests to the running containers |
 | [Vitest](https://vitest.dev/) + [Testing Library](https://testing-library.com/) + jsdom | Frontend tests: components and helpers |
@@ -91,7 +91,7 @@ src/frontend/src/
 ├── App.test.jsx             # the app's screens and flow, with the API mocked
 ├── SignIn.test.jsx          # the app with sign-in on: Google's button and the API mocked
 ├── hooks/useAuth.test.js    # reading Google's token, and when sign-in is on
-├── components/*.test.jsx    # one component on its own: the catch panel, the box editor, the crop and more-fish cards
+├── components/*.test.jsx    # one component on its own: catch panel, box editor, crop cards, explore, map, log
 └── lib/*.test.js            # formatting and rich-text helpers
 ```
 
@@ -101,12 +101,12 @@ Counts as of this writing; CI's run page shows the current ones.
 
 | Suite | Unit | Integration | System | Line coverage |
 |---|---:|---:|---:|---:|
-| api-service | 32 | 75 | 5 | 96% |
-| location-service | 43 | 6 | — | 83% |
+| api-service | 34 | 80 | 5 | 97% |
+| location-service | 52 | 8 | — | 88% |
 | detector-service | 15 | 7 | — | 83% |
 | zero-shot-deploy | 26 | 8 | — | 85% |
-| llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 76% |
-| frontend | 69 (Vitest) | | | 85% |
+| llm-rag (rag-service, refresh job) | 108 | 26 (+61 live, opt-in) | — | 77% |
+| frontend | 125 (Vitest) | | | 88% |
 
 - **api-service.**
   - *Unit:* which client IP the rate limit counts; the limiter's window, per-client counts, off switch and memory cleanup; ID tokens only for `https://` services, reused and refreshed; log severity and the Cloud Logging JSON format; what the request models accept and refuse.
@@ -122,7 +122,7 @@ Counts as of this writing; CI's run page shows the current ones.
   - *Unit:* each class's tier (home / nearby / elsewhere) for a state, `non_fish` home everywhere, unknown states refused; the tier weights as log-priors, computed once per state; the answer: the class the model sees, confidences as a softmax, `top_k` sorted and capped, `confirmed` only at or above the threshold and never for `non_fish`, the RAG keys; that a state multiplies each class's probability by its tier's weight and can change the answer; decoding (RGB, PNG with alpha, the EXIF rotation, non-images refused); finding the newest complete release in the bucket, downloading the release and the BioCLIP weights it names once (cached files skipped, a pinned release never lists the bucket); loading a release from disk, the `CONFIDENCE_THRESHOLD` override, and refusing a release whose features don't match its classes.
   - *Integration:* `/health`; `/predict` with `state` and `top_k`; `400` for an unknown state, an empty or unreadable upload; `422` without a file.
 - **llm-rag.**
-  - *Unit:* citation renumbering, state detection in questions, location handling, recent-history trimming; species-tag fingerprints; the regulation-discovery agent, its tools (allowed domains, path-limited publisher domains, bot-protection detection, link listing, PDF inspection) and the review and apply steps (review-only sources never pre-approved); change detection in the regional download; the refresh job (`refresh.py`): its gate, bucket sync, report and GitHub calls, and whole runs with stand-ins (a published run with its PR, a failed gate, a dry run, a crash).
+  - *Unit:* citation renumbering, merging a document's chunks into one source and capping citation runs, the first answer's short format, the note for a question about another state than the catch's, state detection in questions, location handling, recent-history trimming; species-tag fingerprints; the regulation-discovery agent, its tools (allowed domains, path-limited publisher domains, bot-protection detection, link listing, PDF inspection) and the review and apply steps (review-only sources never pre-approved); change detection in the regional download; the refresh job (`refresh.py`): its gate, bucket sync, report and GitHub calls, and whole runs with stand-ins (a published run with its PR, a failed gate, a dry run, a crash).
   - *Integration:* rag-service's `/chat` and `/health` with a fake index and Gemini (`200`, `400`, `502`, `503`, size limits); publishing and fetching the index with a real in-process ChromaDB, refusing mismatched versions and unsafe archives; the species lists packed with an index and used by rag-service.
   - *Live (opt-in):* every state agency's entry URL against the real websites.
 - **System (the running app).**
@@ -135,7 +135,8 @@ Counts as of this writing; CI's run page shows the current ones.
   - *Flows* (`App.test.jsx`): the whole app rendered with the API mocked. The start screen, photo and skip paths, the location and crop steps, chat rendering with linked sources, retry, several fish in one conversation; the detector finding two fish (the boxes on the photo, the chosen one identified, the next one offered and identified without asking the detector again, declining the crop); correcting the species (the feedback sent with the photo, prediction and context, then the corrected species' regulations; a failed send reported). These are the frontend's integration tests: they prove the screens chain together, but a failure says "the photo flow broke", not where.
   - *Components* (`components/*.test.jsx`): one component rendered on its own with fake props and callbacks, so every branch is pinned down and a failure names the component and the state. The catch panel: each state of a catch (no photo, identifying, a species with its scientific name and confidence, the top three of the guesses, no fish found), that a scientific name equal to the common name isn't repeated, the picker ignoring a non-image, the location line (place, date, federal-waters label, the Change button calling back once), the catch list with several fish (the active one marked, switching passes its key), which controls freeze while the app is busy, and the "Wrong species?" form (the other guesses as suggestions, the trimmed name sent, cancel, the thanks and failure states). The box editor: the box arithmetic (move, resize from an edge or corner, never smaller than a fish or outside the image), the photo shown unrotated with the chosen box and the other fish, choosing another fish, dragging and resizing in image pixels, nothing once disabled. The crop card (confirm the chosen box, pick another fish, decline, frozen once answered) and the "another fish" card.
   - *Sign-in* (`SignIn.test.jsx`, `hooks/useAuth.test.js`): with a client ID set, the sign-in screen comes first, with Google's button for our client; the token checked with the API, then the app with the account in the top bar; still signed in after a reload; an account the API refuses turned away; an expired credential rejected without asking the API; signing out (token forgotten, no auto sign-in, a new conversation); back to sign-in when the API refuses the token mid-session; with no client ID, straight to the app. Google's script is faked.
-  - *Helpers* (`lib/*.test.js`): the formatting and rich-text functions.
+  - *Explore and the log*: the explore screen with the map and API faked (a tapped point located, then its species; choosing from the list; search, rules-only, nearby and kind filters; paging; the other side of a boundary; outside US waters; failures; asking about a species), the map with Leaflet faked (OpenStreetMap tiles, a tap passed on with the longitude wrapped, ignored while disabled, the pin dropped, moved and removed), the log screen (empty state, entries, notes saved as you type and when the page is hidden, logging and editing a catch by hand, delete and undo, asking about a catch, the CSV download), the log hook (a catch entered by hand, editing), and app flows: logging an identified catch, finding it under My log and asking about it as that catch; logging a fish from Explore; exploring, asking in the chat and going back to the map at the same place; each view's address, Back, and a refresh on a chat; the tabs (switching, the one shown, Identify returning to the chat in progress); the sources folded under an answer and opened by a citation; and the chat panel's scrolling (a tall answer shown from its top, a short one followed to the end).
+  - *Helpers* (`lib/*.test.js`): the formatting and rich-text functions, and the log's storage (round trip, damaged storage, the summary, the CSV's quoting and formula guard, ids).
 
 ## Running the tests yourself
 
@@ -207,11 +208,12 @@ cd src/api-service && uv run pytest tests/unit tests/integration --cov --cov-rep
 open htmlcov/index.html   # line-by-line: what ran and what didn't
 ```
 
-In Docker, as CI does it: `docker run --rm poisson-api-service:test pytest tests/unit tests/integration --cov --cov-fail-under=50`.
+In Docker, as CI does it: `docker run --rm poisson-api-service:test pytest tests/unit tests/integration --cov --cov-fail-under=70`.
 
-**The minimum is 50% line coverage for each backend service** (api-service, location-service,
+**The minimum is 70% line coverage for each backend service**, the course's requirement for API and backend
+code (api-service, location-service,
 detector-service, zero-shot-deploy, rag-service), measured over its unit and integration tests together; CI fails below it
-(`--cov-fail-under=50`). What's measured is set in each service's `pyproject.toml` under
+(`--cov-fail-under=70`). What's measured is set in each service's `pyproject.toml` under
 `[tool.coverage.run]`:
 
 - api-service: the `api/` package.
@@ -256,7 +258,8 @@ build ─┬─ unit-tests ──┤
 | **build** | Builds each Python service's `test` image once (api-service, location-service, detector-service, rag-service, zero-shot-deploy), with layer caching, and shares it with the next jobs |
 | **unit-tests** | `pytest tests/unit` in each service's image |
 | **integration-tests** | `pytest tests/integration` in each service's image |
-| **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=50` in each image; HTML report saved |
+| **coverage** | `pytest tests/unit tests/integration --cov --cov-fail-under=70` in each image; HTML report saved |
+| **deployment** | `./docker-shell.sh ./scripts/check.sh` in `src/deployment`: shellcheck on the deployment scripts, Ruff on the Pulumi programs, and a render of the Kubernetes YAML (`kubectl kustomize k8s/gke`); no Google Cloud key |
 | **system-tests** | Starts `docker-compose.ci.yml`, checks http://localhost:8080 and http://localhost:9000 answer, runs `tests/system`, prints every container's log, stops the app |
 | **test-summary** | A table of every job's result; fails the run if any job failed |
 

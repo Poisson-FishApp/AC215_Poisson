@@ -126,15 +126,21 @@ def build():
 
 
 def upload(out):
-    """Upload a built release; release.json goes last, so a release only counts once it's complete."""
+    """Upload a built release; release.json goes last, so a release only counts once it's complete.
+    Returns the release's folder, gs://<bucket>/models/zero-shot/<release>/."""
     store = model_store.bucket()
     name = os.path.basename(out)
     for filename in ("classes.csv", "text_features.pt", "jurisdictions.geojson", "release.json"):
         blob_name = f"{GCS_PREFIX}/{name}/{filename}"
         print(f"Uploading {filename} -> gs://{model_store.GCS_BUCKET}/{blob_name}")
         store.blob(blob_name).upload_from_filename(os.path.join(out, filename), timeout=600)
-    print(f"Published {name}. zero-shot-deploy serves it as MODEL_RELEASE={name}, or as 'latest'.")
+    print(
+        f"Published {name}. To version it in the Vertex AI Model Registry (src/deployment, in its container):\n"
+        f"  ./scripts/models.sh register zero-shot gs://{model_store.GCS_BUCKET}/{GCS_PREFIX}/{name}/ [--promote]\n"
+        f"Locally, zero-shot-deploy serves it as MODEL_RELEASE={name}, or as 'latest'."
+    )
+    return f"gs://{model_store.GCS_BUCKET}/{GCS_PREFIX}/{name}/"
 
 
 def publish():
-    upload(build())
+    return upload(build())

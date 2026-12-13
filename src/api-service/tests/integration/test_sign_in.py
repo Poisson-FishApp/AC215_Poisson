@@ -70,6 +70,7 @@ def test_health_stays_public(sign_in_on):
     [
         ("get", "/me"),
         ("get", "/jurisdictions"),
+        ("get", "/species"),
         ("post", "/locate"),
         ("post", "/locate/photo"),
         ("post", "/detect"),

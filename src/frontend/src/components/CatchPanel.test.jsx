@@ -128,7 +128,8 @@ describe('several catches', () => {
 });
 
 describe('wrong species?', () => {
-    const identified = { photoUrl: 'blob:photo', species: 'Scup', confidence: 0.8,
+    const photo = new File(['fish'], 'scup.jpg', { type: 'image/jpeg' });
+    const identified = { photoUrl: 'blob:photo', photo, species: 'Scup', confidence: 0.8,
                          topK: [{ name: 'Scup', confidence: 0.8 }, { name: 'Pinfish', confidence: 0.1 }] };
 
     it('asks what the fish is and sends the name, with the other guesses as suggestions', async () => {
@@ -145,7 +146,7 @@ describe('wrong species?', () => {
 
     it('is offered for guesses too, and can be cancelled', async () => {
         const user = userEvent.setup();
-        panel({ photoUrl: 'blob:photo', guesses: [{ name: 'Scup', confidence: 0.4 }] });
+        panel({ photoUrl: 'blob:photo', photo, guesses: [{ name: 'Scup', confidence: 0.4 }] });
         await user.click(screen.getByRole('button', { name: 'None of these?' }));
         await user.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
@@ -169,5 +170,26 @@ describe('wrong species?', () => {
         expect(screen.queryByRole('button', { name: 'Wrong species?' })).not.toBeInTheDocument();
         panel(identified, { busy: true });
         expect(screen.getByRole('button', { name: 'Wrong species?' })).toBeDisabled();
+    });
+});
+
+describe('a fish asked about from Explore or the log', () => {
+    it('names the fish without offering a correction, since there is no photo to label', () => {
+        panel({ species: 'Red drum', from: 'explore' }, { onLog: vi.fn() });
+        expect(screen.getByText('Asking about')).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Red drum' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Wrong species?' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Add to my log' })).toBeInTheDocument();
+    });
+
+    it('says a fish from the log is already there, with a way back to it', async () => {
+        const user = userEvent.setup();
+        const onViewLog = vi.fn();
+        panel({ species: 'Red drum', from: 'log', photoUrl: 'data:image/jpeg;base64,xx' }, { logged: true, onViewLog });
+        expect(screen.getByText('From your log')).toBeInTheDocument();
+        expect(screen.getByText('In your log.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add to my log' })).not.toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'View log' }));
+        expect(onViewLog).toHaveBeenCalled();
     });
 });

@@ -1,37 +1,128 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import Scene from './components/Scene.jsx';
 import Logo from './components/Logo.jsx';
 import StartScreen from './components/StartScreen.jsx';
 import SignInScreen from './components/SignInScreen.jsx';
 import CatchPanel from './components/CatchPanel.jsx';
 import ChatPanel from './components/ChatPanel.jsx';
+import LogScreen from './components/LogScreen.jsx';
+import Tabs from './components/Tabs.jsx';
 import { BackIcon } from './components/Icons.jsx';
 import useAuth from './hooks/useAuth.js';
+import useCatchLog from './hooks/useCatchLog.js';
 import useConversation from './hooks/useConversation.js';
 import useMotion from './hooks/useMotion.js';
+import useRoute from './hooks/useRoute.js';
+
+// Explore brings the map library (Leaflet, ~150 KB): loaded only when someone opens it
+const ExploreScreen = lazy(() => import('./components/ExploreScreen.jsx'));
+
+// The views, each with its own address (hooks/useRoute.js): the start screen (#/), the photo and chat
+// flow (#/chat), Explore (#/explore) and the catch log (#/log). The tabs (components/Tabs.jsx) switch
+// between the three sections: Identify (the start screen, or the chat in progress), Explore and My log.
+// Back goes to the previous view, e.g. from a chat about a species back to the map it was picked on.
+// With sign-in on (hooks/useAuth.js), the sign-in screen comes first and replaces every view.
+
+const EXPLORE_KEY = 'poisson-explore-v1';   // the place last picked on the map, for this tab
+
+function loadExploreMemory() {
+    try {
+        return JSON.parse(sessionStorage.getItem(EXPLORE_KEY)) || null;
+    } catch {
+        return null;
+    }
+}
 
 export default function App() {
     const auth = useAuth();
     const convo = useConversation();
+    const log = useCatchLog();
+    const [route, go] = useRoute();
+    const [exploreMemory, setExploreMemory] = useState(loadExploreMemory);
     useMotion();
-    const signedOut = auth.status === 'signedOut' || auth.status === 'checking';
-    const inChat = !signedOut && convo.screen === 'chat';
 
-    // Signing out starts a new conversation, so the next person doesn't see this one
-    const signOut = () => {
+    const signedOut = auth.status === 'signedOut' || auth.status === 'checking';
+    const inChat = !signedOut && route === 'chat' && convo.screen === 'chat';
+    const tall = !signedOut && (route === 'explore' || route === 'log' || inChat);   // a shallower sky, so the panels get the room
+
+    // A chat can't be shown again after a refresh (it lived in this page): go to the start screen instead
+    useEffect(() => {
+        if (route === 'chat' && convo.screen !== 'chat') go('start', { replace: true });
+    }, [route, convo.screen, go]);
+
+    const rememberExplore = useCallback((memory) => {
+        setExploreMemory(memory);
+        try {
+            sessionStorage.setItem(EXPLORE_KEY, JSON.stringify(memory));
+        } catch {
+            // storage blocked: remembered until the page closes
+        }
+    }, []);
+
+    const goHome = () => {
         convo.goHome();
+        go('start');
+    };
+
+    // Signing out starts over, so the next person doesn't see this conversation
+    const signOut = () => {
+        goHome();
         auth.signOut();
     };
 
+    const startWithPhoto = (file) => {
+        convo.startWithPhoto(file);
+        go('chat');
+    };
+
+    const startChat = () => {
+        convo.startChat();
+        go('chat');
+    };
+
+    // The log's "Identify a fish": straight to a chat that's ready for a photo
+    const identifyFromLog = () => {
+        convo.startChat({ photoFirst: true });
+        go('chat');
+    };
+
+    // Explore and the log ask about a species in the chat, at the place they show
+    const askAbout = (question, place, fish) => {
+        convo.startChatAbout(question, place, fish);
+        go('chat');
+    };
+
+    // Identify goes back to the chat in progress, if there is one
+    const tab = route === 'explore' || route === 'log' ? route : 'identify';
+    const selectTab = (id) => {
+        if (id === 'identify') go(convo.screen === 'chat' ? 'chat' : 'start');
+        else go(id);
+    };
+
+    const info = convo.catchInfo;
+    const fromLog = Boolean(info.logId && log.entries.some((e) => e.id === info.logId));
+    const canLog = Boolean(info.species) && !info.identifying && !fromLog;
+    const logCatch = () => log.add({
+        catchKey: convo.activeKey,
+        species: info.species,
+        scientificName: info.scientificName,
+        confidence: info.confidence,
+        corrected: info.corrected,
+        ragKeys: info.ragKeys,
+        place: info.place,
+        photo: info.croppedPhoto || info.photo,
+    });
+
     return (
-        // page-chat: a shallower sky on the chat page (styles/base.css), so the chat gets more room
-        <div className={`page ${inChat ? 'page-chat' : 'page-start'}`}>
-            <Scene start={!inChat} />
-            <div className={`app ${inChat ? 'app-chat' : 'app-start'}`}>
+        <div className={`page ${tall ? 'page-chat' : 'page-start'}`}>
+            <Scene start={!tall} />
+            <div className={`app ${tall ? 'app-chat' : 'app-start'}`}>
                 <header className="topbar">
-                    <Logo onClick={inChat ? convo.goHome : undefined} />
+                    <Logo onClick={tall ? goHome : undefined} />
+                    {!signedOut && <Tabs active={tab} onSelect={selectTab} logCount={log.entries.length} />}
                     <div className="topbar-actions">
                         {inChat && (
-                            <button type="button" className="btn btn-secondary btn-small topbar-back" onClick={convo.goHome}>
+                            <button type="button" className="btn btn-secondary btn-small topbar-back" onClick={goHome}>
                                 <BackIcon /> <span>Start over</span>
                             </button>
                         )}
@@ -54,15 +145,23 @@ export default function App() {
                 {signedOut ? (
                     <SignInScreen clientId={auth.clientId} message={auth.message}
                         checking={auth.status === 'checking'} onCredential={auth.signIn} />
+                ) : route === 'explore' ? (
+                    <Suspense fallback={<main className="explore" aria-busy="true" />}>
+                        <ExploreScreen onAsk={askAbout} memory={exploreMemory} onRemember={rememberExplore} />
+                    </Suspense>
+                ) : route === 'log' ? (
+                    <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog} />
                 ) : inChat ? (
                     <main className="workspace">
-                        <CatchPanel info={convo.catchInfo} catches={convo.catches} activeKey={convo.activeKey}
+                        <CatchPanel info={info} catches={convo.catches} activeKey={convo.activeKey}
                             busy={convo.busy} onChangeLocation={() => convo.changeLocation()}
-                            onPhoto={convo.addPhoto} onSelect={convo.selectCatch} onFeedback={convo.correctSpecies} />
+                            onPhoto={convo.addPhoto} onSelect={convo.selectCatch} onFeedback={convo.correctSpecies}
+                            onLog={canLog ? logCatch : undefined} onViewLog={() => go('log')}
+                            logged={fromLog || log.isLogged(convo.activeKey)} />
                         <ChatPanel convo={convo} />
                     </main>
                 ) : (
-                    <StartScreen onPhoto={convo.startWithPhoto} onChat={convo.startChat} />
+                    <StartScreen onPhoto={startWithPhoto} onChat={startChat} />
                 )}
             </div>
         </div>

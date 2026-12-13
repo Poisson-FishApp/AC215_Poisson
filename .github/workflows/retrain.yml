@@ -1,0 +1,193 @@
+# Retraining: the models' Vertex AI pipelines, which rebuild, evaluate and publish them (docs/ml-pipeline.md).
+#   - a push to main that changes a model's training code or data: its pipeline runs, publishing if it passes
+#   - Mondays: has the detector's training data grown enough since the production run? (retrain_policy.py)
+#   - Run workflow: either model, publishing or evaluating only; the detector's small CPU smoke run
+# A model that meets the thresholds is published, and its pipeline then starts the Promote workflow
+# (promote-model.yml): register, deployment gate against production, promote, deploy.
+#
+# AUTOMATIC RETRAINING IS OFF until the repository variable AUTO_RETRAIN is "true". Until then, pushes and the
+# weekly check only write what they would have run on the run's summary page. "[skip retrain]" in a push's
+# head commit message skips that push. Run workflow always runs.
+#
+# Needs, like Deploy app, under Settings > Secrets and variables > Actions:
+#   secret   GOOGLE_APPLICATION_CREDENTIALS   the deployment service account's key
+#   variable GCP_PROJECT                      ac215-poisson (GCP_REGION optional)
+#   variable AUTO_RETRAIN                     "true" to retrain automatically (absent: off)
+name: Retrain
+run-name: >-
+  Retrain (${{ github.event_name == 'workflow_dispatch' && format('{0}, by hand', inputs.model)
+  || github.event_name == 'schedule' && 'weekly data check' || github.event.head_commit.message }})
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/zero-shot/**", "src/fish-detection/**"]
+  schedule:
+    - cron: "0 13 * * 1" # Mondays, 13:00 UTC
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Which model's pipeline
+        type: choice
+        options: [zero-shot, fish-detector]
+      publish:
+        description: Publish if it meets the thresholds (the Promote workflow then gates, promotes, deploys). Off evaluates only.
+        type: boolean
+        default: false
+      smoke:
+        description: fish-detector only. A small CPU run (about an hour) instead of real GPU training.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+  GCP_REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+  GCP_ZONE: ${{ vars.GCP_ZONE || 'us-central1-a' }}
+
+jobs:
+  decide:
+    name: What to retrain
+    runs-on: ubuntu-latest
+    outputs:
+      zero_shot: ${{ steps.decide.outputs.zero_shot }}
+      detector: ${{ steps.decide.outputs.detector }}
+      check_data: ${{ steps.decide.outputs.check_data }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A push retrains a model only for files that change it (not docs or notebooks)
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          MODEL: ${{ inputs.model }}
+          AUTO: ${{ vars.AUTO_RETRAIN }}
+        run: |
+          zero_shot=false detector=false check_data=false
+          if [[ "${EVENT}" == workflow_dispatch ]]; then
+            if [[ "${MODEL}" == zero-shot ]]; then zero_shot=true; else detector=true; fi
+          elif [[ "${EVENT}" == schedule ]]; then
+            check_data=true
+          else
+            if [[ -n "${BEFORE}" && ! "${BEFORE}" =~ ^0+$ ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              changed="$(git diff --name-only "${BEFORE}" "${GITHUB_SHA}")"
+            else
+              changed="$(git show --name-only --format= "${GITHUB_SHA}")"
+            fi
+            echo "${changed}"
+            if grep -qE '^src/zero-shot/([A-Za-z0-9_]+\.(py|csv|dvc)|pyproject\.toml|uv\.lock|Dockerfile\.pipeline)$' <<<"${changed}"; then
+              zero_shot=true
+            fi
+            if grep -qE '^src/fish-detection/((train|prepare_data|pseudo_label|pipeline_utils|vertex_pipeline)\.py|Dockerfile|pyproject\.toml|uv\.lock)$' <<<"${changed}"; then
+              detector=true
+            fi
+          fi
+          if [[ "${EVENT}" != workflow_dispatch ]]; then
+            if [[ "${MESSAGE}" == *"[skip retrain]"* ]]; then
+              echo "Skipped: \`[skip retrain]\` in the commit message." >>"${GITHUB_STEP_SUMMARY}"
+              zero_shot=false detector=false
+            elif [[ "${AUTO}" != true ]]; then
+              {
+                echo "### Automatic retraining is off"
+                echo "The repository variable \`AUTO_RETRAIN\` isn't \`true\`, so nothing was started."
+                echo "Would have run: zero-shot **${zero_shot}**, fish-detector **${detector}**, detector data check **${check_data}**."
+                echo "To run a pipeline by hand: Actions > Retrain > Run workflow."
+              } >>"${GITHUB_STEP_SUMMARY}"
+              zero_shot=false detector=false check_data=false
+            fi
+          fi
+          { echo "zero_shot=${zero_shot}"; echo "detector=${detector}"; echo "check_data=${check_data}"; } >>"${GITHUB_OUTPUT}"
+
+  data-check:
+    name: Detector data check
+    needs: decide
+    if: needs.decide.outputs.check_data == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      retrain: ${{ steps.read.outputs.retrain }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the deployment key where the deployment container looks
+        env:
+          KEY: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/secrets"
+          (umask 077 && printf '%s' "${KEY}" >"${RUNNER_TEMP}/secrets/deployment.json")
+          echo "SECRETS_DIR=${RUNNER_TEMP}/secrets" >>"${GITHUB_ENV}"
+      - name: Has the training data grown enough?
+        working-directory: src/deployment
+        run: ./docker-shell.sh -c "python3 retrain_policy.py"
+      - id: read
+        working-directory: src/deployment
+        run: |
+          retrain="$(jq -r .retrain .local/retrain-decision.json)"
+          echo "retrain=${retrain}" >>"${GITHUB_OUTPUT}"
+          echo "**Detector data check:** $(jq -r .reason .local/retrain-decision.json)" >>"${GITHUB_STEP_SUMMARY}"
+
+  zero-shot:
+    name: Zero-shot pipeline
+    needs: decide
+    if: needs.decide.outputs.zero_shot == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: retrain-zero-shot
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put the deployment key where the deployment container looks
+        env:
+          KEY: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+        run: |
+          if [[ -z "${GCP_PROJECT}" ]]; then echo "::error::Set the repository variable GCP_PROJECT"; exit 1; fi
+          mkdir -p "${RUNNER_TEMP}/secrets"
+          (umask 077 && printf '%s' "${KEY}" >"${RUNNER_TEMP}/secrets/deployment.json")
+          echo "SECRETS_DIR=${RUNNER_TEMP}/secrets" >>"${GITHUB_ENV}"
+      # Pushes publish (the gate decides what reaches production); by hand, the publish input decides
+      - name: Build the pipeline image if new, then submit the pipeline
+        working-directory: src/deployment
+        env:
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        run: |
+          flags=(--commit "${GITHUB_SHA}")
+          [[ "${PUBLISH}" == true ]] && flags+=(--publish)
+          ./docker-shell.sh ./scripts/retrain.sh zero-shot "${flags[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  fish-detector:
+    name: Detector pipeline
+    needs: [decide, data-check]
+    # data-check is skipped unless it's the weekly run; the detector runs on either path
+    if: >-
+      always() && needs.decide.result == 'success'
+      && (needs.decide.outputs.detector == 'true' || needs.data-check.outputs.retrain == 'true')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: retrain-fish-detector
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      # The detector's image (ultralytics, with CUDA) needs room: drop the runner's preinstalled toolchains
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Put the deployment key where the deployment container looks
+        env:
+          KEY: ${{ secrets.GOOGLE_APPLICATION_CREDENTIALS }}
+        run: |
+          if [[ -z "${GCP_PROJECT}" ]]; then echo "::error::Set the repository variable GCP_PROJECT"; exit 1; fi
+          mkdir -p "${RUNNER_TEMP}/secrets"
+          (umask 077 && printf '%s' "${KEY}" >"${RUNNER_TEMP}/secrets/deployment.json")
+          echo "SECRETS_DIR=${RUNNER_TEMP}/secrets" >>"${GITHUB_ENV}"
+      - name: Build the pipeline image if new, then submit the pipeline
+        working-directory: src/deployment
+        env:
+          PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+          SMOKE: ${{ github.event_name == 'workflow_dispatch' && inputs.smoke }}
+        run: |
+          flags=()
+          [[ "${PUBLISH}" == true ]] && flags+=(--publish)
+          [[ "${SMOKE}" == true ]] && flags+=(--smoke)
+          ./docker-shell.sh ./scripts/retrain.sh fish-detector "${flags[@]}" | tee -a "${GITHUB_STEP_SUMMARY}"

@@ -114,7 +114,11 @@ def main(args):
             blob = f"{run}/{os.path.basename(path)}"
             bucket.blob(blob).upload_from_filename(path)
             print(f"Uploaded gs://{BUCKET}/{blob}")
-        print(f"\nTo enable auto-crop:\n  DETECTOR_MODEL={run}/best.onnx")
+        print(
+            "\nTo version it in the Vertex AI Model Registry (src/deployment, in its container):\n"
+            f"  ./scripts/models.sh register fish-detector gs://{BUCKET}/{run}/ [--promote]\n"
+            f"To try it without registering: DETECTOR_MODEL={run}/best.onnx"
+        )
         summary["gcs_model"] = f"gs://{BUCKET}/{run}/best.onnx"
 
     if wandb_run is not None:

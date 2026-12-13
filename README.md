@@ -20,6 +20,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - [Running the app](#running-the-app)
 - [Running the pipelines](#running-the-pipelines)
 - [Running on a GCP VM](#running-on-a-gcp-vm)
+- [Deploying to Kubernetes (GKE)](#deploying-to-kubernetes-gke)
 - [Deploying to Cloud Run](#deploying-to-cloud-run)
 - [Using the deployed API](#using-the-deployed-api)
 - [Monitoring](#monitoring)
@@ -33,7 +34,7 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 
 **Application design document.** [docs/design.md](docs/design.md): the user interface (mockups from MS2 and MS3, the current screens, the primary flows), the solution and technical architecture, the data flow, sequence diagrams, the API contract and the code organization.
 
-**Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 50% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
+**Continuous integration.** Every push and pull request runs [the CI pipeline](.github/workflows/ci.yml) on GitHub Actions: Ruff and ESLint, each service's image built, then unit, integration and system tests with coverage, at least 70% per backend service ([Testing and CI](#testing-and-ci)). Linting and formatting also run as pre-commit hooks.
 
 **Automated tests** ([docs/testing.md](docs/testing.md)): unit and integration tests for every backend service (api-service 97%, zero-shot-deploy 85%, location-service 83%, detector-service 83%, rag-service 76% line coverage), system tests of the user flows against the running app with stand-in models (`docker-compose.ci.yml`, no GCP credentials needed), and frontend tests at two levels: the app's flows with the API mocked, and components on their own.
 
@@ -41,6 +42,8 @@ Poisson helps anglers decide what to do with a fish they've caught. Take a photo
 - **Adjustable crop:** the detector's box is drawn on the photo and can be dragged before confirming, instead of a fixed crop preview.
 - **Several fish in one photo:** the detector returns every fish it finds (duplicates merged); the app offers to identify the next one, as another catch, without asking the detector again.
 - **Wrong species?** The angler names the fish; the photo as classified, the prediction and the correction are stored by the API's new `/feedback` endpoint as labelled examples (`FEEDBACK_DIR`, optionally a bucket), and the questions switch to the corrected species. Scoring a release against these corrections is the next step.
+
+**Explore and the catch log.** An **Explore** tab with an OpenStreetMap map: tap a spot, use your location or pick a state, and see the species recorded there (from the classifier's own per-state tiers, via a new `GET /species`), regulated ones first, each one a tap from its rules in the chat. A **My log** tab keeps the catches you save, identified or entered by hand, with photo, place, date and notes, in the browser, editable and downloadable as CSV; each view has its own address, so Back moves between them ([src/frontend](src/frontend/README.md#what-it-does)).
 
 **Sign-in.** "Sign in with Google", off unless `GOOGLE_CLIENT_ID` is set: the API checks the angler's Google ID token on every call, optionally limited to some domains or addresses, and keeps no session or account ([src/api-service](src/api-service/README.md#sign-in)).
 
@@ -147,12 +150,13 @@ Poisson/
 ├── docker-compose.gcp.yml      # overrides for a GCP VM (the VM's credentials, NVIDIA GPU)
 ├── ruff.toml                   # Python lint and format rules
 ├── .pre-commit-config.yaml     # lint and format checks on each commit
-├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI
-├── deploy.sh                   # Cloud Run deployment
+├── docs/                       # design.md: UI, architecture, data flow, API contract; testing.md: tests and CI; model-validation.md: deployment thresholds; ml-pipeline.md: retraining and deployment
+├── deploy.sh                   # Cloud Run deployment (GKE: src/deployment)
 ├── cloudbuild.dockerfile.yaml  # Cloud Build for images from a Dockerfile not named "Dockerfile"
 ├── pipeline/                   # end-to-end pipeline and smoke test: check.py, sample_input/, output/, logs/
 ├── screenshots/                # UI and deployment screenshots
 └── src/
+    ├── deployment/             # GKE: the deployment container, Pulumi stacks, k8s/ YAML, scripts (its README)
     ├── frontend/               # web app: React + Vite (src/App.jsx, src/api.js, public/config.js)
     ├── api-service/            # FastAPI backend: api/ (main, limits, monitoring, service_auth), tests/
     ├── zero-shot/              # zero-shot pipeline: cli.py, release.py; geo/fishbase/gbif .dvc
@@ -215,8 +219,10 @@ Pipeline containers are in the `pipelines` compose profile, so `docker compose u
 | Pipeline | Command | Does |
 |---|---|---|
 | Regulation RAG | `sh src/llm-rag/docker-shell.sh` | Shell with the bucket's `docs/` mounted (gcsfuse, so the container is privileged). `python cli.py --pipeline`: chunk → embed → load ChromaDB; `--publish-index` for Cloud Run; `--chat` to ask questions |
-| Zero-shot | `sh src/zero-shot/docker-shell.sh --pipeline` | Weights, versioned data, classes and evaluation; publishing a release (`--publish`) is a separate step |
-| Detector training | `ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish` in `src/fish-detection` (`--smoke` for a small CPU run) | The Vertex AI pipeline (prep → pseudo-label → train → evaluate), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
+| Zero-shot | `sh src/zero-shot/docker-shell.sh --pipeline` locally; on Vertex AI, `./scripts/retrain.sh zero-shot --commit <SHA>` in the deployment container | Weights, versioned data, classes and evaluation; publishing a release (`--publish`) is a separate step. The Vertex AI pipeline (checkout → classes → evaluate → publish if it meets the thresholds) runs one commit's code |
+| Detector training | `ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --submit --publish` in `src/fish-detection` (`--smoke` for a small CPU run), or `./scripts/retrain.sh fish-detector` | The Vertex AI pipeline (prep → pseudo-label → train → evaluate → publish if it meets the thresholds), logged to W&B; or the same steps locally with uv ([its README](src/fish-detection/README.md)) |
+
+**Automated retraining and deployment** ([docs/ml-pipeline.md](docs/ml-pipeline.md)): the Retrain workflow starts a model's Vertex AI pipeline when its training code or data changes on `main` (the detector also when its training photos grow by 20%, checked weekly); a model that meets the thresholds is published, and the Promote workflow runs the deployment gate against production, promotes it and deploys it. Automatic retraining is off until the repository variable `AUTO_RETRAIN` is `true`; Run workflow always works.
 | Image dataset (CNN) | `sh src/image-preprocessing/docker-shell.sh --pipeline` | download → crop → audit → combine → upload (the combined set alone is ~13 GB; with iNaturalist, plan for considerably more disk) |
 | CNN training | `docker compose run --rm cnn-training` | Head + fine-tuning, logged to W&B, uploaded to `gs://poisson-app/models/` |
 
@@ -237,6 +243,25 @@ docker compose -f docker-compose.yml -f docker-compose.gcp.yml up -d --build
 ```
 
 Allow the page's origin in a `.env` file at the repo root, `ALLOWED_ORIGINS=http://<VM external IP>:8080`, and open ports 8080 and 9000 in the firewall. The same `-f ... -f ...` prefix works for `run` and the end-to-end pipeline. On a VM without a GPU, or as a user other than ID 1000, see [Troubleshooting](#troubleshooting).
+
+## Deploying to Kubernetes (GKE)
+
+The app runs on a GKE cluster at **https://poisson.lol** (also `http://136.81.243.75`), deployed as in the course's example app: Pulumi
+creates the static IP, the images and the cluster, Kubernetes YAML describes the six services, and a
+GKE Gateway (Google's load balancer) sends `/api/*` to the API and everything else to the web app. Each
+service acts as its own Google service account through Workload Identity, so no key files are in the
+cluster. The API scales between 2 and 6 pods with its CPU (HorizontalPodAutoscaler), and every service
+keeps at least one pod running, so there are no cold starts. [src/deployment/README.md](src/deployment/README.md)
+has the steps, the scaling commands and the costs; in short, from `src/deployment`:
+
+```bash
+./docker-shell.sh                 # the deployment container: gcloud, kubectl, Pulumi; needs secrets/deployment.json
+./scripts/deploy-app.sh           # build the images that changed and roll them out
+kubectl -n poisson get pods,hpa   # look around
+```
+
+Every change merged into `main` that touches a service is deployed this way by
+`.github/workflows/deploy-app.yml`, after CI passes.
 
 ## Deploying to Cloud Run
 
@@ -387,7 +412,7 @@ Tags made before the move into `src/` (`dataset_v1`, `dataset_v2`, `rag_docs_v2`
 
 ## Testing and CI
 
-Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 50% for each backend service; currently 76–97%, per service in [docs/testing.md](docs/testing.md#coverage)). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
+Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on GitHub Actions: lint (Ruff, ESLint), build each service's image, then unit, integration and system tests, with coverage (at least 70% for each backend service; currently 77–97%, per service in [docs/testing.md](docs/testing.md#coverage)). Results and coverage reports are on the run's page under **Actions**. The full strategy, what each test covers and every way to run them: **[docs/testing.md](docs/testing.md)**.
 
 | Tests | Where | Run (from the repo root) |
 |---|---|---|
@@ -400,6 +425,8 @@ Every push and pull request runs the [CI pipeline](.github/workflows/ci.yml) on 
 To run the lint and format checks on each commit: `pip install pre-commit && pre-commit install` (once).
 
 None of these need GCP keys: the services they don't run are stubbed. The real models and the regulation chat are checked by the end-to-end pipeline ([`pipeline/`](pipeline/README.md)); the image pipeline has a leakage audit (`python cli.py --audit`).
+
+**Model validation.** A model version reaches users only if it passes the deployment gate: its scores must meet the thresholds in [`src/deployment/model_thresholds.json`](src/deployment/model_thresholds.json) and be no worse than the production version's beyond a small allowance. Both models' Vertex AI pipelines also refuse to publish a model below the thresholds, and the regulation refresh has its own index gate. The metrics, the thresholds and why they were chosen: **[docs/model-validation.md](docs/model-validation.md)**. Retraining and deployment run by themselves, gated the same way: **[docs/ml-pipeline.md](docs/ml-pipeline.md)**.
 
 ## Troubleshooting
 

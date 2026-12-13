@@ -1,0 +1,21 @@
+# Settings every workload reads (each takes the ones it knows). scripts/deploy-k8s.sh fills in the
+# project, the model versions the Vertex AI Model Registry marks "production" (scripts/models.sh) and
+# the pinned regulation index.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: poisson-config
+data:
+  GCP_PROJECT: ""
+  GCS_BUCKET: poisson-app # models: zero-shot releases, BioCLIP 2 weights, the fish detector
+  MODEL_RELEASE: "" # the zero-shot release, the same for location-service and zero-shot-deploy
+  DETECTOR_MODEL: "" # detector-service: the fish detector's ONNX file in GCS_BUCKET
+  GCS_BUCKET_NAME: rag-regulation-docs # rag-service: the published regulation indexes
+  RAG_INDEX: ""
+  # Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js): the OAuth
+  # web client ID turns it on for both; empty leaves it off. It's public (it's in the page), not a
+  # secret. ALLOWED_DOMAINS / ALLOWED_EMAILS: who may sign in, comma-separated; both empty: anyone
+  # with a Google account. scripts/deploy-k8s.sh sets them from the same environment variables.
+  GOOGLE_CLIENT_ID: ""
+  ALLOWED_DOMAINS: ""
+  ALLOWED_EMAILS: ""

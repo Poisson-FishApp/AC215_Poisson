@@ -1,0 +1,52 @@
+# Where a fish was caught: the jurisdiction (state, federal-waters region) and the catch date, from a
+# photo's GPS, the device's or a list. Downloads the release's boundaries (~10 MB) at startup.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: location-service
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: location-service
+  labels: { app: location-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: location-service }
+  template:
+    metadata:
+      labels: { app: location-service }
+    spec:
+      serviceAccountName: location-service
+      enableServiceLinks: false
+      containers:
+        - name: location-service
+          image: poisson-location-service # pinned by deploy-k8s.sh
+          ports: [{ name: http, containerPort: 8003 }]
+          envFrom:
+            - configMapRef: { name: poisson-config }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: location-service
+spec:
+  selector: { app: location-service }
+  ports: [{ name: http, port: 8003, targetPort: http }]

@@ -89,7 +89,9 @@ Where results go:
   the GCS path in the run summary.
 - **GCS** (with `--upload`): `best.pt`, `best.onnx` and `metrics.json` in
   `gs://poisson-app/models/fish-detector/run_<timestamp>/`. The script prints
-  the matching `DETECTOR_MODEL` value.
+  the command that registers it as a new `fish-detector` version in the
+  Vertex AI Model Registry, which is what the GKE deployment serves (see
+  [src/deployment](../deployment/README.md#model-versions)).
 
 The two runs below predate W&B logging in `train.py`; `wandb_backfill.py`
 recreated them in W&B from their GCS metrics and console log.
@@ -98,7 +100,7 @@ recreated them in W&B from their GCS metrics and console log.
 
 `vertex_pipeline.py` runs the whole workflow above as one managed DAG on
 Vertex AI Pipelines — FishNet prep → iNaturalist pseudo-labeling → training →
-evaluation — with the growing YOLO dataset passed between steps as artifacts in
+evaluation → publishing, only if the run meets the thresholds — with the growing YOLO dataset passed between steps as artifacts in
 `gs://poisson-app/vertex-pipelines/`. The FishNet step fetches frames straight
 from the dataset's public zip with HTTP range requests, so no raw data has to be
 staged anywhere first.
@@ -113,17 +115,38 @@ ACCELERATOR=NVIDIA_TESLA_T4 uv run --group vertex python vertex_pipeline.py --su
 ```
 
 Runs appear under Vertex AI → Pipelines (us-central1) with per-step logs,
-artifacts and the eval metrics (mAP50, precision, recall). The train step logs
-to the same W&B project as everywhere else when the `wandb-api-key` secret
-exists in Secret Manager, and `--publish` uploads the weights to
-`gs://poisson-app/models/fish-detector/run_<ts>/` exactly like a manual run —
-inert until `DETECTOR_MODEL` points at them.
+artifacts and the eval metrics (mAP50, mAP50-95, precision, recall, and
+`meets_thresholds`). The train step logs to the same W&B project as everywhere
+else when the `wandb-api-key` secret exists in Secret Manager.
+
+**Validation.** `evaluate_detector` checks the trained weights against the
+detector's minimums in `src/deployment/model_thresholds.json` (read when the
+pipeline is compiled). With `--publish`, the `publish_detector` step uploads
+the weights to `gs://poisson-app/models/fish-detector/run_<ts>/` only if they
+meet them; a run below them is never uploaded, and the pipeline graph shows the
+skipped step. Uploaded weights are still inert until registered and promoted
+(`src/deployment/scripts/models.sh`), and promotion also compares them with the
+production version. Metrics and thresholds:
+[docs/model-validation.md](../../docs/model-validation.md). (`train.py
+--upload`, outside the pipeline, still uploads without checking; the promotion
+gate applies to those runs too.)
+
+**Automated.** The publish step also writes `data.json` (how many FishNet
+frames and iNaturalist photos trained the run) and notifies GitHub, which starts
+the Promote model workflow: register, gate against production, promote, deploy
+(`--no-notify` to skip). The Retrain workflow submits this pipeline when the
+training code changes on `main`, or when the weekly check finds 20% more
+training photos than the production run used; `src/deployment/scripts/retrain.sh`
+builds the image (tagged by a hash of what goes into it) and submits.
+[docs/ml-pipeline.md](../../docs/ml-pipeline.md) has the whole flow.
 
 ## Serving
 
 `detector-service` (port 8004) is on by default and serves
-`models/fish-detector/run_1794104166/best.onnx`. To serve a new run, set
-`DETECTOR_MODEL` to the printed value; `DETECTOR_ENABLED=false` turns the
+`models/fish-detector/run_1794104166/best.onnx`. On GKE, it serves the
+`fish-detector` version marked `production` in the Vertex AI Model Registry
+(register and promote a new run with `src/deployment/scripts/models.sh`);
+elsewhere, set `DETECTOR_MODEL` to the run's `best.onnx`; `DETECTOR_ENABLED=false` turns the
 feature off. It returns every fish box above `DETECTOR_CONF` (0.30), with
 duplicates merged (NMS) and at most `DETECTOR_MAX_BOXES` (5), most confident
 first, each expanded by `DETECTOR_MARGIN` (0.15) on each side because FishNet
