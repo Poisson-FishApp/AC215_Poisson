@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploy Poisson's services to Cloud Run, in the buckets' region (us-central1).
 #
-#   ./deploy.sh setup             one time: APIs, the Artifact Registry repository, service accounts and roles
+#   ./deploy.sh setup             one time: APIs, the Artifact Registry repository, service accounts and roles,
+#                                 and the Firestore database (safe to rerun: it skips what exists)
 #   ./deploy.sh rag-service       build the image with Cloud Build (unless that commit's image
 #                                 already exists), then deploy it
 #   ./deploy.sh location-service  the same
@@ -50,6 +51,8 @@ DETECTOR_SA="detector-service@$PROJECT.iam.gserviceaccount.com"
 # ALLOWED_ORIGINS, the browser origins allowed to call it: default the deployed frontend's URLs
 API_SA="api-service@$PROJECT.iam.gserviceaccount.com"
 ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+# Where `setup` makes the Firestore database for the catch logs (only if there's none yet)
+FIRESTORE_LOCATION=${FIRESTORE_LOCATION:-$REGION}
 
 # Sign-in with Google (api-service's api/user_auth.py, the frontend's hooks/useAuth.js). Empty: off.
 # GOOGLE_CLIENT_ID: an OAuth 2.0 "Web application" client from APIs & Services > Credentials, with the
@@ -104,7 +107,8 @@ retry() {  # run a command, retrying for up to a minute
 
 setup() {
     gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com \
-        aiplatform.googleapis.com secretmanager.googleapis.com cloudscheduler.googleapis.com --project "$PROJECT"
+        aiplatform.googleapis.com secretmanager.googleapis.com cloudscheduler.googleapis.com \
+        firestore.googleapis.com --project "$PROJECT"
 
     if ! gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
         gcloud artifacts repositories create "$REPO" --repository-format docker --location "$REGION" \
@@ -133,8 +137,19 @@ setup() {
     retry gcloud storage buckets add-iam-policy-binding "gs://$IMAGE_BUCKET" --member "serviceAccount:$DETECTOR_SA" \
         --role roles/storage.objectViewer >/dev/null
 
-    # api-service: no roles of its own; `./deploy.sh api-service` lets it invoke each deployed service
+    # api-service: read/write on Firestore, where signed-in anglers' catch logs are kept (api/catch_log.py);
+    # `./deploy.sh api-service` lets it invoke each deployed service. The GKE deployment uses the same
+    # account (Workload Identity), so this covers both
     service_account api-service "Poisson api-service (Cloud Run)"
+    retry gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$API_SA" \
+        --role roles/datastore.user --condition None >/dev/null
+
+    # The project's (default) Firestore database, in native mode, for the catch logs. Made once: its
+    # location can't change afterwards, and it holds the anglers' logs, so it's never replaced or deleted
+    if ! gcloud firestore databases describe --database="(default)" --project "$PROJECT" >/dev/null 2>&1; then
+        gcloud firestore databases create --database="(default)" --location "$FIRESTORE_LOCATION" \
+            --type firestore-native --project "$PROJECT"
+    fi
 
     # rag-refresh: Gemini, and read/write on its bucket (documents, DVC remote, indexes, run reports).
     # Its GitHub token secret is granted by `./deploy.sh rag-refresh`, once the secret exists
@@ -143,7 +158,7 @@ setup() {
         --role roles/aiplatform.user --condition None >/dev/null
     retry gcloud storage buckets add-iam-policy-binding "gs://$RAG_BUCKET" --member "serviceAccount:$REFRESH_SA" \
         --role roles/storage.objectAdmin >/dev/null
-    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA, $REFRESH_SA"
+    echo "Setup done: $REGISTRY, $RAG_SA, $LOCATION_SA, $ZERO_SHOT_SA, $DETECTOR_SA, $API_SA, $REFRESH_SA, Firestore (default)"
 }
 
 service_url() {  # a deployed service's URL, or nothing if it isn't deployed
