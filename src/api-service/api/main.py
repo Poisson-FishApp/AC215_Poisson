@@ -40,7 +40,7 @@ import httpx
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from api import catch_log, feedback, limits, monitoring, user_auth
 from api.service_auth import auth_headers
@@ -135,6 +135,15 @@ class LogPlace(BaseModel):
     catch_date: str | None = Field(None, max_length=10)
 
 
+# Where a catch's spot came from: the photo's GPS, the phone's location, or a pin placed on the map
+SpotSource = Literal["photo", "phone", "pin"]
+SPOT_DECIMALS = 4  # ~10 m: a fishing spot, no finer (location-service rounds the same way)
+
+
+def _spot_precision(value):
+    return None if value is None else round(value, SPOT_DECIMALS)
+
+
 # A thumbnail, as the frontend makes it: a JPEG (or PNG) data URL of at most ~250 KB
 PHOTO_PATTERN = r"^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$"
 ENTRY_ID = r"^[A-Za-z0-9_-]{1,64}$"
@@ -157,6 +166,21 @@ class LogEntry(BaseModel):
     place: LogPlace | None = None
     photo: str | None = Field(None, max_length=limits.MAX_LOG_PHOTO_CHARS, pattern=PHOTO_PATTERN)
     note: str = Field("", max_length=limits.MAX_NOTE_CHARS)
+    # The catch's spot, for the angler's catch map: both or neither, kept to ~10 m. spotSource: from the
+    # photo's GPS, the phone's location, or a pin the angler placed
+    latitude: float | None = Field(None, ge=-90, le=90)
+    longitude: float | None = Field(None, ge=-180, le=180)
+    spotSource: SpotSource | None = None
+
+    _round_coordinates = field_validator("latitude", "longitude")(_spot_precision)
+
+    @model_validator(mode="after")
+    def _whole_spot(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("A spot needs both latitude and longitude")
+        if self.latitude is None:
+            self.spotSource = None
+        return self
 
 
 class LogChanges(BaseModel):
@@ -175,6 +199,10 @@ class LogChanges(BaseModel):
     place: LogPlace | None = None
     photo: str | None = Field(None, max_length=limits.MAX_LOG_PHOTO_CHARS, pattern=PHOTO_PATTERN)
     note: str | None = Field(None, max_length=limits.MAX_NOTE_CHARS)
+    # null removes the spot (send both); checked as a whole once applied to the entry
+    latitude: float | None = Field(None, ge=-90, le=90)
+    longitude: float | None = Field(None, ge=-180, le=180)
+    spotSource: SpotSource | None = None
 
 
 class LogImport(BaseModel):

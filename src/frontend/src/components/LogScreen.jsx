@@ -2,17 +2,23 @@
 // them to any device), else in this browser (hooks/useCatchLog.js). A catch is saved from the
 // identify screen or a chat about a species ("Add to my log"), or entered here by hand (Log a catch),
 // photo optional. Each one can be edited, given a note, deleted (with undo), or asked about again,
-// and the log downloads as CSV.
+// and the log downloads as CSV. List | Map: the map (CatchMap.jsx) shows each catch's spot, which can be
+// placed, moved or removed there, or picked on a map in the form.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as api from '../api.js';
-import { formatDate, jurisdictionLabel, localDate, percent } from '../lib/format.js';
-import { summarize, toCsv } from '../lib/catchLog.js';
+import { formatDate, jurisdictionLabel, localDate, percent, placeLabel } from '../lib/format.js';
+import { hasSpot, roundCoord, spotFields, spotFrom, summarize, toCsv } from '../lib/catchLog.js';
 import {
     canLocate, deviceContext, isFresh, locationAccess, needsCheck, startDevicePosition,
 } from '../lib/deviceLocation.js';
 import PhotoPicker from './PhotoPicker.jsx';
 import { ChatIcon, FishIcon, PinIcon } from './Icons.jsx';
+
+// The maps bring Leaflet (~150 KB): loaded only when one is opened
+const CatchMap = lazy(() => import('./CatchMap.jsx'));
+const MapView = lazy(() => import('./MapView.jsx'));
+const SPOT_NOTES = { photo: 'from your photo', phone: 'your current location', pin: 'placed on the map' };
 
 const NOTE_SAVE_DELAY = 500;   // ms after the last keystroke
 
@@ -173,6 +179,8 @@ export function placeFor(name, choices) {
  * A photo added here fills in Where (and the date) if Where isn't set yet: from the photo's GPS, or,
  * for a photo just taken with location allowed, from the phone's location (lib/deviceLocation.js).
  * "Use my location" fills it from the phone at any time. The angler's own choice is never replaced.
+ * The catch's spot (for the catch map) comes with those, or from "Pick on map": a tap on the map drops
+ * the pin, and Where becomes the waters it's in. Choosing Where from the list leaves the spot as it is.
  */
 function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
     const editing = Boolean(entry);
@@ -193,6 +201,11 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
     const [located, setLocated] = useState(null);       // the LocationContext Where was filled from
     const [locating, setLocating] = useState(false);
     const [whereNote, setWhereNote] = useState('');     // where Where came from, or why it couldn't be found
+    // The catch's spot on the map, {latitude, longitude, spotSource}, or null
+    const [spot, setSpot] = useState(() => (entry ? (hasSpot(entry) ? spotFields(entry) : null)
+        : spotFrom(draft && draft.place)));
+    const [picking, setPicking] = useState(false);       // the map is open to pick the spot
+    const [pickCenter, setPickCenter] = useState(null);  // where it opens without a spot: the angler, if allowed
     const whereNow = useRef(where);                     // Where as it is now, for the lookups below
     const autoWhere = useRef(null);                     // the value they filled in (replaceable by the next photo)
     const dateTouched = useRef(editing);                // the angler set the date (or it's a saved catch's)
@@ -211,13 +224,18 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
         setWhere(value);
     };
 
-    /** Fill Where from a LocationContext; false if it's not a place the list has (outside US waters). */
-    const applyContext = (context, note) => {
+    /**
+     * Fill Where (and the spot, if the context has coordinates) from a LocationContext; false if it's
+     * not a place the list has (outside US waters). `pinned`: the spot was placed on the map.
+     */
+    const applyContext = (context, note, pinned = false) => {
         if (!context || !context.found || context.kind === 'none' || !context.jurisdiction) return false;
         autoWhere.current = context.jurisdiction;
         chooseWhere(context.jurisdiction);
         setLocated(context);
         setWhereNote(note);
+        const found = spotFrom(pinned ? { ...context, pinned: true } : context);
+        if (found) setSpot(found);
         return true;
     };
 
@@ -276,6 +294,42 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
         }
     };
 
+    /** "Pick on map": open the map, on the spot, else where the angler is (if location is allowed). */
+    const openPicker = async () => {
+        setPicking(true);
+        if (spot || pickCenter) return;
+        if ((await locationAccess()) !== 'granted') return;
+        const position = await startDevicePosition();
+        if (position) setPickCenter({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+    };
+
+    /** A tap on the form's map: the pin goes there, and Where becomes the waters it's in. */
+    const pickOnMap = async (latitude, longitude) => {
+        const run = ++lookup.current;
+        const pin = { latitude: roundCoord(latitude), longitude: roundCoord(longitude), spotSource: 'pin' };
+        setSpot(pin);
+        setLocating(true);
+        setWhereNote('');
+        try {
+            const context = await api.locate({ latitude: pin.latitude, longitude: pin.longitude });
+            if (run !== lookup.current) return;
+            if (context && context.kind === 'none') {
+                autoWhere.current = '';
+                chooseWhere('');
+                setLocated(null);
+                setWhereNote('That spot is outside US waters.');
+            } else if (!applyContext(context, 'From the map', true)) {
+                setWhereNote('Couldn’t work out which waters that is. Choose from the list.');
+            }
+        } catch (error) {
+            if (run !== lookup.current) return;
+            console.warn(error);
+            setWhereNote('Couldn’t work out which waters that is. Choose from the list.');
+        } finally {
+            if (run === lookup.current) setLocating(false);
+        }
+    };
+
     const pickPhoto = (file, how = {}) => {
         setPhoto(file);
         setPreview(file ? URL.createObjectURL(file) : null);
@@ -298,7 +352,7 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
         lookup.current += 1;   // a lookup still running mustn't change the form now
         const place = located && where === located.jurisdiction ? located
             : startPlace && where === startPlace.jurisdiction ? startPlace : placeFor(where, choices);
-        await onSave({ species: species.trim(), date, note, photo,
+        await onSave({ species: species.trim(), date, note, photo, spot,
                        place: place && { ...place, catch_date: date } });
         setSaving(false);
     };
@@ -355,16 +409,33 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
                             </select>
                         </label>
                     </div>
-                    {(canLocate() || locating || whereNote) && (
-                        <div className="log-form-where">
-                            {canLocate() && (
-                                <button type="button" className="chip chip-quiet" onClick={locateMe} disabled={locating}>
-                                    <PinIcon /> Use my location
-                                </button>
-                            )}
-                            <span className="log-form-where-note muted" role="status">
-                                {locating ? 'Finding where you caught it…' : whereNote}
-                            </span>
+                    <div className="log-form-where">
+                        {canLocate() && (
+                            <button type="button" className="chip chip-quiet" onClick={locateMe} disabled={locating}>
+                                <PinIcon /> Use my location
+                            </button>
+                        )}
+                        <button type="button" className="chip chip-quiet" aria-expanded={picking}
+                            onClick={picking ? () => setPicking(false) : openPicker}>
+                            {picking ? 'Done' : <><PinIcon /> {spot ? 'Move on map' : 'Pick on map'}</>}
+                        </button>
+                        <span className="log-form-where-note muted" role="status">
+                            {locating ? 'Finding where you caught it…' : whereNote}
+                        </span>
+                    </div>
+                    <p className="log-form-spot muted">
+                        {spot ? (
+                            <>On the map, {SPOT_NOTES[spot.spotSource] || SPOT_NOTES.pin}.{' '}
+                                <button type="button" className="link-button" onClick={() => setSpot(null)}>Remove from map</button></>
+                        ) : 'Not on the map yet.'}
+                    </p>
+                    {picking && (
+                        <div className="log-form-map">
+                            <p className="muted">Tap where you caught it. Tap again to move the pin.</p>
+                            <Suspense fallback={<p className="muted">Loading the map…</p>}>
+                                <MapView pin={spot} onPick={pickOnMap} center={pickCenter}
+                                    label="Map: tap where you caught this fish" />
+                            </Suspense>
                         </div>
                     )}
                     <label className="field">
@@ -386,9 +457,12 @@ function CatchForm({ entry, draft, knownSpecies, onSave, onCancel }) {
 
 /**
  * @param {{log: ReturnType<import('../hooks/useCatchLog.js').default>,
- *          onAsk: (question: string, place: object|null, fish: object) => void, onIdentify: () => void}} props
+ *          onAsk: (question: string, place: object|null, fish: object) => void, onIdentify: () => void,
+ *          view?: 'list'|'map', onView?: (view: 'list'|'map') => void}} props
+ *   view: the list or the map (#/log, #/log/map); onView switches
  */
-export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone, onSignIn }) {
+export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraftDone, onSignIn,
+                                    view = 'list', onView = () => {} }) {
     const [removed, setRemoved] = useState(null);   // the last deleted entry, for undo
     const [confirmingDeleteAll, setConfirmingDeleteAll] = useState(false);
     // null | 'new' | the entry being edited. A catch sent from the chat opens the form straight away
@@ -423,6 +497,41 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
         closeForm();
     };
 
+    /**
+     * A pin placed or moved on the map: save the spot, and the waters it's in (they decide the rules
+     * shown for the catch). Resolves to what to tell the angler.
+     */
+    const saveSpot = async (entry, latitude, longitude) => {
+        const spot = { latitude: roundCoord(latitude), longitude: roundCoord(longitude), spotSource: 'pin' };
+        let context = null;
+        try {
+            context = await api.locate({ latitude: spot.latitude, longitude: spot.longitude, catch_date: entry.date });
+        } catch (error) {
+            console.warn(error);   // the spot is still saved; Where stays as it was
+        }
+        const changes = spotFields(spot);
+        let message = `Saved where you caught your ${entry.species.toLowerCase()}.`;
+        if (context && context.found) {
+            const outside = context.kind === 'none';
+            const jurisdiction = outside ? null : context.jurisdiction;
+            Object.assign(changes, {
+                jurisdiction,
+                placeLabel: placeLabel(context),
+                place: { jurisdiction: outside ? 'none' : context.jurisdiction, kind: context.kind,
+                         nearest_state: context.nearest_state || null, label: placeLabel(context), catch_date: entry.date },
+            });
+            if (jurisdiction !== (entry.jurisdiction || null)) {
+                message = outside
+                    ? 'Saved. That spot is outside US waters, so this catch has no regulations to look up.'
+                    : `Saved. That spot is in ${placeLabel(context)}, so this catch’s Rules now use those waters.`;
+            }
+        } else {
+            message = 'Saved the pin, but I couldn’t check which waters it’s in, so Where is unchanged.';
+        }
+        return (await log.update(entry.id, changes)) ? message : 'That pin couldn’t be saved. Please try again.';
+    };
+    const removeSpot = (entry) => log.update(entry.id, spotFields(null));
+
     const formView = form && (
         <CatchForm key={form === 'new' ? 'new' : form.id} entry={form === 'new' ? null : form}
             draft={form === 'new' ? draft : null} knownSpecies={knownSpecies} onSave={save} onCancel={closeForm} />
@@ -438,6 +547,13 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
                             : `${catches} ${catches === 1 ? 'catch' : 'catches'}, ${species} ${species === 1 ? 'species' : 'species'}`}</h2>
                     </div>
                     <div className="log-head-actions">
+                        {catches > 0 && (
+                            <div className="segmented" role="group" aria-label="Show the log as">
+                                <button type="button" aria-pressed={view !== 'map'} onClick={() => onView('list')}>List</button>
+                                <button type="button" aria-pressed={view === 'map'} onClick={() => onView('map')}>
+                                    <PinIcon /> Map</button>
+                            </div>
+                        )}
                         {catches > 0 && (
                             <button type="button" className="btn btn-secondary btn-small" onClick={() => download(log.entries)}>
                                 Download CSV
@@ -488,6 +604,10 @@ export default function LogScreen({ log, onAsk, onIdentify, draft = null, onDraf
                             <button type="button" className="btn btn-secondary" onClick={onIdentify}>Identify a fish</button>
                         </div>
                     </div>
+                ) : view === 'map' ? (
+                    <Suspense fallback={<p className="explore-status" role="status">Loading the map…</p>}>
+                        <CatchMap entries={log.entries} onSaveSpot={saveSpot} onRemoveSpot={removeSpot} onAsk={ask} />
+                    </Suspense>
                 ) : (
                     <ul className="log-list">
                         {log.entries.map((entry) => (form && form !== 'new' && form.id === entry.id

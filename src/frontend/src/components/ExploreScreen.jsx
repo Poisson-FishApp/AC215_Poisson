@@ -83,7 +83,9 @@ export default function ExploreScreen({ onAsk, memory = null, onRemember = () =>
         try {
             const context = await api.locate({ latitude, longitude, accuracy_m });
             setBusy('');
-            await loadSpecies(context, { latitude, longitude });
+            // A tap on the map (no accuracy: not the phone's GPS) is a pin the angler placed: a catch
+            // logged from a chat about this place gets it as its spot (lib/catchLog.js spotFrom)
+            await loadSpecies(accuracy_m == null ? { ...context, pinned: true } : context, { latitude, longitude });
         } catch (e) {
             console.error(e);
             setBusy('');

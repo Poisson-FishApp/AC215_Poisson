@@ -19,7 +19,7 @@ import useRoute from './hooks/useRoute.js';
 const ExploreScreen = lazy(() => import('./components/ExploreScreen.jsx'));
 
 // The views, each with its own address (hooks/useRoute.js): the start screen (#/), the photo and chat
-// flow (#/chat), Explore (#/explore) and the catch log (#/log). The tabs (components/Tabs.jsx) switch
+// flow (#/chat), Explore (#/explore) and the catch log (#/log, and #/log/map as a map). The tabs (components/Tabs.jsx) switch
 // between the three sections: Identify (the start screen, or the chat in progress), Explore and My log.
 // Back goes to the previous view, e.g. from a chat about a species back to the map it was picked on.
 // Sign-in (hooks/useAuth.js) is optional, from the top bar; with SIGN_IN_REQUIRED the sign-in screen
@@ -40,7 +40,7 @@ export default function App() {
     const convo = useConversation();
     // Signed in: the log is kept in the angler's account (the API); otherwise in this browser
     const log = useCatchLog(auth.status === 'signedIn' ? auth.user : null);
-    const [route, go] = useRoute();
+    const [route, go, sub] = useRoute();
     const [exploreMemory, setExploreMemory] = useState(loadExploreMemory);
     // A catch on its way to the log form ("Something else…"): its photo and place, the name to fill in
     const [logDraft, setLogDraft] = useState(null);
@@ -195,6 +195,8 @@ export default function App() {
                     </Suspense>
                 ) : route === 'log' ? (
                     <LogScreen log={log} onAsk={askAbout} onIdentify={identifyFromLog}
+                        view={sub === 'map' ? 'map' : 'list'}
+                        onView={(next) => go('log', { sub: next === 'map' ? 'map' : '' })}
                         draft={logDraft} onDraftDone={() => setLogDraft(null)}
                         onSignIn={offerSignIn ? () => openSignIn(true) : undefined} />
                 ) : inChat ? (

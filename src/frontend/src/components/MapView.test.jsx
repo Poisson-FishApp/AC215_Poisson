@@ -7,6 +7,7 @@ const leaflet = vi.hoisted(() => {
     const map = {
         on: vi.fn((event, handler) => { state[event] = handler; }),
         flyTo: vi.fn(),
+        setView: vi.fn(),
         getZoom: vi.fn(() => 4),
         invalidateSize: vi.fn(),
         remove: vi.fn(),
@@ -47,6 +48,15 @@ describe('MapView', () => {
         render(<MapView pin={null} onPick={onPick} disabled />);
         leaflet.state.click({ latlng: { lat: 1, lng: 2 } });
         expect(onPick).not.toHaveBeenCalled();
+    });
+
+    it('opens on a given place without dropping a pin, until there is one', () => {
+        const { rerender } = render(<MapView pin={null} onPick={vi.fn()} center={{ latitude: 27.9, longitude: -82.5 }}
+            label="Map: tap where you caught it" />);
+        expect(leaflet.map.setView).toHaveBeenCalledWith([27.9, -82.5], 10);
+        expect(leaflet.L.circleMarker).not.toHaveBeenCalled();
+        rerender(<MapView pin={{ latitude: 28, longitude: -83 }} onPick={vi.fn()} center={{ latitude: 30, longitude: -88 }} />);
+        expect(leaflet.map.setView).toHaveBeenCalledTimes(1);   // the pin decides where to look now
     });
 
     it('drops the pin and flies to it, then moves it, then removes it', () => {

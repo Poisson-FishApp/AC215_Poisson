@@ -10,6 +10,27 @@ import { allowLocation, clearLocation } from '../test/location.js';
 
 vi.mock('../api.js', () => ({ getJurisdictions: vi.fn(), locatePhoto: vi.fn(), locate: vi.fn() }));
 
+// The maps (Leaflet needs a real browser) as stand-ins. The form's map "taps" Tampa Bay; the catch
+// map moves the first catch's pin, or removes it, and hands back what the log screen says
+const spotSaid = vi.hoisted(() => vi.fn());
+vi.mock('./MapView.jsx', () => ({
+    default: ({ onPick, center }) => (
+        <div>
+            <button type="button" onClick={() => onPick(27.95, -82.46)}>tap the map</button>
+            {center && <span>opens on {center.latitude}, {center.longitude}</span>}
+        </div>
+    ),
+}));
+vi.mock('./CatchMap.jsx', () => ({
+    default: ({ entries, onSaveSpot, onRemoveSpot }) => (
+        <div>
+            <p>catch map: {entries.length}</p>
+            <button type="button" onClick={() => onSaveSpot(entries[0], 28.123456, -83.2).then(spotSaid)}>move the pin</button>
+            <button type="button" onClick={() => onRemoveSpot(entries[0])}>remove the pin</button>
+        </div>
+    ),
+}));
+
 const FLORIDA = { jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida', catch_date: '2026-11-08' };
 const ENTRY = { id: 'a', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', scientificName: 'Sciaenops ocellatus',
                 confidence: 0.92, corrected: false, ragKeys: ['red_drum'], date: '2026-11-08', jurisdiction: 'Florida',
@@ -17,7 +38,7 @@ const ENTRY = { id: 'a', savedAt: '2026-11-08T10:00:00Z', species: 'Red drum', s
 const CHOICES = { states: ['Florida', 'Maine'], federal: ['Federal - Gulf'], outside: 'Outside US waters' };
 
 function fakeLog(entries = [ENTRY]) {
-    return { entries, error: '', update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
+    return { entries, error: '', update: vi.fn().mockResolvedValue(true), remove: vi.fn(), restore: vi.fn(),
              add: vi.fn().mockResolvedValue({}), edit: vi.fn().mockResolvedValue({}) };
 }
 
@@ -155,7 +176,7 @@ describe('logging a catch by hand', () => {
         await user.click(within(form).getByRole('button', { name: 'Save to log' }));
 
         expect(log.add).toHaveBeenCalledWith({
-            species: 'Sheepshead', date: '2026-12-01', note: 'off the pier', photo: null,
+            species: 'Sheepshead', date: '2026-12-01', note: 'off the pier', photo: null, spot: null,
             place: { jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida', catch_date: '2026-12-01' },
         });
         await waitFor(() => expect(screen.queryByRole('form')).not.toBeInTheDocument());
@@ -177,7 +198,8 @@ describe('logging a catch by hand', () => {
 
 describe('where a catch logged by hand was caught', () => {
     const MAINE = { found: true, jurisdiction: 'Maine', kind: 'state', nearest_state: 'Maine', label: 'Maine',
-                    catch_date: '2026-12-02', photo_taken_at: '2026-12-02T08:00:00', alternatives: [] };
+                    catch_date: '2026-12-02', photo_taken_at: '2026-12-02T08:00:00', alternatives: [],
+                    latitude: 43.6591, longitude: -70.2568, source: 'photo' };
     const HERE = { found: true, jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida',
                    catch_date: localDate(), photo_taken_at: null, alternatives: [], accuracy_m: 20 };
     const aPhoto = () => new File(['fish'], 'fish.jpg', { type: 'image/jpeg' });
@@ -209,6 +231,7 @@ describe('where a catch logged by hand was caught', () => {
         await user.click(within(form).getByRole('button', { name: 'Save to log' }));
         expect(log.add).toHaveBeenCalledWith(expect.objectContaining({
             date: '2026-12-02', place: expect.objectContaining({ jurisdiction: 'Maine', catch_date: '2026-12-02' }),
+            spot: { latitude: 43.6591, longitude: -70.2568, spotSource: 'photo' },   // on the map, from its GPS
         }));
     });
 
@@ -277,6 +300,150 @@ describe('where a catch logged by hand was caught', () => {
         navigator.geolocation.getCurrentPosition.mockImplementation((ok, fail) => fail(new Error('denied')));
         await user.click(within(form).getByRole('button', { name: 'Use my location' }));
         expect(await within(form).findByText(/couldn’t get your location/i)).toBeInTheDocument();
+    });
+});
+
+describe('picking where it was caught on a map, in the form', () => {
+    const TAMPA_BAY = { found: true, jurisdiction: 'Florida', kind: 'state', nearest_state: 'Florida', label: 'Florida',
+                        latitude: 27.95, longitude: -82.46, source: 'device', alternatives: [], catch_date: localDate() };
+
+    async function openForm(user) {
+        await user.click(screen.getAllByRole('button', { name: 'Log a catch' })[0]);
+        return screen.getByRole('form', { name: 'Log a catch' });
+    }
+
+    it('drops a pin where the angler taps, fills Where from it, and saves the spot', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue(TAMPA_BAY);
+        const { log } = show(fakeLog([]));
+        const form = await openForm(user);
+        expect(within(form).getByText('Not on the map yet.')).toBeInTheDocument();
+
+        await user.click(within(form).getByRole('button', { name: 'Pick on map' }));
+        await user.click(await within(form).findByRole('button', { name: 'tap the map' }));
+        expect(api.locate).toHaveBeenCalledWith({ latitude: 27.95, longitude: -82.46 });
+        expect(await within(form).findByText('From the map')).toBeInTheDocument();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('Florida');
+        expect(within(form).getByText(/On the map, placed on the map/)).toBeInTheDocument();
+        await user.click(within(form).getByRole('button', { name: 'Done' }));
+        expect(within(form).queryByRole('button', { name: 'tap the map' })).not.toBeInTheDocument();
+
+        await user.type(within(form).getByLabelText('Species'), 'Snook');
+        await user.click(within(form).getByRole('button', { name: 'Save to log' }));
+        expect(log.add).toHaveBeenCalledWith(expect.objectContaining({
+            spot: { latitude: 27.95, longitude: -82.46, spotSource: 'pin' },
+            place: expect.objectContaining({ jurisdiction: 'Florida' }),
+        }));
+    });
+
+    it('says when the pin is outside US waters, or its waters can’t be found', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue({ found: true, jurisdiction: 'none', kind: 'none', label: 'Outside US waters' });
+        show(fakeLog([]));
+        const form = await openForm(user);
+        await user.click(within(form).getByRole('button', { name: 'Pick on map' }));
+        await user.click(await within(form).findByRole('button', { name: 'tap the map' }));
+        expect(await within(form).findByText('That spot is outside US waters.')).toBeInTheDocument();
+        expect(within(form).getByRole('combobox', { name: 'Where' })).toHaveValue('');
+
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        api.locate.mockRejectedValue(new Error('down'));
+        await user.click(within(form).getByRole('button', { name: 'tap the map' }));
+        expect(await within(form).findByText(/couldn’t work out which waters/i)).toBeInTheDocument();
+        expect(within(form).getByText(/On the map, placed on the map/)).toBeInTheDocument();   // the pin stays
+    });
+
+    it('opens the map on where the angler is, when location is allowed', async () => {
+        const user = userEvent.setup();
+        allowLocation('granted');
+        show(fakeLog([]));
+        const form = await openForm(user);
+        await user.click(within(form).getByRole('button', { name: 'Pick on map' }));
+        expect(await within(form).findByText('opens on 27.95, -82.46')).toBeInTheDocument();
+    });
+
+    it('shows an edited catch’s spot, which can be removed', async () => {
+        const user = userEvent.setup();
+        const { log } = show(fakeLog([{ ...ENTRY, latitude: 27.9501, longitude: -82.4579, spotSource: 'photo' }]));
+        await user.click(screen.getByRole('button', { name: /edit red drum/i }));
+        const form = screen.getByRole('form', { name: 'Edit Red drum' });
+        expect(within(form).getByText(/On the map, from your photo/)).toBeInTheDocument();
+        expect(within(form).getByRole('button', { name: 'Move on map' })).toBeInTheDocument();
+        await user.click(within(form).getByRole('button', { name: 'Remove from map' }));
+        expect(within(form).getByText('Not on the map yet.')).toBeInTheDocument();
+        await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+        expect(log.edit).toHaveBeenCalledWith('a', expect.objectContaining({ spot: null }));
+    });
+});
+
+describe('the log as a map', () => {
+    const GULF = { found: true, jurisdiction: 'Federal - Gulf', kind: 'federal', nearest_state: 'Florida',
+                   label: 'Federal waters (Gulf), off Florida', latitude: 28.1235, longitude: -83.2 };
+
+    it('switches between the list and the map', async () => {
+        const user = userEvent.setup();
+        const onView = vi.fn();
+        const { rerender, log } = show(fakeLog(), { onView });
+        await user.click(screen.getByRole('button', { name: 'Map' }));
+        expect(onView).toHaveBeenCalledWith('map');
+        expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+
+        rerender(<LogScreen log={log} onAsk={vi.fn()} onIdentify={vi.fn()} view="map" onView={onView} />);
+        expect(await screen.findByText('catch map: 1')).toBeInTheDocument();
+        expect(screen.queryByRole('list')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Map' })).toHaveAttribute('aria-pressed', 'true');
+        await user.click(screen.getByRole('button', { name: 'List' }));
+        expect(onView).toHaveBeenLastCalledWith('list');
+    });
+
+    it('saves a moved pin with the waters it is in now, since they decide the rules', async () => {
+        const user = userEvent.setup();
+        api.locate.mockResolvedValue(GULF);
+        const { log } = show(fakeLog(), { view: 'map' });
+        await user.click(await screen.findByRole('button', { name: 'move the pin' }));
+        await waitFor(() => expect(spotSaid).toHaveBeenCalled());
+        expect(api.locate).toHaveBeenCalledWith({ latitude: 28.1235, longitude: -83.2, catch_date: '2026-11-08' });
+        expect(log.update).toHaveBeenCalledWith('a', {
+            latitude: 28.1235, longitude: -83.2, spotSource: 'pin',
+            jurisdiction: 'Federal - Gulf', placeLabel: 'Federal waters (Gulf), off Florida',
+            place: { jurisdiction: 'Federal - Gulf', kind: 'federal', nearest_state: 'Florida',
+                     label: 'Federal waters (Gulf), off Florida', catch_date: '2026-11-08' },
+        });
+        expect(spotSaid).toHaveBeenCalledWith(expect.stringMatching(/Rules now use those waters/));
+    });
+
+    it('tells the angler what happened: same waters, outside US waters, no lookup, or not saved', async () => {
+        const user = userEvent.setup();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { log } = show(fakeLog(), { view: 'map' });
+        const move = await screen.findByRole('button', { name: 'move the pin' });
+
+        api.locate.mockResolvedValue({ ...GULF, jurisdiction: 'Florida', kind: 'state', label: 'Florida' });
+        await user.click(move);
+        await waitFor(() => expect(spotSaid).toHaveBeenLastCalledWith('Saved where you caught your red drum.'));
+
+        api.locate.mockResolvedValue({ found: true, jurisdiction: 'none', kind: 'none', label: 'Outside US waters' });
+        await user.click(move);
+        await waitFor(() => expect(spotSaid).toHaveBeenLastCalledWith(expect.stringMatching(/outside US waters/)));
+        expect(log.update).toHaveBeenLastCalledWith('a', expect.objectContaining({
+            jurisdiction: null, place: expect.objectContaining({ jurisdiction: 'none', kind: 'none' }),
+        }));
+
+        api.locate.mockRejectedValue(new Error('down'));
+        await user.click(move);
+        await waitFor(() => expect(spotSaid).toHaveBeenLastCalledWith(expect.stringMatching(/couldn’t check which waters/)));
+        expect(log.update).toHaveBeenLastCalledWith('a', { latitude: 28.1235, longitude: -83.2, spotSource: 'pin' });
+
+        log.update.mockResolvedValue(false);
+        await user.click(move);
+        await waitFor(() => expect(spotSaid).toHaveBeenLastCalledWith('That pin couldn’t be saved. Please try again.'));
+    });
+
+    it('removes a pin', async () => {
+        const user = userEvent.setup();
+        const { log } = show(fakeLog(), { view: 'map' });
+        await user.click(await screen.findByRole('button', { name: 'remove the pin' }));
+        expect(log.update).toHaveBeenCalledWith('a', { latitude: null, longitude: null, spotSource: null });
     });
 });
 
